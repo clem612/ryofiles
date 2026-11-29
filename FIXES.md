@@ -10,6 +10,30 @@ Each ID is used once in a one-line code comment at the line that carries the
 fix. The full story stays here. Line numbers are deliberately not used because
 lines move; file and function names stay useful.
 
+## OB-028 - Decoder output was read through symlinks
+
+Source: 2026-11-29 pentest of the `nixos-flake` branch.
+
+Symptom: `renderThumbnail` read `out/thumb.png` with `os.Stat` and
+`os.ReadFile`, which follow symlinks. The decoder can write that directory,
+so a compromised decoder that planted `thumb.png -> ~/private.png` would have
+the unsandboxed backend read a file the sandbox never exposed and cache it as
+the hostile file's preview.
+
+Cause: decoder output was treated as trusted once the decoder had exited.
+
+Fix: `readRendered` opens the file with `O_NOFOLLOW|O_NONBLOCK`, checks with
+fstat on that handle that it is a regular file of sane size, and reads at most
+the cache cap. The proof of concept was blocked before this fix only because
+the seccomp allowlist kills `symlinkat` (seen with strace); this makes the read
+safe on its own.
+
+Files: `backend/rendered.go`, `backend/thumbnails.go`.
+Proof: `backend/rendered_test.go` plants a symlink, a FIFO, a directory, an
+empty file and an oversized file; each is refused without blocking. The real
+image and PDF renders still pass through the sandbox.
+Commit: `git log --grep OB-028`.
+
 ## OB-020 - Sleep syscalls were absent from the seccomp allowlist
 
 Source: `OPEN-BUGS.md` OB-020, FINAL-REPORT #21.
