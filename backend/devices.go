@@ -147,10 +147,6 @@ func devicesFromJSON(data []byte) ([]Device, error) {
 	return out, nil
 }
 
-// lsblkBin is pinned like the sandbox binaries so a planted PATH entry cannot
-// supply the device list. Tests replace it to exercise failure paths.
-var lsblkBin = "/usr/bin/lsblk"
-
 // listDevices reads block devices with argv only. No shell, no network. A
 // hung device must not hold a worker, so the command follows the request's
 // cancellation and has its own deadline.
