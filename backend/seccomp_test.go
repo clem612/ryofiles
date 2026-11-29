@@ -92,3 +92,23 @@ func TestSeccompFilterIsSmallEnough(t *testing.T) {
 		t.Fatal("filter is not a whole number of cBPF instructions")
 	}
 }
+
+func TestSeccompRefusesMempolicyWithoutKilling(t *testing.T) {
+	program := seccompFilter()
+	got := evalFilter(program, uint32(unix.SYS_GET_MEMPOLICY), 0)
+	if got != seccompErrno|uint32(unix.ENOSYS) {
+		t.Fatalf("get_mempolicy action = %#x, want ENOSYS errno", got)
+	}
+	for _, number := range seccompRefusedSyscalls() {
+		for _, allowed := range seccompSyscalls() {
+			if number == allowed {
+				t.Fatalf("syscall %d is both refused and allowed", number)
+			}
+		}
+	}
+	for _, killed := range []int{unix.SYS_SET_MEMPOLICY, unix.SYS_MBIND, unix.SYS_SOCKET} {
+		if got := evalFilter(program, uint32(killed), 0); got != seccompKill {
+			t.Errorf("syscall %d action = %#x, want kill", killed, got)
+		}
+	}
+}

@@ -20,14 +20,17 @@ const (
 // fall back to an unsandboxed decoder: a parser bug in a crafted file would
 // then have the full rights of the user.
 func sandboxReady(tool string) *APIError {
-	program := map[string]string{"ffmpeg": "/usr/bin/ffmpeg", "pdftoppm": "/usr/bin/pdftoppm"}[tool]
+	program := decoderPath(tool)
 	if program == "" {
 		return apiError(errBadDecoder, msgBadDecoder)
 	}
-	for _, path := range []string{"/usr/bin/bwrap", "/usr/bin/prlimit", program} {
+	for _, path := range []string{bwrapBin, prlimitBin, program} {
 		if _, err := os.Stat(path); err != nil {
 			return apiError(errSandbox, msgSandbox)
 		}
+	}
+	if _, err := sandboxStoreBinds(); err != nil {
+		return apiError(errSandbox, msgSandbox)
 	}
 	return nil
 }
@@ -36,7 +39,8 @@ func sandboxReady(tool string) *APIError {
 // from a request is ever handed to a shell. The program sees:
 //   - no network and no other namespaces (--unshare-all)
 //   - an empty environment, so PATH and DBus variables cannot be planted
-//   - /usr read-only, one input file, one writable output directory
+//   - /usr read-only, or on Nix only the decoders' store closure
+//   - one input file and one writable output directory
 //   - no home directory, no session bus, no user config
 //   - capped address space, CPU time and output file size
 //
@@ -62,13 +66,21 @@ func sandboxProcess(ctx context.Context, program string, args []string, source, 
 		return nil, fmt.Errorf("seccomp arch filter: %w", err)
 	}
 
+	storeBinds, err := sandboxStoreBinds()
+	if err != nil {
+		filter.Close()
+		terminalFilter.Close()
+		archFilter.Close()
+		return nil, fmt.Errorf("sandbox closure: %w", err)
+	}
+
 	argv := []string{
-		"/usr/bin/prlimit",
+		prlimitBin,
 		"--as=" + sandboxMemory,
 		"--fsize=" + sandboxFiles,
 		"--cpu=" + sandboxCPU,
 		"--",
-		"/usr/bin/bwrap",
+		bwrapBin,
 		"--unshare-all",
 		"--die-with-parent",
 		// No controlling terminal. GNOME learned in CVE-2019-11460/11461
@@ -77,13 +89,15 @@ func sandboxProcess(ctx context.Context, program string, args []string, source, 
 		"--new-session",
 		"--clearenv",
 		"--chdir", "/",
-		"--ro-bind", "/usr", "/usr",
-		"--symlink", "usr/lib", "/lib",
-		"--symlink", "usr/bin", "/bin",
-		"--symlink", "usr/lib64", "/lib64",
-		"--symlink", "usr/sbin", "/sbin",
-		"--ro-bind-try", "/etc/ld.so.cache", "/etc/ld.so.cache",
-		"--ro-bind-try", "/etc/fonts", "/etc/fonts",
+	}
+	if storeBinds == nil {
+		argv = append(argv, fhsBinds...)
+	} else {
+		// A Nix decoder links against its store closure only, so the
+		// sandbox gets neither /usr nor the host's /etc.
+		argv = append(argv, storeBinds...)
+	}
+	argv = append(argv,
 		// A minimal /dev from bwrap. Its default /dev/shm is several GiB,
 		// so cap it at 64 MiB with a size-limited tmpfs on top.
 		// OB-019: --size is consumed by one --tmpfs, so /tmp needs its own.
@@ -92,7 +106,7 @@ func sandboxProcess(ctx context.Context, program string, args []string, source, 
 		"--tmpfs", "/dev/shm",
 		"--size", "67108864",
 		"--tmpfs", "/tmp",
-		"--setenv", "PATH", "/usr/bin",
+		"--setenv", "PATH", sandboxPATH,
 		"--setenv", "HOME", "/out",
 		"--setenv", "XDG_CACHE_HOME", "/out",
 		// fd 3 is the allowlist, fd 4 blocks terminal ioctls and fd 5 pins
@@ -105,7 +119,7 @@ func sandboxProcess(ctx context.Context, program string, args []string, source, 
 		"--bind", outputDir, "/out",
 		"--",
 		program,
-	}
+	)
 	argv = append(argv, args...)
 
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
@@ -115,6 +129,17 @@ func sandboxProcess(ctx context.Context, program string, args []string, source, 
 	cmd.Env = []string{}
 	cmd.ExtraFiles = []*os.File{filter, terminalFilter, archFilter}
 	return cmd, nil
+}
+
+// fhsBinds is the read-only system a decoder sees on an FHS distribution.
+var fhsBinds = []string{
+	"--ro-bind", "/usr", "/usr",
+	"--symlink", "usr/lib", "/lib",
+	"--symlink", "usr/bin", "/bin",
+	"--symlink", "usr/lib64", "/lib64",
+	"--symlink", "usr/sbin", "/sbin",
+	"--ro-bind-try", "/etc/ld.so.cache", "/etc/ld.so.cache",
+	"--ro-bind-try", "/etc/fonts", "/etc/fonts",
 }
 
 func closeSandboxExtras(cmd *exec.Cmd) {
@@ -129,11 +154,11 @@ func runSandbox(cmd *exec.Cmd) error {
 	return cmd.Run()
 }
 
-// sandboxCommand only allows the two installed decoders and runs them by
+// sandboxCommand only allows the two pinned decoders and runs them by
 // absolute path, so the sandbox never depends on the inherited PATH.
 func sandboxCommand(ctx context.Context, tool string, args []string, source, outputDir string) (*exec.Cmd, error) {
 	if err := sandboxReady(tool); err != nil {
 		return nil, fmt.Errorf("%s", err.Message)
 	}
-	return sandboxProcess(ctx, "/usr/bin/"+tool, args, source, outputDir)
+	return sandboxProcess(ctx, decoderPath(tool), args, source, outputDir)
 }

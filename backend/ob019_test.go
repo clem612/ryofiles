@@ -27,7 +27,7 @@ func TestSandboxTmpfsCaps(t *testing.T) {
 	if err := sandboxReady("ffmpeg"); err != nil {
 		t.Skipf("sandbox not available: %v", err)
 	}
-	output, runErr := sandboxProbe(t, t.TempDir(), "x", "/usr/bin/df", []string{"-k", "/dev/shm", "/tmp"})
+	output, runErr := sandboxProbe(t, t.TempDir(), "x", testDf, []string{"-k", "/dev/shm", "/tmp"})
 	if runErr != nil {
 		t.Fatalf("df failed: %v\n%s", runErr, output)
 	}

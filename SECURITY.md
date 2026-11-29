@@ -284,6 +284,94 @@ PNG outside the sandbox; strace showed the seccomp allowlist killing
 `O_NOFOLLOW` and `O_NONBLOCK` on open, fstat of the open handle for a regular
 file within `maxCachedPNG`, and a bounded read. Plain Linux syscalls, the same
 on Arch and NixOS.
+### 2026-11-29, Open asks GIO before handing a file over (OB-027)
+
+Pentest finding, rated low. `gio info` on the host returned
+`application/x-desktop` for a `.kdelnk` file whose `[KDE Desktop Entry]`
+header the old byte check missed, so the Open guard let it through. The
+static extension and header lists now match the shared-mime-info rules we
+observed, and the backend asks GIO for the content type of the resolved file
+before `gio open`, refusing `application/x-desktop` and refusing when the
+query fails. GIO reads the same MIME database through the inherited
+`XDG_DATA_DIRS` that `gio open` uses, so the check and the action agree on
+Arch and NixOS. Observed with `gio info` on this host; the precise glob and
+magic list of shared-mime-info was not read from its source, which is why the
+GIO query, not the static list, is the deciding check.
+### 2026-11-29, actions act only on visible selected files (OB-026)
+
+Pentest finding, rated low to medium. A search filter could hide selected
+rows, and Delete, Trash, copy and move still acted on them. In Trash that made
+a permanent delete reach files the user could not see. `operationPaths` now
+keeps only selected paths in the visible listing, and the selection is pruned
+whenever the shown rows change. Pure JS with a Node test; no backend change,
+since the backend already confines each command and cannot know what the user
+sees.
+### 2026-11-29, NixOS build: link-time tool pins and a closure-only sandbox
+
+On NixOS every pinned `/usr/bin` path was missing. The backend failed closed,
+as designed: `sandboxReady` refused, so no thumbnail rendered, and gio and
+lsblk failed. The sandbox tests skipped instead of running, so the suite
+looked green while proving nothing about isolation on that host.
+
+Tool pins. `backend/tools.go` now owns every trusted binary (bwrap, prlimit,
+ffmpeg, pdftoppm, gio, lsblk). The defaults are still the `/usr/bin` paths.
+`nix/package.nix` replaces them at link time with `-ldflags -X`. Nothing reads
+them from the environment or a file at run time, so a planted PATH or
+variable still cannot pick a binary. `decoderPath` replaces the
+`"/usr/bin/"+tool` concatenation, and any name other than the two decoders
+gets an empty path.
+
+Sandbox layout. When the build sets `sandboxClosure`, the sandbox binds only
+the store paths listed in the decoders' `closureInfo`, read-only. It binds
+neither `/usr`, the `/lib` and `/bin` symlinks, nor the host's
+`/etc/ld.so.cache` and `/etc/fonts`. This is narrower than binding all of
+`/nix/store`, which would expose every package on the machine.
+`readClosure` accepts the list only from inside the store, and each entry
+only as a clean top-level store path. A bad list stops the sandbox from
+starting; it never falls back to an unsandboxed decoder or a wider bind.
+`sandbox_closure_test.go` covers traversal, nested and relative entries.
+FHS behavior is unchanged.
+
+Seccomp. The Nix ffmpeg links libnuma through x265. libnuma's init calls
+`get_mempolicy`, and the allowlist killed it, so every image render died
+with SIGSYS (seen with strace). The allowlist filter now answers
+`get_mempolicy` with `SECCOMP_RET_ERRNO | ENOSYS`. It is still not allowed,
+and `set_mempolicy`, `mbind` and `socket` still kill
+(`TestSeccompRefusesMempolicyWithoutKilling`). The errno has to come from the
+allowlist filter itself. seccomp(2) says stacked filters return the action
+of highest precedence, and KILL outranks ERRNO, so a separate errno filter
+would lose. `SECCOMP_RET_ERRNO` is `0x00050000U` in `linux/seccomp.h`. Both
+facts were checked against the man page and the header. PENDING
+verification: that libnuma treats ENOSYS as "NUMA unavailable" was not
+checked in its source. We only observed that ffmpeg renders correctly after
+the change.
+
+Tests. The probes now use `testBash`, `testEnv`, `testDf` and `testSleep`,
+which the Nix check pins the same way. The bash probes start through
+`env SHELL=/bin/sh`. With SHELL unset, bash asks NSS for the user's shell,
+and NixOS glibc then opens an AF_UNIX socket to nscd, which the allowlist
+kills on purpose. We saw this with strace; the nscd cause is inferred from
+the trace. Without the fix, the orphan test's inner bash would die at startup
+on NixOS and the test would pass without proving anything. The real decoder
+environment is unchanged. `TestThumbnailGeneratesFromPdfInSandbox` now
+checks the pinned `pdftoppmBin` instead of PATH. `go test` links package main
+under its module path, so the test pins use `-X ryofiles-backend.name`, not
+`-X main.name`. We observed this locally, so it is recorded as pending
+verification.
+
+`nix build` runs the whole suite inside the Nix build sandbox, including the
+isolation, teardown, tmpfs and seccomp probes, and it fails if bwrap cannot
+start. The only tests skipped by name are the two live lsblk tests, which
+need the host's `/sys/block`. Their hermetic versions still run, and the live
+ones pass on the host under `nix develop`.
+
+Residuals. In Nix mode pdftoppm gets no fontconfig configuration, so a PDF
+whose fonts are not embedded may render with fallback glyphs. The fix would
+be a store `fonts.conf` in the closure, which is left for later. The icon
+helper `ryoku-shell` still resolves through PATH, as before. aarch64 is not
+built: the shared allowlist names x86_64-only syscalls such as `access`, so
+the backend has never compiled for arm64. This is pre-existing and was left
+unchanged.
 
 ### 2026-11-29, decoder routing checks verified signatures (F10)
 
@@ -812,3 +900,8 @@ code=Could not read that file` instead of blocking. `go test -count=1 ./...`,
   `ryoku` lookup is shared desktop code outside this app (OB-018 residual).
 - `QML_XHR_ALLOW_FILE_READ` remains process-wide for Lithic startup and is
   guarded against untrusted QML paths rather than removed (OB-015).
+- the seccomp allowlist does not compile for arm64, because its shared list
+  names x86_64-only syscalls. The flake builds only `x86_64-linux` until the
+  arch split is fixed.
+- in the Nix sandbox pdftoppm has no fontconfig configuration. A store
+  `fonts.conf` in the closure would fix non-embedded PDF fonts.

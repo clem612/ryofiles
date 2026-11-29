@@ -50,6 +50,8 @@ func TestRunScriptResolvesSymlinkAndBuildsBackend(t *testing.T) {
 		"RYOKU_FAKE_GO_ARGS="+goArgs,
 		"RYOKU_FAKE_QS_ARGS="+qsArgs,
 		"RYOKU_QS="+fakeQsPath,
+		// The Nix dev shell exports this; the argv check is for the plain build.
+		"RYOFILES_LDFLAGS=",
 	)
 	if output, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("run.sh failed: %v\n%s", err, output)
