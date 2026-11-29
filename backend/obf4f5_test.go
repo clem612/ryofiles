@@ -114,3 +114,24 @@ func TestOpenRefusesCancelledContext(t *testing.T) {
 		t.Fatal("gio was called after cancellation")
 	}
 }
+
+func TestOpenAcceptsDirectory(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", t.TempDir())
+	var target string
+	original := gioRunner
+	gioRunner = func(_ context.Context, args ...string) error {
+		if len(args) == 3 {
+			target = args[2]
+		}
+		return nil
+	}
+	t.Cleanup(func() { gioRunner = original })
+
+	if apiErr := openEntry(context.Background(), dir); apiErr != nil {
+		t.Fatalf("opening a directory failed: %+v", apiErr)
+	}
+	if target != filepath.Clean(dir) {
+		t.Fatalf("gio target = %q, want %q", target, filepath.Clean(dir))
+	}
+}

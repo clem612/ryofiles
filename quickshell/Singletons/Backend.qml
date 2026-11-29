@@ -9,7 +9,7 @@ import "../lib/protocol.js" as Protocol
 Singleton {
     id: backend
 
-    signal listing(path: string, entries: var)
+    signal listing(id: int, path: string, entries: var)
     signal failed(code: string, message: string, kind: string)
 
     property bool _started: false
@@ -277,7 +277,7 @@ Singleton {
             return;
         }
         if (pendingKind === Protocol.kinds.listDir) {
-            backend.listing(result.path || pending.path, result.entries);
+            backend.listing(reply.id, result.path || pending.path, result.entries);
             return;
         }
         if (pending.callback) pending.callback(result);

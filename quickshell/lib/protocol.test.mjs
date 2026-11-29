@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
-const { parseLine, validateListResult, validateStatResult, validateFolderSizeResult, validateTrashPathResult, validateCancelResult, validateThumbnailResult, validateDevicesResult, kinds, validatorFor, requestFits, maxRequestCodeUnits } = require("./protocol.js");
+const { parseLine, validateListResult, validateStatResult, validateFolderSizeResult, validateTrashPathResult, validateCancelResult, validateThumbnailResult, validateDevicesResult, kinds, validatorFor, requestFits, maxRequestCodeUnits, isStaleListing } = require("./protocol.js");
 
 function check(name, fn) {
     fn();
@@ -165,4 +165,12 @@ check("accepts only the reserved protocol notice at id zero", () => {
     assert.equal(notice.code, "request_too_large");
     assert.equal(parseLine('{"id":0,"ok":false,"code":"read_failed","error":"nope"}'), null);
     assert.equal(parseLine('{"id":-1,"ok":true,"result":{}}'), null);
+});
+
+check("ignores stale listing replies", () => {
+    assert.equal(isStaleListing(0, 1), false);
+    assert.equal(isStaleListing(1, 1), true);
+    assert.equal(isStaleListing(5, 3), true);
+    assert.equal(isStaleListing(3, 5), false);
+    assert.equal(isStaleListing(3, undefined), true);
 });

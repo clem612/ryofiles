@@ -18,3 +18,13 @@ assert.equal(matches(files, "   ").length, 3);
 assert.equal(matches(files, "zzz").length, 0);
 assert.deepEqual(matches(null, "x"), []);
 console.log("ok search");
+
+// A filter from one folder must not make another folder look empty.
+{
+    const wallpapers = ["0201.webp", "0202.webp", "0203.webp"].map(name => ({ name }));
+    const trash = ["FINAL-REPORT.md", "notes.txt", "picture.png"].map(name => ({ name }));
+    assert.equal(matches(wallpapers, "02").length, 3);
+    assert.equal(matches(trash, "02").length, 0);
+    assert.equal(matches(trash, "").length, 3);
+    console.log("ok search filter across folders");
+}

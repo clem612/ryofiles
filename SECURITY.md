@@ -536,6 +536,11 @@ new behavior; the four existing OB-008 cases were updated to the verdict
 signature. Against the previous code, a FIFO with a one second deadline stayed
 blocked for at least 1.5 seconds. `go test -count=1 ./...` passes.
 
+Follow-up: refusing every non-regular file also refused folders, so Open on a
+directory returned "Cannot check that destination". Directories are now handed
+to GIO directly, under the same deadline, with no content guard because a
+folder cannot be a desktop-entry payload. `TestOpenAcceptsDirectory` covers it.
+
 ### 2026-11-29, fallback rows cannot become destructive targets
 
 Audit finding F1: the static fallback rows had no `path`, and `expandPath`

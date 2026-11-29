@@ -446,6 +446,14 @@ func openEntry(ctx context.Context, path string) *APIError {
 	// it is created before the guard so a stuck check cannot hold a worker.
 	timed, cancel := gioContext(ctx)
 	defer cancel()
+	// A folder is a legitimate open target. It has no desktop-entry payload,
+	// so it goes straight to GIO; the content guard is only for files.
+	if info, err := os.Stat(clean); err == nil && info.IsDir() {
+		if err := gioRunner(timed, "open", "--", clean); err != nil {
+			return gioError(timed, err)
+		}
+		return nil
+	}
 	openPath, apiErr := unsafeToOpen(timed, clean)
 	if apiErr != nil {
 		return apiErr

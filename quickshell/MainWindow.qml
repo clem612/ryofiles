@@ -15,6 +15,7 @@ import "lib/selection.js" as Selection
 import "lib/operations.js" as Operations
 import "lib/progress.js" as Progress
 import "lib/properties.js" as Properties
+import "lib/protocol.js" as Protocol
 
 DesignScope {
     id: window
@@ -146,7 +147,11 @@ DesignScope {
         });
     }
 
-    readonly property string statusText: I18n.tr("%1 items").arg(window.files.length)
+    readonly property string statusText: {
+        if (window.searchText.trim().length > 0 && window.shownFiles.length !== window.files.length)
+            return I18n.tr("%1 of %2 items").arg(window.shownFiles.length).arg(window.files.length);
+        return I18n.tr("%1 items").arg(window.files.length);
+    }
 
     readonly property string selectionStatus: {
         if (window.notice.length > 0)
@@ -469,6 +474,7 @@ DesignScope {
 
     function navigate(path) {
         if (!path || path === window.currentPath) return;
+        window.searchText = "";
         nav.drawerOpen = false;
         Backend.cancelThumbnails();
         window.history = window.history.slice(0, window.historyIndex + 1);
@@ -481,6 +487,7 @@ DesignScope {
         if (window.historyIndex <= 0) return;
         Backend.cancelThumbnails();
         window.historyIndex--;
+        window.searchText = "";
         window.refreshListing(window.history[window.historyIndex]);
     }
 
@@ -488,12 +495,15 @@ DesignScope {
         if (window.historyIndex >= window.history.length - 1) return;
         Backend.cancelThumbnails();
         window.historyIndex++;
+        window.searchText = "";
         window.refreshListing(window.history[window.historyIndex]);
     }
 
     Connections {
         target: Backend
-        function onListing(path, entries) {
+        function onListing(id, path, entries) {
+            if (Protocol.isStaleListing(window.lastListingId, id)) return;
+            window.lastListingId = id;
             const samePlace = window.currentPath === path;
             window.files = Files.decorate(entries);
             window.currentPath = path;
@@ -529,6 +539,7 @@ DesignScope {
     }
     Component.onDestruction: Backend.cancelThumbnails()
     property string searchText: ""
+    property int lastListingId: 0
     // Drop selected rows the new filter hides, so the selection count and the
     // confirmation dialogs always describe only what is visible.
     onShownFilesChanged: {

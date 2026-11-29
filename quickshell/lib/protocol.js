@@ -142,6 +142,12 @@ function requestFits(line) {
     return typeof line === "string" && line.length <= maxRequestCodeUnits;
 }
 
+// A reply with an id at or below the last applied listing is stale. Worker
+// completion order is not request order, so the newest request must win.
+function isStaleListing(lastId, id) {
+    return typeof id !== "number" || id <= lastId;
+}
+
 // The reply kinds and their validators, named once. Backend.qml uses these
 // for pending entries and dispatch instead of repeating string literals.
 var kinds = {
@@ -182,6 +188,7 @@ if (typeof module !== "undefined" && module.exports) {
         codes: codes,
         requestFits: requestFits,
         maxRequestCodeUnits: maxRequestCodeUnits,
-        validatorFor: validatorFor
+        validatorFor: validatorFor,
+        isStaleListing: isStaleListing
     };
 }
