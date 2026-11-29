@@ -333,13 +333,8 @@ func renderThumbnail(parent context.Context, source string, info os.FileInfo, de
 		return ThumbnailResult{}, apiError(errThumbnail, msgCouldNotRead)
 	}
 
-	rendered := filepath.Join(out, produced)
-	stat, err := os.Stat(rendered)
-	if err != nil || stat.Size() == 0 || stat.Size() > maxCachedPNG {
-		fail()
-		return ThumbnailResult{}, apiError(errThumbnail, msgNoRender)
-	}
-	image, err := os.ReadFile(rendered)
+	// OB-028: the decoder owns this directory, so never follow what it left.
+	image, err := readRendered(filepath.Join(out, produced))
 	if err != nil || !bytes.HasPrefix(image, pngSignature) {
 		fail()
 		return ThumbnailResult{}, apiError(errThumbnail, msgNoRender)

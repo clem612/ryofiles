@@ -64,4 +64,24 @@ const base = {
     assert.equal(ViewSize.previewSize(40, base, 80), 80);
 }
 
+{
+    const pane = 927;
+    for (const mode of ViewSize.modes) {
+        const list = ViewSize.listMetrics(pane, mode, base);
+        const m = ViewSize.metrics(mode, base);
+        assert.equal(list.columns, 2, "a normal pane lists two across");
+        assert.ok(Math.abs(pane - base.gap - list.columns * list.cellWidth) < 0.001);
+        assert.equal(list.cellHeight, m.rowHeight, "a row is its icon plus the inset");
+        assert.equal(list.imageSize, m.imageSize);
+    }
+    const maximum = ViewSize.listMetrics(pane, "maximum", base);
+    const grid = ViewSize.gridMetrics(pane, "maximum", base);
+    assert.ok(maximum.cellHeight < grid.cellWidth, "list rows no longer take the tile size");
+
+    const narrow = ViewSize.listMetrics(400, "normal", base);
+    assert.equal(narrow.columns, 1, "a narrow pane falls back to one column");
+    assert.equal(narrow.cellWidth, 400 - base.gap);
+    assert.equal(ViewSize.listMetrics(0, "normal", base).columns, 1);
+}
+
 console.log("ok viewsize");

@@ -18,6 +18,36 @@ Open a terminal and run these one at a time:
 
 That is the whole install. The desktop entry points at the folder you cloned.
 
+## NixOS
+
+NixOS has no `/usr/bin`, so there `./install.sh` builds the flake package
+instead. It links the build to `.nix-ryofiles` in this checkout and points the
+app menu entry at it. Run `./install.sh` again after pulling changes. The
+flake builds the backend with every helper tool pinned to its Nix store path,
+and the launcher uses Ryoku's QML modules (Lithic, Ryoku.Ui) from the Ryoku
+flake.
+
+- Install for the app menu: `./install.sh`
+- Try it once: `nix run .`
+- Install for your user: `nix profile install .#ryofiles`
+- Develop: `nix develop`, then `./run.sh` and
+  `cd backend && go test -count=1 -ldflags "$RYOFILES_TEST_LDFLAGS" ./...`
+
+In a system flake that already uses Ryoku, add the input and reuse its Ryoku
+and nixpkgs, so the compiled QML plugins match the Qt that Quickshell uses:
+
+```nix
+inputs.ryofiles = {
+  url = "github:clem612/ryofiles";
+  inputs.nixpkgs.follows = "nixpkgs";
+  inputs.ryoku.follows = "ryoku";
+};
+```
+
+Then add `inputs.ryofiles.packages.x86_64-linux.ryofiles` to
+`environment.systemPackages`, or apply `inputs.ryofiles.overlays.default`.
+Only `x86_64-linux` builds for now.
+
 ## Run from the terminal
 
 `./run.sh` builds the backend and opens the app from this checkout. Use this
@@ -28,12 +58,14 @@ when changing code instead of launching from the app menu.
 - checks for Quickshell, Go, `gio` and `flock`, and prints the exact install
   command if one is missing
 - builds `backend/ryofiles-backend`, so the app never shows the fallback listing
+  (on NixOS it builds the flake package instead)
 - writes a desktop entry with absolute paths to this clone and links the
   singleton lock helper into `~/.local/bin`
 
 ## Checks
 
-- `cd backend && go test ./...`
+- `cd backend && go test ./...` (on NixOS, `nix build` runs the suite with
+  the pinned tools, or use the dev shell command above)
 - `cd quickshell/lib && node *.test.mjs`
 - launch the app and confirm there are no QML errors
 
@@ -48,6 +80,7 @@ the `obNNN_test.go` files in `backend/` prove the individual fixes.
 - `quickshell/` - the Quickshell frontend and pure JS helpers
 - `backend/` - the Go backend, line-delimited JSON over stdin and stdout
 - `run.sh`, `install.sh` - private run and launcher install
+- `flake.nix`, `nix/package.nix` - NixOS package, dev shell and checks
 - `SECURITY.md`, `FIXES.md`, `OPEN-BUGS.md` - security record
 - `ROADMAP.md`, `BACKLOG.md`, `CHANGELOG.md` - version plan and history
 

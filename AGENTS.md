@@ -130,6 +130,15 @@ hid), OB-027 (the Open guard missed `.kdelnk` desktop entries; it now also
 asks GIO for the content type) and OB-028 (decoder output was read through
 symlinks) were fixed in their own changes with tests. OB-029, a partial tree
 left by a failed copy, is open.
+NixOS support, branch `nixos-flake`, uncommitted until hand-tested:
+`flake.nix` and `nix/package.nix` build the app with every helper tool
+pinned to a store path at link time (`backend/tools.go`). The decoder sandbox
+binds only the decoders' store closure (`backend/sandbox_closure.go`). Seccomp
+answers `get_mempolicy` with ENOSYS, which the Nix ffmpeg needs. `nix build`
+runs the full suite, sandbox probes included. On NixOS run the tests with
+`nix develop`, then `go test -ldflags "$RYOFILES_TEST_LDFLAGS" ./...`. A plain
+`go test` there fails on the `/usr/bin` defaults. Only x86_64 is built. See
+the dated SECURITY.md entry.
 
 Open security work: inotify invalidation, a persistent decoder worker for
 speed, the two residuals above, and a human security review before any upstream

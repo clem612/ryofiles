@@ -10,6 +10,75 @@ Each ID is used once in a one-line code comment at the line that carries the
 fix. The full story stays here. Line numbers are deliberately not used because
 lines move; file and function names stay useful.
 
+## OB-028 - Decoder output was read through symlinks
+
+Source: 2026-11-29 pentest of the `nixos-flake` branch.
+
+Symptom: `renderThumbnail` read `out/thumb.png` with `os.Stat` and
+`os.ReadFile`, which follow symlinks. The decoder can write that directory,
+so a compromised decoder that planted `thumb.png -> ~/private.png` would have
+the unsandboxed backend read a file the sandbox never exposed and cache it as
+the hostile file's preview.
+
+Cause: decoder output was treated as trusted once the decoder had exited.
+
+Fix: `readRendered` opens the file with `O_NOFOLLOW|O_NONBLOCK`, checks with
+fstat on that handle that it is a regular file of sane size, and reads at most
+the cache cap. The proof of concept was blocked before this fix only because
+the seccomp allowlist kills `symlinkat` (seen with strace); this makes the read
+safe on its own.
+
+Files: `backend/rendered.go`, `backend/thumbnails.go`.
+Proof: `backend/rendered_test.go` plants a symlink, a FIFO, a directory, an
+empty file and an oversized file; each is refused without blocking. The real
+image and PDF renders still pass through the sandbox.
+Commit: `git log --grep OB-028`.
+## OB-027 - The Open guard missed .kdelnk desktop entries
+
+Source: 2026-11-29 pentest of the `nixos-flake` branch.
+
+Symptom: `evil.kdelnk` with a `[KDE Desktop Entry]` header passed the Open
+guard. `gio info` on the host classifies it as `application/x-desktop`, the
+type the guard exists to refuse. On the tested system the default handler for
+that type is a text editor, so nothing ran; with a handler that runs desktop
+entries it would.
+
+Cause: the guard knew one extension (`.desktop`) and one header
+(`[Desktop Entry]`). shared-mime-info also globs `*.kdelnk` and matches
+`[KDE Desktop Entry]` and `[Desktop Action` headers.
+
+Fix: the static checks now cover both extensions and all three headers, and
+as a final check the backend asks GIO for the resolved file's content type,
+with a fixed argv and `--`, under the same deadline as the open. Anything GIO
+calls `application/x-desktop` is refused, and a query that fails refuses the
+open instead of guessing.
+
+Files: `backend/desktopentry.go`, `backend/operations.go`.
+Proof: `backend/desktopentry_test.go`. `TestGioClassifiesKdelnk` runs the real
+gio against the MIME database on both an Arch-style `/usr/bin` layout and the
+Nix build. The other tests stub the query from `TestMain`.
+Commit: `git log --grep OB-027`.
+## OB-026 - A search filter could hide part of a destructive action
+
+Source: 2026-11-29 pentest of the `nixos-flake` branch.
+
+Symptom: select files, then type a search that hides some of them, then
+press Delete. Every selected path was acted on, including the hidden ones.
+In Trash that is a permanent delete; the dialog showed only a count, so
+"Permanently delete 12 items?" could cover ten files the user could not see.
+
+Cause: changing the search text never touched `selectedPaths`, and
+`operationPaths` returned the whole selection.
+
+Fix: `Selection.visibleOnly` keeps only selected paths that are on screen.
+`operationPaths`, which every action reads, uses it, and a change to the shown
+rows prunes the selection so counts and dialogs match what is visible.
+
+Files: `quickshell/lib/selection.js`, `quickshell/MainWindow.qml`.
+Proof: `node quickshell/lib/selection.test.mjs` pins that hidden paths are
+dropped, order is kept, and inherited object keys never count as visible.
+Commit: `git log --grep OB-026`.
+
 ## OB-020 - Sleep syscalls were absent from the seccomp allowlist
 
 Source: `OPEN-BUGS.md` OB-020, FINAL-REPORT #21.
