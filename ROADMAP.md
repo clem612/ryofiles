@@ -75,6 +75,70 @@ Deferred, deliberately, with a reason:
   are currently adequate.
 - **Tabs, split view, drag and drop, recursive search, trash restore, icon
   theme and daily-driver features**: backlog, promoted only after beta.
+- **LocalSend integration**: backlog, after v1.0.0. Share selected files with
+  nearby devices and accept incoming files into the current folder through
+  LocalSend itself. The Go backend stays network-free, so this needs a separate
+  helper or desktop integration with a test, not new backend network code.
+- **Locked folder, app-level encryption**: backlog, unscheduled. A folder whose
+  files are encrypted with a vetted library and a password-derived key held
+  only while unlocked. Names and metadata are encrypted too, so another file
+  manager sees only opaque encrypted files. Decryption goes to a private 0700
+  path and is cleaned up on close. This stops other apps from reading the
+  files, but they can still delete or rename them. That limit is documented,
+  not hidden, and this is never called a delete-protection feature.
+- **Protected vault, delete protection**: backlog, unscheduled, with a version
+  assigned only after the standalone package and review gates exist. A
+  root-owned vault store and a small privileged helper installed by a system
+  package. The helper holds the key, checks the password and performs every
+  read and write. Ryofiles gets no direct filesystem access to the vault and
+  talks over a narrow IPC. Deletion requires sudo or the helper's explicit
+  password check. Decoders still run in bwrap and plaintext goes through a
+  private fd or temporary mount, never a user-writable path. This needs a
+  service unit, privilege-boundary tests and a serious review before shipping.
+- **Archive support, browse/extract/create**: backlog, unscheduled. Zip and tar
+  browse as virtual folders, extraction into a chosen folder with no overwrite,
+  and archive creation in the same feature. All parsing and extraction run
+  inside the existing sandbox, with size bounds and refusal of absolute paths,
+  `..` and escaping symlinks. Hostile-archive tests are required from the first
+  version because the security log already records an Ark path-traversal CVE.
+  Archive format details need a primary-source check before implementation.
+- **Image upscaling with waifu2x**: backlog, unscheduled. Use the
+  `waifu2x-ncnn-vulkan` binary Ryoku already ships, with a fixed argv array and
+  no shell built from paths. Always write a new file beside the source and
+  never overwrite it. Show progress in the work panel and honour cancel.
+  Video upscaling stays separate because it is frame by frame and long-running.
+  The exact command behaviour needs a primary-source check before coding.
+- **Column chooser and natural sort**: backlog, unscheduled. Let the reader pick
+  which columns the list shows, such as size, date, type, owner and permissions.
+  Names sort naturally so item2 comes before item10. Frontend only, with the
+  choice stored in the private config.
+- **Checksum tool**: backlog, unscheduled. Compute SHA-256 for selected files
+  with Go's standard library, with bounded reads and cancellation. Copy the
+  value to the clipboard and verify a pasted hash. No shell and no network.
+- **Manifest export**: backlog, unscheduled. Write a JSON or CSV listing of a
+  folder with names, sizes and dates, with hashes opt-in. The reader chooses
+  the output path and the app never overwrites an existing file.
+- **Operation history**: backlog, unscheduled. Session only, kept in memory
+  with timestamps and repeat or retry actions. Nothing is persisted, so no
+  paths are written to disk by the history feature.
+- **Duplicate finder**: backlog, unscheduled. Filter by size first, hash in
+  bounded batches, honour cancel and group the matches. Never delete
+  automatically.
+- **App settings window**: backlog, unscheduled. The three-dot button opens a
+  settings window owned by Ryofiles, not a page in the desktop Settings app.
+  It holds view mode, size step, sort direction, the hidden-files toggle,
+  thumbnail refresh and cache clear, and the shortcut sheet. Settings live
+  only here, so the old Ryoku Settings page idea is removed.
+- **Hidden files and remembered view state**: backlog, unscheduled. Ctrl+H
+  toggles dot-prefixed files. The view mode, size step, sort direction and
+  hidden-files choice are saved in a private 0700 config file so they survive
+  a restart.
+- **Copy path and copy as URI**: backlog, unscheduled. Context menu actions
+  that put the absolute path or the file URI on the system clipboard.
+- **Thumbnail controls**: backlog, unscheduled. Refresh one file's preview or
+  clear the thumbnail cache from the settings window, both with confirmation.
+- **Safe eject**: backlog, unscheduled. Eject a removable device from the
+  sidebar after confirming that no work is using it.
 
 ## v0.0.1 scaffold
 
