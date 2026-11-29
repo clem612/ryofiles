@@ -9,10 +9,8 @@ import (
 
 const gioTimeout = 15 * time.Second
 
-// OB-018: gio is pinned like lsblk and the decoders so a planted PATH entry
-// cannot supply it in the unsandboxed parent.
-var gioBin = "/usr/bin/gio"
-
+// OB-018: gioBin lives in tools.go with the other pinned binaries, so a
+// planted PATH entry cannot supply gio in the unsandboxed parent.
 func runGio(ctx context.Context, args ...string) error {
 	cmd := exec.CommandContext(ctx, gioBin, args...)
 	return cmd.Run()

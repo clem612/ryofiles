@@ -12,8 +12,8 @@ func TestGioBinIsPinned(t *testing.T) {
 	if !filepath.IsAbs(gioBin) {
 		t.Fatalf("gioBin = %q, want an absolute path", gioBin)
 	}
-	if gioBin != "/usr/bin/gio" {
-		t.Fatalf("gioBin = %q, want /usr/bin/gio", gioBin)
+	if filepath.Base(gioBin) != "gio" {
+		t.Fatalf("gioBin = %q, want a gio binary", gioBin)
 	}
 }
 

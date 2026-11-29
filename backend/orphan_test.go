@@ -38,7 +38,7 @@ func TestOrphanDetectorWorks(t *testing.T) {
 	marker := orphanMarker()
 	ctx, cancel := context.WithCancel(context.Background())
 	script := fmt.Sprintf("bash -c 'sleep 20; true' %s & sleep 20\n", marker)
-	cmd := exec.CommandContext(ctx, "/usr/bin/bash", "-c", script)
+	cmd := exec.CommandContext(ctx, testBash, "-c", script)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +73,8 @@ func TestSandboxTeardownKillsDescendants(t *testing.T) {
 	script := fmt.Sprintf("bash -c 'sleep 20; true' %s & sleep 20\n", marker)
 
 	ctx, cancel := context.WithCancel(context.Background())
-	cmd, err := sandboxProcess(ctx, "/usr/bin/bash", []string{"-c", script}, source, out)
+	program, args := bashProbe("-c", script)
+	cmd, err := sandboxProcess(ctx, program, args, source, out)
 	if err != nil {
 		t.Fatal(err)
 	}
