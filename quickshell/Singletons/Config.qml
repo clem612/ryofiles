@@ -26,6 +26,10 @@ QtObject {
         return ViewSize.gridMetrics(width, viewSize, viewBase);
     }
 
+    function listMetrics(width) {
+        return ViewSize.listMetrics(width, viewSize, viewBase);
+    }
+
     function previewSize(cellWidth) {
         return ViewSize.previewSize(cellWidth, viewBase, viewMetrics.imageSize);
     }

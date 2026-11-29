@@ -16,20 +16,31 @@ const (
 
 	seccompAllow = 0x7fff0000
 	seccompKill  = 0x80000000
+	seccompErrno = unix.SECCOMP_RET_ERRNO
 )
 
 // seccompFilter builds an allowlist: load the syscall number, then for each
 // allowed number jump over a KILL return to an ALLOW return. Anything not on
 // the list reaches the final KILL. No network, terminal ioctl or filesystem
-// escape syscalls are included.
+// escape syscalls are included. A short refuse list fails with ENOSYS
+// instead: it must live in this filter, because when stacked filters
+// disagree the kernel applies the strictest action, so a KILL here would
+// win over an errno from any other filter.
 func seccompFilter() []unix.SockFilter {
 	calls := seccompSyscalls()
-	program := make([]unix.SockFilter, 0, 2*len(calls)+2)
+	refused := seccompRefusedSyscalls()
+	program := make([]unix.SockFilter, 0, 2*len(calls)+2*len(refused)+2)
 	program = append(program, unix.SockFilter{Code: bpfLoadAbs, K: 0})
 	for _, number := range calls {
 		program = append(program,
 			unix.SockFilter{Code: bpfJumpEq, Jf: 1, K: uint32(number)},
 			unix.SockFilter{Code: bpfReturn, K: seccompAllow},
+		)
+	}
+	for _, number := range refused {
+		program = append(program,
+			unix.SockFilter{Code: bpfJumpEq, Jf: 1, K: uint32(number)},
+			unix.SockFilter{Code: bpfReturn, K: seccompErrno | uint32(unix.ENOSYS)},
 		)
 	}
 	program = append(program, unix.SockFilter{Code: bpfReturn, K: seccompKill})
@@ -103,6 +114,15 @@ func commonSeccompSyscalls() []int {
 		unix.SYS_TIMERFD_SETTIME, unix.SYS_UMASK, unix.SYS_UNAME, unix.SYS_UNLINKAT,
 		unix.SYS_WAIT4, unix.SYS_WRITE, unix.SYS_WRITEV,
 	}
+}
+
+// seccompRefusedSyscalls are probed by libraries a decoder links, where a
+// kill would stop a harmless startup check. They are not allowed: the call
+// fails with ENOSYS, as on a kernel built without the feature.
+//   - get_mempolicy: libnuma's init reads the NUMA policy. Nix's ffmpeg links
+//     libnuma through x265, and on ENOSYS libnuma reports NUMA unavailable.
+func seccompRefusedSyscalls() []int {
+	return []int{unix.SYS_GET_MEMPOLICY}
 }
 
 // seccompTerminalFilter is a second, independent filter. Both filters must
