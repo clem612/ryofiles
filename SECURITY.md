@@ -274,6 +274,27 @@ the format stays familiar and auditable.
 
 ## Change log
 
+### 2026-11-29, the sandbox chain starts with an explicit empty environment
+
+Audit finding F7: `sandboxProcess` set `cmd.Env = nil`. Go's `os/exec.Cmd`
+documentation says a nil `Env` makes the new process use the current process's
+environment, so `prlimit` and `bwrap` inherited the backend environment. The
+decoder itself was still cleaned by bwrap's `--clearenv`, so no host variable
+reached it. This was defense-in-depth fragility, not a demonstrated leak.
+
+Under the stronger-fix rule, `Cmd.Env` is now an explicit empty slice rather
+than nil. That keeps the whole chain empty until bwrap applies its three
+`--setenv` values. Two tests that previously asserted `cmd.Env == nil`, which
+passed only because of the bug, now require a non-nil empty slice. A canary
+variable is set in the backend environment and checked both at command
+construction and through the real sandbox isolation probe.
+
+Fact-check: Go's `os/exec` docs state the nil-inherits rule; the bubblewrap
+man page documents `--clearenv` as unsetting all variables except PWD and any
+later `--setenv` values; the `prlimit` man page confirms it runs the given
+command. The PWD exception is not used as a security control here. No
+user-visible change, so the changelog is untouched.
+
 ### 2026-11-29, oversized lines use a reserved reply id
 
 Audit finding F3: `tooLongLine` took the first `"id"` match in a truncated

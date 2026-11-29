@@ -43,6 +43,12 @@ requirement, not a final pass.
   actions. A thumbnail failure must never replace the directory listing.
 - One concern per file. Small files with tests. A reviewer must be able to
   read the code quickly.
+- Prefer the strongest safe fix within scope, not the first one that works.
+  State the minimal fix and the stronger option, pick the strongest that adds
+  no new risk, and ask before a wider refactor.
+- Fact-check claims that depend on an external API or protocol against primary
+  documentation. If a behavior is shown only by a local probe, record it as
+  pending verification, not verified.
 - When you finish, write a dated entry in `SECURITY.md` if security changed,
   and update the "current state" section below.
 

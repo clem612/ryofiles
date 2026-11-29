@@ -109,7 +109,10 @@ func sandboxProcess(ctx context.Context, program string, args []string, source, 
 	argv = append(argv, args...)
 
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
-	cmd.Env = nil
+	// F7: nil would inherit the backend environment into prlimit and bwrap.
+	// An explicit empty slice keeps the chain empty until bwrap re-adds its
+	// three values for the decoder.
+	cmd.Env = []string{}
 	cmd.ExtraFiles = []*os.File{filter, terminalFilter, archFilter}
 	return cmd, nil
 }

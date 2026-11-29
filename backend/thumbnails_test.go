@@ -115,8 +115,8 @@ func TestSandboxCommandHasNoShellAndIsLockedDown(t *testing.T) {
 	if err != nil {
 		t.Skipf("sandbox tools not installed: %v", err)
 	}
-	if cmd.Env != nil {
-		t.Fatal("environment was inherited")
+	if cmd.Env == nil || len(cmd.Env) != 0 {
+		t.Fatalf("sandbox environment = %v, want explicit empty", cmd.Env)
 	}
 	if cmd.Path != "/usr/bin/prlimit" {
 		t.Fatalf("wrapper is %q, want prlimit", cmd.Path)

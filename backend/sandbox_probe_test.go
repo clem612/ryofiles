@@ -24,8 +24,8 @@ func sandboxProbe(t *testing.T, dir, content, program string, args []string) (st
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cmd.Env != nil {
-		t.Fatal("probe inherited the host environment")
+	if cmd.Env == nil || len(cmd.Env) != 0 {
+		t.Fatalf("probe environment = %v, want explicit empty", cmd.Env)
 	}
 	defer closeSandboxExtras(cmd)
 	output, runErr := cmd.CombinedOutput()

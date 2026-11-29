@@ -14,6 +14,7 @@ import (
 // reach, instead of trusting the argv check in the unit tests. If a bwrap flag
 // or a resource limit is removed later, this test fails.
 func TestSandboxIsolation(t *testing.T) {
+	t.Setenv("RYOFILES_ENV_CANARY", "1")
 	if err := sandboxReady("ffmpeg"); err != nil {
 		t.Skipf("sandbox not available: %v", err)
 	}
@@ -27,7 +28,7 @@ func TestSandboxIsolation(t *testing.T) {
 		if echo x >> /in >/dev/null 2>&1; then echo IN_WRITABLE; else echo IN_READONLY; fi
 		if cat %q >/dev/null 2>&1; then echo READ_OUTSIDE_OK; else echo READ_OUTSIDE_BLOCKED; fi
 		if touch %q >/dev/null 2>&1; then echo WRITE_OUTSIDE_OK; else echo WRITE_OUTSIDE_BLOCKED; fi
-		if env | grep -q DBUS_SESSION_BUS_ADDRESS; then echo ENV_LEAKED; else echo ENV_CLEAN; fi
+		if env | grep -qE 'DBUS_SESSION_BUS_ADDRESS|RYOFILES_ENV_CANARY'; then echo ENV_LEAKED; else echo ENV_CLEAN; fi
 		echo RLIMIT_V:$(ulimit -v)
 		echo RLIMIT_F:$(ulimit -f)
 		if timeout 2 bash -c 'exec 3<>/dev/tcp/1.1.1.1/80' >/dev/null 2>&1; then echo NET_OK; else echo NET_BLOCKED:$?; fi
