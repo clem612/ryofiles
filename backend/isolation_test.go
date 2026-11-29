@@ -34,7 +34,8 @@ func TestSandboxIsolation(t *testing.T) {
 		if timeout 2 bash -c 'exec 3<>/dev/tcp/1.1.1.1/80' >/dev/null 2>&1; then echo NET_OK; else echo NET_BLOCKED:$?; fi
 	`, secret, outside)
 
-	text, runErr := sandboxProbe(t, dir, "SECRET_CANARY", "/usr/bin/bash", []string{"-c", script})
+	program, args := bashProbe("-c", script)
+	text, runErr := sandboxProbe(t, dir, "SECRET_CANARY", program, args)
 	if runErr != nil {
 		t.Fatalf("probe failed: %v\n%s", runErr, text)
 	}

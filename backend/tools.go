@@ -1,0 +1,43 @@
+package main
+
+// Trusted helper binaries, pinned by absolute path so a planted PATH entry can
+// never supply one. The defaults match an FHS distribution such as Arch.
+//
+// A Nix build has no /usr/bin, so it replaces these at link time with
+// `go build -ldflags "-X main.ffmpegBin=/nix/store/..."`. They are link-time
+// constants in practice: nothing reads them from the environment or a config
+// file at run time, so the running backend still never consults PATH.
+var (
+	bwrapBin    = "/usr/bin/bwrap"
+	prlimitBin  = "/usr/bin/prlimit"
+	ffmpegBin   = "/usr/bin/ffmpeg"
+	pdftoppmBin = "/usr/bin/pdftoppm"
+	// OB-018: gio is pinned like lsblk and the decoders.
+	gioBin = "/usr/bin/gio"
+	// lsblkBin is pinned like the sandbox binaries. Tests replace it to
+	// exercise failure paths.
+	lsblkBin = "/usr/bin/lsblk"
+)
+
+// Sandbox layout knobs for systems whose decoders live outside /usr.
+var (
+	// sandboxClosure names a file that lists, one per line, the Nix store
+	// paths a decoder needs at run time. Each is bound read-only into the
+	// sandbox. Empty on FHS systems, where /usr already holds everything.
+	sandboxClosure = ""
+	// sandboxPATH is the PATH a decoder sees. Decoders are started by
+	// absolute path and do not need it; it exists for the isolation tests.
+	sandboxPATH = "/usr/bin"
+)
+
+// decoderPath maps a decoder name to its pinned binary. Any other name is
+// refused, so a request can never pick the program the sandbox runs.
+func decoderPath(tool string) string {
+	switch tool {
+	case "ffmpeg":
+		return ffmpegBin
+	case "pdftoppm":
+		return pdftoppmBin
+	}
+	return ""
+}

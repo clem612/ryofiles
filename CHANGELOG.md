@@ -2,6 +2,8 @@
 
 ## Unreleased
 - `ryofiles/`: **The list shows files two across in compact rows.** Each row is only as tall as its icon plus a small inset instead of growing with the grid tile, and a narrow pane falls back to one column.
+- `ryofiles/`: **Ryofiles runs on NixOS.** A flake builds and launches it with `nix run`, pins every helper tool to its store path instead of `/usr/bin`, and gives the decoder sandbox only the store paths the decoders need. Thumbnails, Trash and the device list work there too, and `./install.sh` builds the flake and adds a working app menu entry.
+- `ryofiles/`: **A decoder probing for NUMA support no longer gets killed.** The sandbox answers `get_mempolicy` with "not supported" instead of killing the process, which broke every thumbnail with the Nix build of ffmpeg.
 - `ryofiles/`: **A file whose contents do not match its type is refused before decoding.** PNG, WebP, GIF, BMP and PDF previews check their documented signatures first.
 - `ryofiles/`: **Permanent delete refuses a redirected Trash folder.** A symlinked or non-directory Trash root is rejected instead of deleting through the link.
 - `ryofiles/`: **Open refuses files it cannot verify.** Unreadable, unusual or raced paths are no longer handed to the desktop handler, and the check cannot stall on a special file.
