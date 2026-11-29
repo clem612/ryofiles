@@ -274,6 +274,53 @@ the format stays familiar and auditable.
 
 ## Change log
 
+### 2026-11-29, decoder routing checks verified signatures (F10)
+
+`decoderFor` still chooses ffmpeg or pdftoppm from the filename extension, but
+`thumbnailForContext` now checks a short leading signature for the families
+with documented magic bytes before a decoder is selected. A mismatch is
+refused with `bad_source` and a safe message. Every render still runs inside
+the bwrap sandbox; this is defense in depth, not a replacement for isolation.
+
+Checked against primary sources: W3C PNG 3rd edition section 5.2 for the eight
+byte PNG signature, Google's WebP container specification for `RIFF` plus
+`WEBP` at offset 8, the GIF89a specification for `GIF87a`/`GIF89a`, Microsoft's
+BITMAPFILEHEADER documentation for `BM` (`0x4d42`), and the existing `%PDF-`
+check. The five families are PNG, WebP, GIF, BMP and PDF.
+
+PENDING, retry later: JPEG, AVIF and the video containers (MP4/MOV, MKV/WebM,
+AVI). Their signatures need deeper parsing, such as ISO-BMFF brands or EBML
+DocType, that was not verified from primary sources here. Those extensions
+keep the old extension-only behavior. `TestSourceMatchesDecoder` pins verified
+families and the pending passthrough; `TestThumbnailRefusesMismatchedContent`
+proves a fake `.png` is refused early. Against the previous code that file
+reached the decoder. `go test -count=1 ./...` passes.
+
+### 2026-11-29, process-count cap is pending (F8)
+
+The decoder allowlist includes `SYS_CLONE` and `SYS_CLONE3`. The chain caps
+address space, file size and CPU time, and each render has an 8 second
+deadline, but there is no process or thread count cap. A compromised decoder
+could fork until host PID allocation is stressed. The audit rates this MINOR
+and gates it on a prior decoder compromise; the host-wide outcome is
+UNVERIFIED.
+
+A stronger fix was attempted and rejected. A cBPF filter that allowed `clone`
+only with `CLONE_VM`, with `clone3` removed from the allowlist, killed the real
+sandbox probe and both ffmpeg thumbnail renders. Removing `clone3` alone also
+broke ffmpeg, so glibc on this host uses `clone3` for threads. Shipping either
+change would break thumbnails, which violates the "no new risk" rule, so both
+were reverted and the full suite passes again.
+
+`prlimit --nproc` is also rejected: `getrlimit(2)` defines `RLIMIT_NPROC` as a
+limit on threads for the real user ID system-wide, so it would throttle the
+whole desktop session rather than the sandbox. The bubblewrap man page has no
+pids-limit option.
+
+Status: PENDING, retry later. The interim state is a documented residual. A
+cgroup-v2 pids limit needs a writable delegated cgroup, which was not proven
+available here. This is not a closed finding.
+
 ### 2026-11-29, the sandbox chain starts with an explicit empty environment
 
 Audit finding F7: `sandboxProcess` set `cmd.Env = nil`. Go's `os/exec.Cmd`

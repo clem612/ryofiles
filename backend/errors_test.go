@@ -54,6 +54,7 @@ func TestErrorMessageContract(t *testing.T) {
 		msgUnusableFolder: "Cannot use that folder",
 		msgBadSource:      "cannot read that file",
 		msgNotPDF:         "not a PDF file",
+		msgBadFormat:      "file does not match its type",
 		msgCacheSource:    "cannot thumbnail a cache file",
 		msgOperation:      "Operation failed",
 		msgDevices:        "cannot read devices",

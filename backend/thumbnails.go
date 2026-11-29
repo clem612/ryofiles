@@ -138,6 +138,32 @@ func decoderFor(path string) string {
 	return ""
 }
 
+// sourceMatchesDecoder checks the leading bytes for the families whose format
+// signatures are documented and short. Every render still runs in the sandbox;
+// this refuses an obvious mismatch before a decoder is chosen by filename.
+// F10: JPEG, AVIF and video containers remain pending because their checks
+// need deeper parsing that has not been verified from primary sources.
+func sourceMatchesDecoder(path string, signature []byte, n int) bool {
+	ext := strings.ToLower(filepath.Ext(path))
+	has := func(prefix string) bool {
+		return n >= len(prefix) && bytes.Equal(signature[:len(prefix)], []byte(prefix))
+	}
+	switch ext {
+	case ".pdf":
+		return has("%PDF-")
+	case ".png":
+		return n >= 8 && bytes.Equal(signature[:8], []byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a})
+	case ".webp":
+		return n >= 12 && has("RIFF") && bytes.Equal(signature[8:12], []byte("WEBP"))
+	case ".gif":
+		return has("GIF87a") || has("GIF89a")
+	case ".bmp":
+		return has("BM")
+	default:
+		return true
+	}
+}
+
 func thumbnailFor(path string, size int) (ThumbnailResult, *APIError) {
 	return thumbnailForContext(context.Background(), path, size)
 }
@@ -166,15 +192,18 @@ func thumbnailForContext(ctx context.Context, path string, size int) (ThumbnailR
 	if err != nil {
 		return ThumbnailResult{}, apiError(errBadSource, msgBadSource)
 	}
-	signature := make([]byte, 5)
+	signature := make([]byte, 12)
 	n, _ := file.Read(signature)
 	file.Close()
 	decoder := decoderFor(clean)
 	if decoder == "" {
 		return ThumbnailResult{}, apiError(errUnsupported, msgUnsupported)
 	}
-	if decoder == "pdftoppm" && (n < 5 || string(signature) != "%PDF-") {
-		return ThumbnailResult{}, apiError(errBadSource, msgNotPDF)
+	if !sourceMatchesDecoder(clean, signature, n) {
+		if decoder == "pdftoppm" {
+			return ThumbnailResult{}, apiError(errBadSource, msgNotPDF)
+		}
+		return ThumbnailResult{}, apiError(errBadSource, msgBadFormat)
 	}
 	if size <= 0 || size > thumbnailMaxSize {
 		size = thumbnailSize
