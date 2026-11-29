@@ -274,6 +274,19 @@ the format stays familiar and auditable.
 
 ## Change log
 
+### 2026-11-29, Open asks GIO before handing a file over (OB-027)
+
+Pentest finding, rated low. `gio info` on the host returned
+`application/x-desktop` for a `.kdelnk` file whose `[KDE Desktop Entry]`
+header the old byte check missed, so the Open guard let it through. The
+static extension and header lists now match the shared-mime-info rules we
+observed, and the backend asks GIO for the content type of the resolved file
+before `gio open`, refusing `application/x-desktop` and refusing when the
+query fails. GIO reads the same MIME database through the inherited
+`XDG_DATA_DIRS` that `gio open` uses, so the check and the action agree on
+Arch and NixOS. Observed with `gio info` on this host; the precise glob and
+magic list of shared-mime-info was not read from its source, which is why the
+GIO query, not the static list, is the deciding check.
 ### 2026-11-29, actions act only on visible selected files (OB-026)
 
 Pentest finding, rated low to medium. A search filter could hide selected

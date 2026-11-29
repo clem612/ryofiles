@@ -10,6 +10,31 @@ Each ID is used once in a one-line code comment at the line that carries the
 fix. The full story stays here. Line numbers are deliberately not used because
 lines move; file and function names stay useful.
 
+## OB-027 - The Open guard missed .kdelnk desktop entries
+
+Source: 2026-11-29 pentest of the `nixos-flake` branch.
+
+Symptom: `evil.kdelnk` with a `[KDE Desktop Entry]` header passed the Open
+guard. `gio info` on the host classifies it as `application/x-desktop`, the
+type the guard exists to refuse. On the tested system the default handler for
+that type is a text editor, so nothing ran; with a handler that runs desktop
+entries it would.
+
+Cause: the guard knew one extension (`.desktop`) and one header
+(`[Desktop Entry]`). shared-mime-info also globs `*.kdelnk` and matches
+`[KDE Desktop Entry]` and `[Desktop Action` headers.
+
+Fix: the static checks now cover both extensions and all three headers, and
+as a final check the backend asks GIO for the resolved file's content type,
+with a fixed argv and `--`, under the same deadline as the open. Anything GIO
+calls `application/x-desktop` is refused, and a query that fails refuses the
+open instead of guessing.
+
+Files: `backend/desktopentry.go`, `backend/operations.go`.
+Proof: `backend/desktopentry_test.go`. `TestGioClassifiesKdelnk` runs the real
+gio against the MIME database on both an Arch-style `/usr/bin` layout and the
+Nix build. The other tests stub the query from `TestMain`.
+Commit: `git log --grep OB-027`.
 ## OB-026 - A search filter could hide part of a destructive action
 
 Source: 2026-11-29 pentest of the `nixos-flake` branch.
