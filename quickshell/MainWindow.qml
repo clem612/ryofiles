@@ -273,9 +273,13 @@ DesignScope {
         });
     }
 
+    // Every action reads its paths here. Only selected rows that are on
+    // screen count, so a search filter cannot hide part of what a delete,
+    // trash, copy or move will touch.
     function operationPaths(path) {
-        return window.selectedPaths.length ? window.selectedPaths.slice()
-            : (path ? [path] : []);
+        // OB-026: a filter must not hide part of what an action will touch.
+        const shown = Selection.visibleOnly(window.selectedPaths, window.visiblePaths());
+        return shown.length ? shown : (path ? [path] : []);
     }
 
     function visiblePaths() {
@@ -525,6 +529,15 @@ DesignScope {
     }
     Component.onDestruction: Backend.cancelThumbnails()
     property string searchText: ""
+    // Drop selected rows the new filter hides, so the selection count and the
+    // confirmation dialogs always describe only what is visible.
+    onShownFilesChanged: {
+        const kept = Selection.visibleOnly(window.selectedPaths, window.visiblePaths());
+        if (kept.length !== window.selectedPaths.length) {
+            window.selectedPaths = kept;
+            if (kept.indexOf(window.selectionAnchor) < 0) window.selectionAnchor = "";
+        }
+    }
 
     readonly property var shownFiles: {
         const ordered = Search.matches(window.files, window.searchText);

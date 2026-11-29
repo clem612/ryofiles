@@ -32,11 +32,22 @@ function all(allPaths) {
     return Array.isArray(allPaths) ? allPaths.slice() : [];
 }
 
+// visibleOnly keeps the selected paths that are on screen, in selection
+// order. A search filter can hide selected rows; an action must never reach
+// a file the user cannot see, least of all a permanent delete in Trash.
+function visibleOnly(paths, shownPaths) {
+    if (!Array.isArray(paths) || !Array.isArray(shownPaths)) return [];
+    const shown = {};
+    for (const path of shownPaths) shown[path] = true;
+    return paths.filter(path => shown[path] === true);
+}
+
 if (typeof module !== "undefined" && module.exports) {
     module.exports = {
         toggle: toggle,
         range: range,
         pick: pick,
-        all: all
+        all: all,
+        visibleOnly: visibleOnly
     };
 }

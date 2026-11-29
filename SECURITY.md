@@ -274,6 +274,15 @@ the format stays familiar and auditable.
 
 ## Change log
 
+### 2026-11-29, actions act only on visible selected files (OB-026)
+
+Pentest finding, rated low to medium. A search filter could hide selected
+rows, and Delete, Trash, copy and move still acted on them. In Trash that made
+a permanent delete reach files the user could not see. `operationPaths` now
+keeps only selected paths in the visible listing, and the selection is pruned
+whenever the shown rows change. Pure JS with a Node test; no backend change,
+since the backend already confines each command and cannot know what the user
+sees.
 ### 2026-11-29, NixOS build: link-time tool pins and a closure-only sandbox
 
 On NixOS every pinned `/usr/bin` path was missing. The backend failed closed,

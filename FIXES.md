@@ -10,6 +10,27 @@ Each ID is used once in a one-line code comment at the line that carries the
 fix. The full story stays here. Line numbers are deliberately not used because
 lines move; file and function names stay useful.
 
+## OB-026 - A search filter could hide part of a destructive action
+
+Source: 2026-11-29 pentest of the `nixos-flake` branch.
+
+Symptom: select files, then type a search that hides some of them, then
+press Delete. Every selected path was acted on, including the hidden ones.
+In Trash that is a permanent delete; the dialog showed only a count, so
+"Permanently delete 12 items?" could cover ten files the user could not see.
+
+Cause: changing the search text never touched `selectedPaths`, and
+`operationPaths` returned the whole selection.
+
+Fix: `Selection.visibleOnly` keeps only selected paths that are on screen.
+`operationPaths`, which every action reads, uses it, and a change to the shown
+rows prunes the selection so counts and dialogs match what is visible.
+
+Files: `quickshell/lib/selection.js`, `quickshell/MainWindow.qml`.
+Proof: `node quickshell/lib/selection.test.mjs` pins that hidden paths are
+dropped, order is kept, and inherited object keys never count as visible.
+Commit: `git log --grep OB-026`.
+
 ## OB-020 - Sleep syscalls were absent from the seccomp allowlist
 
 Source: `OPEN-BUGS.md` OB-020, FINAL-REPORT #21.

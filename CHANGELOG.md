@@ -1,6 +1,7 @@
 # Changelog: ryoku/apps/
 
 ## Unreleased
+- `ryofiles/`: **Actions only touch files you can see.** A search filter used to leave hidden files selected, so Delete in Trash could permanently remove files that were filtered out of view. Selection now drops hidden rows and every action reads only visible ones.
 - `ryofiles/`: **The list shows files two across in compact rows.** Each row is only as tall as its icon plus a small inset instead of growing with the grid tile, and a narrow pane falls back to one column.
 - `ryofiles/`: **Ryofiles runs on NixOS.** A flake builds and launches it with `nix run`, pins every helper tool to its store path instead of `/usr/bin`, and gives the decoder sandbox only the store paths the decoders need. Thumbnails, Trash and the device list work there too, and `./install.sh` builds the flake and adds a working app menu entry.
 - `ryofiles/`: **A decoder probing for NUMA support no longer gets killed.** The sandbox answers `get_mempolicy` with "not supported" instead of killing the process, which broke every thumbnail with the Nix build of ffmpeg.
