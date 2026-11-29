@@ -1,2 +1,4 @@
 /backend/ryofiles-backend
 *.log
+/result
+/.nix-ryofiles

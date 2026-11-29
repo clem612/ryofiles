@@ -821,17 +821,26 @@ DesignScope {
                             onClicked: mouse => window.showContextMenu("", this, mouse.x, mouse.y)
                         }
 
-                        ListView {
+                        // The list: rows laid out two across, each sized to
+                        // the size ladder's icon plus a fixed inset, so wide
+                        // panes no longer leave a tall half-empty row.
+                        GridView {
+                            id: fileList
                             visible: !window.gridView
+                            readonly property var sizing: Config.listMetrics(width)
                             anchors.fill: parent
                             clip: true
+                            leftMargin: Config.viewMetrics.gap
+                            rightMargin: 0
+                            topMargin: 4
+                            cacheBuffer: Math.max(0, height * 2)
+                            cellWidth: fileList.sizing.cellWidth
+                            cellHeight: fileList.sizing.cellHeight
                             model: window.shownFiles
                             delegate: FileListItem {
-                                width: ListView.view.width
-                                // The list uses the grid's preview size so a
-                                // file looks the same size in both views.
-                                rowHeight: Config.previewSize(fileGrid.cellWidth) + Config.viewMetrics.padding * 2
-                                imageSize: Config.previewSize(fileGrid.cellWidth)
+                                width: fileList.cellWidth
+                                rowHeight: fileList.cellHeight
+                                imageSize: fileList.sizing.imageSize
                                 isSelected: window.isSelectedPath(modelData.path)
                                 onPicked: (path, modifiers) => window.pickFile(path, modifiers)
                                 onOpened: path => window.navigate(path)

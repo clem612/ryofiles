@@ -1,36 +1,57 @@
 #!/usr/bin/env bash
-# Install Ryofiles from this checkout: check tools, build the backend, add a
-# desktop entry that points at this folder, and refresh the desktop database.
+# Install Ryofiles from this checkout: check tools, build the backend (or, on
+# NixOS, the flake package), add a desktop entry that points at this folder,
+# and refresh the desktop database.
 set -euo pipefail
 
 script="$(readlink -f -- "$0")"
 here="$(cd "$(dirname "$script")" && pwd)"
 apps="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 
-# Each required command maps to its Arch package. Only missing ones are shown.
-need=()
-for pair in "qs:quickshell" "go:go" "gio:glib2" "flock:util-linux"; do
-    cmd="${pair%%:*}"
-    pkg="${pair##*:}"
-    command -v "$cmd" >/dev/null 2>&1 || need+=("$pkg")
-done
-if [ "${#need[@]}" -gt 0 ]; then
-    echo "Install the missing tools, then run ./install.sh again:" >&2
-    echo "sudo pacman -S --needed ${need[*]}" >&2
-    exit 1
+mkdir -p "$apps"
+
+if [ -e /etc/NIXOS ]; then
+    # NixOS has no /usr/bin, so the checkout's pinned tools would never be
+    # found. Build the flake package instead: it pins every tool to a store
+    # path and carries its own lock helper and Ryoku QML modules. The
+    # out-link is a GC root, so garbage collection keeps the build alive
+    # until the next ./install.sh replaces it.
+    if ! command -v nix >/dev/null 2>&1; then
+        echo "nix is missing from PATH; it is needed to build Ryofiles." >&2
+        exit 1
+    fi
+    echo "Building Ryofiles with Nix..."
+    nix --extra-experimental-features "nix-command flakes" \
+        build "$here#ryofiles" --out-link "$here/.nix-ryofiles"
+    target="\"$here/.nix-ryofiles/bin/ryofiles\""
+else
+    # Each required command maps to its Arch package. Only missing ones are
+    # shown.
+    need=()
+    for pair in "qs:quickshell" "go:go" "gio:glib2" "flock:util-linux"; do
+        cmd="${pair%%:*}"
+        pkg="${pair##*:}"
+        command -v "$cmd" >/dev/null 2>&1 || need+=("$pkg")
+    done
+    if [ "${#need[@]}" -gt 0 ]; then
+        echo "Install the missing tools, then run ./install.sh again:" >&2
+        echo "sudo pacman -S --needed ${need[*]}" >&2
+        exit 1
+    fi
+
+    echo "Building the backend..."
+    (cd "$here/backend" && go build -o ryofiles-backend .)
+
+    mkdir -p "$HOME/.local/bin"
+    ln -sfn "$here/ryoku-ryofiles-lock" "$HOME/.local/bin/ryoku-ryofiles-lock"
+    target="\"$here/ryoku-ryofiles-lock\" $(command -v qs) -p \"$here/quickshell\""
 fi
 
-echo "Building the backend..."
-(cd "$here/backend" && go build -o ryofiles-backend .)
-
-mkdir -p "$apps" "$HOME/.local/bin"
-ln -sfn "$here/ryoku-ryofiles-lock" "$HOME/.local/bin/ryoku-ryofiles-lock"
-
-qs_bin="$(command -v qs)"
+# ryoku-summon focuses an open Ryofiles window instead of starting another.
 if command -v ryoku-summon >/dev/null 2>&1; then
-    launch="ryoku-summon \"Ryofiles\" \"$here/ryoku-ryofiles-lock\""
+    launch="ryoku-summon \"Ryofiles\" $target"
 else
-    launch="\"$here/ryoku-ryofiles-lock\""
+    launch="$target"
 fi
 
 cat > "$apps/ryofiles.desktop" <<EOF
@@ -39,7 +60,7 @@ Type=Application
 Name=Ryofiles
 GenericName=File Manager
 Comment=Browse files and places in the Ryoku style
-Exec=$launch $qs_bin -p "$here/quickshell"
+Exec=$launch
 Terminal=false
 Icon=ryofiles
 Categories=Utility;FileManager;System;

@@ -118,11 +118,11 @@ func TestSandboxCommandHasNoShellAndIsLockedDown(t *testing.T) {
 	if cmd.Env == nil || len(cmd.Env) != 0 {
 		t.Fatalf("sandbox environment = %v, want explicit empty", cmd.Env)
 	}
-	if cmd.Path != "/usr/bin/prlimit" {
+	if cmd.Path != prlimitBin {
 		t.Fatalf("wrapper is %q, want prlimit", cmd.Path)
 	}
 	joined := strings.Join(cmd.Args, " ")
-	for _, want := range []string{"--unshare-all", "--new-session", "--die-with-parent", "--clearenv", "--add-seccomp-fd", "--size", "67108864", "/usr/bin/bwrap", source, "--bind", out, "ffmpeg"} {
+	for _, want := range []string{"--unshare-all", "--new-session", "--die-with-parent", "--clearenv", "--add-seccomp-fd", "--size", "67108864", bwrapBin, source, "--bind", out, "ffmpeg"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("sandbox args lack %q", want)
 		}
@@ -357,7 +357,7 @@ func TestThumbnailRejectsUnsupportedAndCacheFiles(t *testing.T) {
 
 func TestThumbnailGeneratesFromPdfInSandbox(t *testing.T) {
 	requireSandbox(t)
-	if _, err := exec.LookPath("pdftoppm"); err != nil {
+	if _, err := os.Stat(pdftoppmBin); err != nil {
 		t.Skip("pdftoppm not installed")
 	}
 	dir := t.TempDir()
