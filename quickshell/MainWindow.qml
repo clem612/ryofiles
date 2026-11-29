@@ -83,12 +83,14 @@ DesignScope {
 
     // The static list is the fallback; the backend replaces it on a reply.
     readonly property var staticFiles: [
-        { name: "Documents", detail: "Folder", icon: "folder-documents" },
-        { name: "Pictures", detail: "Folder", icon: "folder-images" },
-        { name: "Music", detail: "Folder", icon: "folder-music" },
-        { name: "roadmap.md", detail: "Text file", icon: "text-x-generic" },
-        { name: "photo.png", detail: "Image", icon: "image-x-generic" },
-        { name: "archive.zip", detail: "Archive", icon: "package-x-generic" }
+        // Display only. The NUL path keeps these rows from ever becoming a
+        // usable operation target; the backend rejects NUL paths outright.
+        { name: "Documents", detail: "Folder", icon: "folder-documents", path: "\u0000fallback" },
+        { name: "Pictures", detail: "Folder", icon: "folder-images", path: "\u0000fallback" },
+        { name: "Music", detail: "Folder", icon: "folder-music", path: "\u0000fallback" },
+        { name: "roadmap.md", detail: "Text file", icon: "text-x-generic", path: "\u0000fallback" },
+        { name: "photo.png", detail: "Image", icon: "image-x-generic", path: "\u0000fallback" },
+        { name: "archive.zip", detail: "Archive", icon: "package-x-generic", path: "\u0000fallback" }
     ]
     property var files: window.staticFiles
     property var devices: []

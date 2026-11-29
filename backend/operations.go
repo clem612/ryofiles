@@ -29,7 +29,7 @@ func validNewName(name string) *APIError {
 // login. os.Root keeps every later write inside that folder even if a
 // component is swapped while we work.
 func destinationFor(path, target string) (*os.Root, string, string, *APIError) {
-	cleanTarget, pathErr := expandPath(target)
+	cleanTarget, pathErr := expandTargetPath(target)
 	if pathErr != nil {
 		return nil, "", "", pathErr
 	}
@@ -100,12 +100,12 @@ func renameError(err error) *APIError {
 
 // renameEntry renames within the same folder. It never overwrites.
 func renameEntry(path, name string) (string, *APIError) {
-	if nameErr := validNewName(name); nameErr != nil {
-		return "", nameErr
-	}
-	clean, pathErr := expandPath(path)
+	clean, pathErr := expandTargetPath(path)
 	if pathErr != nil {
 		return "", pathErr
+	}
+	if nameErr := validNewName(name); nameErr != nil {
+		return "", nameErr
 	}
 	sourceDir, err := filepath.EvalSymlinks(filepath.Dir(clean))
 	if err != nil {
@@ -152,11 +152,11 @@ func targetInsideSource(source, target string) bool {
 // copyEntry copies a file, symlink or directory tree without following
 // symlinks into other trees, and writes only inside the target root.
 func copyEntry(ctx context.Context, path, target string) (string, *APIError) {
-	clean, pathErr := expandPath(path)
+	clean, pathErr := expandTargetPath(path)
 	if pathErr != nil {
 		return "", pathErr
 	}
-	cleanTarget, targetErr := expandPath(target)
+	cleanTarget, targetErr := expandTargetPath(target)
 	if targetErr != nil {
 		return "", targetErr
 	}
@@ -313,11 +313,11 @@ func copyPathAt(ctx context.Context, dirFd int, name string, root *os.Root, rela
 // moveEntry uses one atomic no-replace rename. Cross-device moves are
 // reported rather than silently copied.
 func moveEntry(path, target string) (string, *APIError) {
-	clean, pathErr := expandPath(path)
+	clean, pathErr := expandTargetPath(path)
 	if pathErr != nil {
 		return "", pathErr
 	}
-	cleanTarget, targetErr := expandPath(target)
+	cleanTarget, targetErr := expandTargetPath(target)
 	if targetErr != nil {
 		return "", targetErr
 	}
@@ -354,7 +354,7 @@ func moveEntry(path, target string) (string, *APIError) {
 }
 
 func trashEntry(ctx context.Context, path string) *APIError {
-	clean, pathErr := expandPath(path)
+	clean, pathErr := expandTargetPath(path)
 	if pathErr != nil {
 		return pathErr
 	}
@@ -402,7 +402,7 @@ func unsafeToOpen(path string) (string, bool) {
 }
 
 func openEntry(ctx context.Context, path string) *APIError {
-	clean, pathErr := expandPath(path)
+	clean, pathErr := expandTargetPath(path)
 	if pathErr != nil {
 		return pathErr
 	}

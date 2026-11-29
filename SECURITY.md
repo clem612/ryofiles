@@ -274,6 +274,25 @@ the format stays familiar and auditable.
 
 ## Change log
 
+### 2026-11-29, fallback rows cannot become destructive targets
+
+Audit finding F1: the static fallback rows had no `path`, and `expandPath`
+mapped a missing or empty path to the user's home directory. A Ctrl+A then
+Delete on the fallback listing could therefore send a trash request aimed at
+home. The UI route was supported statically; runtime was not reproduced.
+
+`expandTargetPath` now rejects an empty or whitespace-only path at the
+operation boundary for rename, copy, move, trash, permanent Trash delete and
+open. `~` still means home when a client asks for it explicitly. Every fallback
+row now carries a NUL sentinel path, which the backend already rejects, so a
+display-only row cannot become a usable target even if a future UI path skips
+the guard.
+
+`TestDestructiveCommandsRejectMissingPath` checks all six commands through
+`HandleLine`, `TestTrashStillAcceptsHomeAlias` keeps `~` working, and
+`TestFallbackRowsCarrySentinelPath` guards the QML rows. All three fail against
+the previous code. `go test -count=1 ./...` passes.
+
 ### 2026-11-29, backend correctness and containment
 
 The seed audit set in `OPEN-BUGS.md` is clear. Every fix has one stable OB ID,

@@ -25,7 +25,7 @@ func deleteTrashItem(ctx context.Context, path string) *APIError {
 	if strings.Contains(path, "\x00") {
 		return apiError(errBadPath, msgBadPath)
 	}
-	clean, pathErr := expandPath(path)
+	clean, pathErr := expandTargetPath(path)
 	if pathErr != nil {
 		return pathErr
 	}

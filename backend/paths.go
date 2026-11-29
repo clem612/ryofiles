@@ -6,6 +6,16 @@ import (
 	"strings"
 )
 
+// expandTargetPath is the boundary for commands that act on a path. An empty
+// name must never silently become the home directory: a display-only row with
+// no path, or a truncated request, would otherwise target home.
+func expandTargetPath(path string) (string, *APIError) {
+	if strings.TrimSpace(path) == "" {
+		return "", apiError(errBadTarget, msgBadPath)
+	}
+	return expandPath(path)
+}
+
 // expandPath turns a user-supplied path into a clean absolute one. An empty
 // path means the home directory; ~ and ~/... are expanded.
 func expandPath(path string) (string, *APIError) {
