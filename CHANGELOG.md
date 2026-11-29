@@ -1,6 +1,7 @@
 # Changelog: ryoku/apps/
 
 ## Unreleased
+- `ryofiles/`: **Actions only touch files you can see.** A search filter used to leave hidden files selected, so Delete in Trash could permanently remove files that were filtered out of view. Selection now drops hidden rows and every action reads only visible ones.
 - `ryofiles/`: **A file whose contents do not match its type is refused before decoding.** PNG, WebP, GIF, BMP and PDF previews check their documented signatures first.
 - `ryofiles/`: **Permanent delete refuses a redirected Trash folder.** A symlinked or non-directory Trash root is rejected instead of deleting through the link.
 - `ryofiles/`: **Open refuses files it cannot verify.** Unreadable, unusual or raced paths are no longer handed to the desktop handler, and the check cannot stall on a special file.
