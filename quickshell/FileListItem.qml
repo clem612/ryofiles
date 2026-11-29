@@ -1,4 +1,5 @@
-// One row in the file list: icon + name + type ("Documents  Folder", etc).
+// One cell in the two-across file list: icon + name + type
+// ("Documents  Folder", etc).
 
 import QtQuick
 import Lithic
@@ -19,7 +20,7 @@ Item {
     readonly property string fileType: modelData.detail || ""
     readonly property string iconName: modelData.icon || "folder"
 
-    width: ListView.view ? ListView.view.width : 0
+    width: GridView.view ? GridView.view.cellWidth : 0
     height: fileRow.rowHeight
 
     // The wash spans the pane like the nav tree mark, with the same small
@@ -40,7 +41,7 @@ Item {
     FilePreview {
         id: filePreview
         anchors.left: parent.left
-        anchors.leftMargin: LithicTokens.size.headerSide
+        anchors.leftMargin: Tone.treeInset + Config.viewMetrics.inset
         anchors.verticalCenter: parent.verticalCenter
         modelData: fileRow.modelData
         iconName: fileRow.iconName
@@ -62,7 +63,7 @@ Item {
     Label {  // file type, right aligned
         id: typeLabel
         anchors.right: parent.right
-        anchors.rightMargin: LithicTokens.size.headerSide
+        anchors.rightMargin: Tone.treeInset + Config.viewMetrics.inset
         anchors.verticalCenter: parent.verticalCenter
         text: I18n.tr(fileRow.fileType)
         typeRole: "detail"
