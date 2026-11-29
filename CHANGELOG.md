@@ -1,6 +1,7 @@
 # Changelog: ryoku/apps/
 
 ## Unreleased
+- `ryofiles/`: **One command installs the app launcher.** `./install.sh` builds the backend, adds a launcher that opens this checkout, and prints the exact package command if a tool is missing.
 - `ryofiles/`: **Grid previews grow with the tile at every view size.** Columns fill the pane with no half-empty gap, the preview keeps a 10 px inset, and the list uses that same preview size so switching views does not change it.
 - `ryofiles/`: **Open now waits for the desktop to finish launching the file.** A failed or timed-out activation is reported instead of showing success early.
 - `ryofiles/`: **The launcher lock moved out of `/tmp`.** It now lives in the per-user runtime directory and a symlinked lock path is refused.

@@ -35,8 +35,9 @@ Singleton {
         }
     }
 
-    // A checkout runs the binary beside quickshell; a deployed app finds it on PATH.
-    readonly property string _binary: Quickshell.shellDir.endsWith("/apps/ryofiles/quickshell")
+    // Any checkout runs the binary beside quickshell; a deployed app finds it
+    // on PATH. Both the old Ryoku app dir and a standalone checkout end here.
+    readonly property string _binary: Quickshell.shellDir.endsWith("/quickshell")
         ? Quickshell.shellDir + "/../backend/ryofiles-backend"
         : "ryofiles-backend"
 

@@ -12,10 +12,13 @@ work without asking the user to retell the history.
 
 Ryofiles is a private-first file manager for Ryoku. It is a Quickshell frontend
 in `quickshell/` over a Go backend in `backend/`, which speaks line-delimited
-JSON over stdin and stdout. The source of truth is this directory in the
-worktree `/home/clem/Projects/ryofiles`, branch `ryofiles-app`. Nothing is pushed.
+JSON over stdin and stdout. This standalone repo at
+`/home/clem/Projects/ryofiles-app`, branch `main`, is the source of truth. It is
+mirrored at `https://github.com/clem612/ryofiles`. Push only when the maintainer
+asks.
 
-The app is local and has one user. It is still private and unreviewed. The
+The app is local and has one user. It is pre-alpha, public for review, and
+still unreviewed. The
 maintainer said a file manager "must never break" and warned that a decoder bug
 reached by a crafted image can become code execution. Treat security as a hard
 requirement, not a final pass.
@@ -24,14 +27,15 @@ requirement, not a final pass.
 
 1. `SECURITY.md` threat model, hard rules, research and dated change log.
 2. `ROADMAP.md` for the version plan and what is deferred.
-3. `README.md` for layout, private run steps and checks.
+3. `README.md` for the tester install steps, private run and checks.
 4. This file for who does what and where work stands.
 5. The role file in `agents/` for the task you are about to do.
 
 ## Non-negotiable rules
 
 - No commit or push until the user has hand-tested the change and said it is
-  good. Prepare changes, leave them uncommitted, and report what you did.
+  good. Prepare changes, leave them uncommitted, and report what you did. An
+  explicit push request overrides this only for that push.
 - No network code in the backend. No shell built from a path or name.
 - Every decoder runs in the bwrap sandbox. Never fall back to an unsandboxed
   decoder. `go test -count=1 ./...` must pass, including the isolation test.
@@ -58,9 +62,8 @@ one by reading its file. Use the matching role for the task; do not mix roles.
 
 ## Commit and PR rules
 
-These are the Ryoku repo rules from `CONTRIBUTING.md`, `docs/development.md`
-and `.githooks/`. Follow them from now on, even though earlier Ryofiles commits
-did not.
+These are the commit rules for this standalone repo. Earlier Ryofiles commits
+did not follow all of them.
 
 - Subject: `[area] scope: imperative summary`, 72 characters or fewer, no
   trailing period. Areas are `global`, `installation`, `system`, `ryoku`,
@@ -68,30 +71,22 @@ did not.
   `[ryoku] ryofiles:`.
 - No em-dash anywhere in text. No authorship or attribution trailers. No AI or
   bot co-author trailers. No filler.
-- One logical change per commit. Update the matching `CHANGELOG.md`: for this
-  app that is `ryoku/apps/CHANGELOG.md`, under `## Unreleased`.
+- One logical change per commit. Update `CHANGELOG.md` under `## Unreleased`.
 - User-visible changes need a plain-language trailer:
   `Note: New: ...`, `Note: Fixed: ...` or `Note: Removed: ...`, optionally with
   ` | <media path>`. Write it the way you would tell a friend.
 - Never use `--no-verify`. All hooks must pass. This includes no em-dash in
   staged text, valid shell syntax, no duplicated QML property or handler,
   gofmt on added Go lines, and the delivery check.
-- A PR branches off the current development branch (`unstable-dev`), carries
-  one focused change plus its changelog entry, is verified on a running
-  system, and describes what changed and how it was tested. `main` is changed
-  only by the release flow, through a pull request and a merge commit, never
-  by a direct push or a squash.
-- Pushing to `unstable-dev` starts the Testing gate. Do not push until the
-  maintainer says to. Any other branch can be pushed freely.
+- Work on a branch off `main`, keep it to one focused change with its
+  changelog entry, and verify it on a running system before proposing it.
+- Do not push until the maintainer says to.
 
 ## Current state, 2026-11-29
 
-Recent commits include `c787ea530` security isolation, `1633aa5e5` agents and
-request handling, `f82f98cf3` security pass, `6189d2252` i18n and shortcuts,
-`0f360ffd5` search and thumbnails, `0c5a355d6` file operations, `651229c2d`
-selection, `1b513e160` roadmap, `357de5fcd` backend and navigation, and
-`4016c587c` frontend. Check `git log` and `git status` before acting; this
-section goes stale.
+The standalone history starts with snapshot commit `9e12b91`; older commit
+IDs in `FIXES.md` belong to the private Ryoku worktree. Check `git log` and
+`git status` before acting; this section goes stale.
 
 v0.8.0 phase 3 added UI cancellation in `serve.go` and `Backend.qml`. Cancel is
 registered when a request is queued, so leaving a folder stops both running
@@ -135,12 +130,12 @@ Both phases pass all tests and are committed in `c787ea530`.
 
 ## Handoff to Rashin
 
-Rashin has this worktree indexed as `ryofiles` and project memories under the
-`projects` scope. The vault map is at
+Rashin can index this standalone repo as `ryofiles` and project memories under
+the `projects` scope. The vault map is at
 `/home/clem/.local/share/ryoku/vault/AGENTS.md`; durable notes live in
 `memory/ryofiles-security.md` and `memory/ryofiles-project.md`, and the dated
 work is in `journal/YYYY-MM-DD.md`. If the index is missing, run
-`rashin index add /home/clem/Projects/ryofiles --name ryofiles`.
+`rashin index add /home/clem/Projects/ryofiles-app --name ryofiles`.
 
 To resume: read the five files listed above, check `git status`, run
 `cd backend && go test -count=1 ./...`, then pick the next item from the road
