@@ -18,9 +18,10 @@ func trashFilesRoot() (string, *APIError) {
 }
 
 // deleteTrashItem removes one item from the desktop Trash permanently. The
-// path is confined to the Trash root with os.Root, so a symlinked parent or a
-// path outside Trash cannot delete anything else. There is no shell and no
-// network here.
+// path is confined to the Trash root with os.Root, so a path outside Trash
+// cannot delete anything else. The root itself must be a real directory:
+// os.OpenRoot follows a symlinked root name, which would delete through the
+// link. There is no shell and no network here.
 func deleteTrashItem(ctx context.Context, path string) *APIError {
 	if strings.Contains(path, "\x00") {
 		return apiError(errBadPath, msgBadPath)
@@ -44,12 +45,19 @@ func deleteTrashItem(ctx context.Context, path string) *APIError {
 		return apiError(errCancelled, msgCancelled)
 	}
 
+	// F12: refuse a symlinked root. Resolving it and deleting through the
+	// target would legitimise a delete outside Trash, so we never do that.
+	info, err := os.Lstat(rootPath)
+	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return apiError(errBadTarget, msgNotInTrash)
+	}
+
 	root, err := os.OpenRoot(rootPath)
 	if err != nil {
 		return apiError(errOperation, msgOperation)
 	}
 	defer root.Close()
-	// OB-025: os.Root keeps the delete inside Trash even through symlinks.
+	// OB-025: os.Root keeps the delete inside the opened root.
 	if err := root.RemoveAll(relative); err != nil {
 		return apiError(errOperation, msgOperation)
 	}

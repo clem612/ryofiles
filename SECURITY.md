@@ -274,6 +274,28 @@ the format stays familiar and auditable.
 
 ## Change log
 
+### 2026-11-29, permanent delete refuses a redirected Trash root
+
+Audit finding F12: `deleteTrashItem` checked that the requested path was
+lexically under `~/.local/share/Trash/files`, then called `os.OpenRoot` on that
+string. `os.OpenRoot` follows symlinks in the directory name, so a symlinked
+`files` root made `RemoveAll` delete inside the link target while returning
+success. A scratch probe confirmed the behavior. The existing test planted a
+symlink inside a real root, so it did not cover the root itself.
+
+The root is now `Lstat`ed and refused if it is a symlink, missing or not a
+directory, before `os.OpenRoot` is called. The code never resolves the root and
+deletes through the target. This borrows the "do not use a symbolic-linked
+trash directory" safety rule from the freedesktop Trash specification; that
+rule is written for a top-level `.Trash` directory, so it is applied here as a
+principle rather than as a direct requirement for the home Trash folder.
+Ordinary deletes in a real Trash directory are unchanged.
+
+`TestDeleteTrashItemRefusesSymlinkedRoot` and
+`TestDeleteTrashItemRefusesNonDirectoryRoot` fail against the previous code:
+the symlinked root returned success and the victim file was gone. `go test
+-count=1 ./...` passes.
+
 ### 2026-11-29, open guard fails closed
 
 Audit findings F4 and F5: `unsafeToOpen` returned "safe" whenever the checked
