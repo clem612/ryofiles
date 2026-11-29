@@ -125,6 +125,16 @@ capped. The Lithic XHR flag and the `ryoku-summon` PATH lookup remain as
 documented residuals. Check `git log` for the commit chain; this section goes
 stale.
 
+NixOS support, branch `nixos-flake`, uncommitted until hand-tested:
+`flake.nix` and `nix/package.nix` build the app with every helper tool
+pinned to a store path at link time (`backend/tools.go`). The decoder sandbox
+binds only the decoders' store closure (`backend/sandbox_closure.go`). Seccomp
+answers `get_mempolicy` with ENOSYS, which the Nix ffmpeg needs. `nix build`
+runs the full suite, sandbox probes included. On NixOS run the tests with
+`nix develop`, then `go test -ldflags "$RYOFILES_TEST_LDFLAGS" ./...`. A plain
+`go test` there fails on the `/usr/bin` defaults. Only x86_64 is built. See
+the dated SECURITY.md entry.
+
 Open security work: inotify invalidation, a persistent decoder worker for
 speed, the two residuals above, and a human security review before any upstream
 PR.
