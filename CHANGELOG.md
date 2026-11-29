@@ -1,6 +1,7 @@
 # Changelog: ryoku/apps/
 
 ## Unreleased
+- `ryofiles/`: **The list shows files two across in compact rows.** Each row is only as tall as its icon plus a small inset instead of growing with the grid tile, and a narrow pane falls back to one column.
 - `ryofiles/`: **A file whose contents do not match its type is refused before decoding.** PNG, WebP, GIF, BMP and PDF previews check their documented signatures first.
 - `ryofiles/`: **Permanent delete refuses a redirected Trash folder.** A symlinked or non-directory Trash root is rejected instead of deleting through the link.
 - `ryofiles/`: **Open refuses files it cannot verify.** Unreadable, unusual or raced paths are no longer handed to the desktop handler, and the check cannot stall on a special file.

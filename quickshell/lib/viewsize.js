@@ -1,5 +1,5 @@
 // Pure view sizing. QML owns the token-derived base; this module owns the
-// icon ladder and the grid column ladder. Everything else is derived here so
+// icon ladder, the grid column ladder and the two-across list. Everything else is derived here so
 // a new size never needs duplicated numbers in QML.
 var modes = ["compact", "normal", "large", "xlarge", "huge", "jumbo", "maximum"];
 var icons = [32, 40, 48, 56, 64, 72, 80];
@@ -55,6 +55,28 @@ function gridMetrics(width, mode, base) {
     };
 }
 
+// The list lays its rows out two across when each cell still fits a preview,
+// a readable name and the type column; a narrow pane falls back to one. Rows
+// use the size ladder's icon, not the grid tile's preview, so a row is only
+// as tall as its content plus the fixed inset.
+var listColumns = 2;
+var listMinCell = 240;
+
+function listMetrics(width, mode, base) {
+    var m = metrics(mode, base);
+    var usable = Math.max(1, width - base.gap);
+    var columns = usable >= listColumns * listMinCell ? listColumns : 1;
+    return {
+        columns: columns,
+        cellWidth: usable / columns,
+        cellHeight: m.rowHeight,
+        imageSize: m.imageSize
+    };
+}
+
 if (typeof module !== "undefined" && module.exports) {
-    module.exports = { modes: modes, next: next, metrics: metrics, gridMetrics: gridMetrics, previewSize: previewSize };
+    module.exports = {
+        modes: modes, next: next, metrics: metrics, gridMetrics: gridMetrics,
+        previewSize: previewSize, listMetrics: listMetrics
+    };
 }
