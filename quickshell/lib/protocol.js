@@ -1,0 +1,171 @@
+// Pure parsing and validation of backend replies. No Qt and no process here,
+// so the same file can be tested with Node.
+
+// One reply line into a checked envelope, or null when it is not usable.
+function parseLine(line) {
+    if (typeof line !== "string" || line.length === 0) return null;
+
+    var value;
+    try {
+        value = JSON.parse(line);
+    } catch (error) {
+        return null;
+    }
+    if (!value || typeof value !== "object") return null;
+    if (!Number.isInteger(value.id) || value.id <= 0) return null;
+    if (value.ok !== true
+        && (typeof value.code !== "string" || value.code === ""
+            || typeof value.error !== "string" || value.error === "")) return null;
+
+    // RF-001: copy and move replies carry a path string, not an object.
+
+    return {
+        id: value.id,
+        ok: value.ok === true,
+        code: typeof value.code === "string" ? value.code : "",
+        error: typeof value.error === "string" ? value.error : "",
+        result: value.result === undefined ? null : value.result
+    };
+}
+
+// A listDir result into entries the model can use, or null when malformed.
+function validateListResult(result) {
+    if (!result || !Array.isArray(result.entries)) return null;
+
+    var entries = [];
+    for (var i = 0; i < result.entries.length; i++) {
+        var entry = result.entries[i];
+        if (!entry || typeof entry.name !== "string" || typeof entry.path !== "string"
+            || typeof entry.kind !== "string") return null;
+        entries.push({ name: entry.name, path: entry.path, kind: entry.kind });
+    }
+    return { path: typeof result.path === "string" ? result.path : "", entries: entries };
+}
+
+// A batched stat result into plain rows, or null when malformed.
+function validateStatResult(result) {
+    if (!result || !Array.isArray(result.stats)) return null;
+
+    var stats = [];
+    for (var i = 0; i < result.stats.length; i++) {
+        var stat = result.stats[i];
+        if (!stat || typeof stat.path !== "string" || typeof stat.size !== "number"
+            || typeof stat.modified !== "number") return null;
+        stats.push({
+            path: stat.path,
+            kind: typeof stat.kind === "string" ? stat.kind : "",
+            size: stat.size,
+            modified: stat.modified,
+            owner: typeof stat.owner === "string" ? stat.owner : "",
+            group: typeof stat.group === "string" ? stat.group : "",
+            permissions: typeof stat.permissions === "string" ? stat.permissions : "",
+            files: typeof stat.files === "number" ? stat.files : 0,
+            folders: typeof stat.folders === "number" ? stat.folders : 0,
+            error: typeof stat.error === "string" ? stat.error : ""
+        });
+    }
+    return { stats: stats };
+}
+
+// A thumbnail result into a checked path pair, or null when malformed.
+function validateThumbnailResult(result) {
+    if (!result || typeof result.path !== "string" || result.path === ""
+        || typeof result.file !== "string" || result.file === ""
+        || !result.file.endsWith(".png")) return null;
+    return { path: result.path, file: result.file };
+}
+
+// Reject a malformed reply here so the sidebar never renders a row that
+// cannot be named or navigated.
+var deviceKinds = ["computer", "partition", "ssd", "hdd", "drive"];
+
+function validateDevicesResult(result) {
+    if (!result || !Array.isArray(result.devices)) return null;
+    const out = [];
+    for (const item of result.devices) {
+        if (!item || typeof item.name !== "string" || item.name === ""
+            || typeof item.path !== "string" || item.path === "") return null;
+        out.push({
+            name: item.name,
+            label: typeof item.label === "string" ? item.label : "",
+            path: item.path,
+            kind: deviceKinds.indexOf(item.kind) >= 0 ? item.kind : "drive",
+            size: typeof item.size === "string" ? item.size : "",
+            device: typeof item.device === "string" ? item.device : ""
+        });
+    }
+    return out;
+}
+
+// Recursive folder sizes into plain rows, or null when malformed.
+function validateFolderSizeResult(result) {
+    if (!result || !Array.isArray(result.sizes)) return null;
+
+    var sizes = [];
+    for (var i = 0; i < result.sizes.length; i++) {
+        var size = result.sizes[i];
+        if (!size || typeof size.path !== "string" || typeof size.size !== "number"
+            || typeof size.files !== "number" || typeof size.folders !== "number") return null;
+        sizes.push({
+            path: size.path,
+            size: size.size,
+            files: size.files,
+            folders: size.folders,
+            error: typeof size.error === "string" ? size.error : ""
+        });
+    }
+    return { sizes: sizes };
+}
+
+// The backend's desktop Trash directory, or null when malformed.
+function validateTrashPathResult(result) {
+    if (!result || typeof result.path !== "string" || result.path === "") return null;
+    return { path: result.path };
+}
+
+// A cancel reply must say whether it stopped anything.
+function validateCancelResult(result) {
+    if (!result || typeof result.stopped !== "boolean") return null;
+    return { stopped: result.stopped };
+}
+
+// The reply kinds and their validators, named once. Backend.qml uses these
+// for pending entries and dispatch instead of repeating string literals.
+var kinds = {
+    listDir: "listDir",
+    stat: "stat",
+    folderSize: "folderSize",
+    trashPath: "trashPath",
+    thumbnail: "thumbnail",
+    devices: "devices",
+    operation: "operation",
+    ping: "ping",
+    cancel: "cancel"
+};
+
+function validatorFor(kind) {
+    if (kind === kinds.listDir) return validateListResult;
+    if (kind === kinds.stat) return validateStatResult;
+    if (kind === kinds.folderSize) return validateFolderSizeResult;
+    if (kind === kinds.trashPath) return validateTrashPathResult;
+    if (kind === kinds.cancel) return validateCancelResult;
+    if (kind === kinds.thumbnail) return validateThumbnailResult;
+    if (kind === kinds.devices) return validateDevicesResult;
+    return null;
+}
+
+// Node loads this file as CommonJS; QML sees the top-level functions.
+if (typeof module !== "undefined" && module.exports) {
+    module.exports = {
+        parseLine: parseLine,
+        validateListResult: validateListResult,
+        validateStatResult: validateStatResult,
+        validateFolderSizeResult: validateFolderSizeResult,
+        validateTrashPathResult: validateTrashPathResult,
+        validateCancelResult: validateCancelResult,
+        validateThumbnailResult: validateThumbnailResult,
+        validateDevicesResult: validateDevicesResult,
+        kinds: kinds,
+        validatorFor: validatorFor
+    };
+}

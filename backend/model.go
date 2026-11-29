@@ -1,0 +1,120 @@
+package main
+
+import (
+	"io/fs"
+	"path/filepath"
+	"strings"
+)
+
+// Kind is a coarse file class. The frontend maps it to an icon from the live
+// icon theme; the backend never makes GUI decisions.
+type Kind string
+
+const (
+	KindDir      Kind = "dir"
+	KindFile     Kind = "file"
+	KindText     Kind = "text"
+	KindImage    Kind = "image"
+	KindAudio    Kind = "audio"
+	KindVideo    Kind = "video"
+	KindArchive  Kind = "archive"
+	KindDocument Kind = "document"
+)
+
+// Entry is one row in a directory listing.
+type Entry struct {
+	Name string `json:"name"`
+	Path string `json:"path"`
+	Kind Kind   `json:"kind"`
+}
+
+// ListResult is the reply to listDir.
+type ListResult struct {
+	Path    string  `json:"path"`
+	Entries []Entry `json:"entries"`
+}
+
+// FileStat is metadata for one path. Times are Unix seconds so the frontend
+// can format them in the user's locale.
+type FileStat struct {
+	Path        string `json:"path"`
+	Kind        string `json:"kind"`
+	Size        int64  `json:"size"`
+	Modified    int64  `json:"modified"`
+	Owner       string `json:"owner"`
+	Group       string `json:"group"`
+	Permissions string `json:"permissions"`
+	Files       int    `json:"files"`
+	Folders     int    `json:"folders"`
+	Error       string `json:"error,omitempty"`
+}
+
+// StatResult is the reply to a batched stat request.
+type StatResult struct {
+	Stats []FileStat `json:"stats"`
+}
+
+// FolderSize is the recursive size of one directory. Counts cover every
+// descendant, unlike the immediate counts in FileStat.
+type FolderSize struct {
+	Path    string `json:"path"`
+	Size    int64  `json:"size"`
+	Files   int    `json:"files"`
+	Folders int    `json:"folders"`
+	Error   string `json:"error,omitempty"`
+}
+
+// FolderSizeResult is the reply to a batched folderSize request.
+type FolderSizeResult struct {
+	Sizes []FolderSize `json:"sizes"`
+}
+
+// TrashPathResult tells the frontend which directory the backend treats as
+// the desktop Trash.
+type TrashPathResult struct {
+	Path string `json:"path"`
+}
+
+// CancelResult tells the frontend whether the cancel actually stopped work.
+type CancelResult struct {
+	Stopped bool `json:"stopped"`
+}
+
+// ThumbnailResult is the reply to a thumbnail request. File is a local path
+// to a generated PNG in the bounded cache.
+type ThumbnailResult struct {
+	Path string `json:"path"`
+	File string `json:"file"`
+}
+
+// PingResult is the reply to ping.
+type PingResult struct {
+	Pong bool `json:"pong"`
+}
+
+var kindByExtension = map[string]Kind{
+	".txt": KindText, ".md": KindText, ".log": KindText, ".json": KindText,
+	".yaml": KindText, ".yml": KindText, ".toml": KindText, ".csv": KindText,
+	// SVG stays a plain file. Qt's SVG decoder can follow external
+	// references, so we never hand SVG bytes to an image decoder.
+	".png": KindImage, ".jpg": KindImage, ".jpeg": KindImage, ".gif": KindImage,
+	".webp": KindImage, ".bmp": KindImage, ".avif": KindImage,
+	".mp3": KindAudio, ".flac": KindAudio, ".ogg": KindAudio, ".wav": KindAudio,
+	".m4a": KindAudio, ".opus": KindAudio,
+	".mp4": KindVideo, ".mkv": KindVideo, ".webm": KindVideo, ".avi": KindVideo,
+	".mov": KindVideo,
+	".zip": KindArchive, ".tar": KindArchive, ".gz": KindArchive, ".7z": KindArchive,
+	".rar": KindArchive, ".xz": KindArchive, ".zst": KindArchive,
+	".pdf": KindDocument,
+}
+
+// kindOf is pure: no filesystem calls, no MIME database, no stat.
+func kindOf(entry fs.DirEntry) Kind {
+	if entry.IsDir() {
+		return KindDir
+	}
+	if kind, ok := kindByExtension[strings.ToLower(filepath.Ext(entry.Name()))]; ok {
+		return kind
+	}
+	return KindFile
+}

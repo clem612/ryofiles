@@ -1,0 +1,63 @@
+package main
+
+import "context"
+
+// Handle runs one request with a background context. Tests use this directly.
+func Handle(req Request) (any, *APIError) {
+	return HandleContext(context.Background(), req)
+}
+
+// HandleContext runs one request. A cancel command can stop a decoder through
+// the context passed here.
+func HandleContext(ctx context.Context, req Request) (any, *APIError) {
+	switch req.Cmd {
+	case "ping":
+		return PingResult{Pong: true}, nil
+	case "listDir":
+		return listDir(req.Path)
+	case "stat":
+		return statPaths(req.Paths)
+	case "folderSize":
+		return folderSizes(ctx, req.Paths)
+	case "devices":
+		return listDevices(ctx)
+	case "trashPath":
+		path, apiErr := trashFilesRoot()
+		return TrashPathResult{Path: path}, apiErr
+	case "rename":
+		return renameEntry(req.Path, req.Name)
+	case "copy":
+		return copyEntry(ctx, req.Path, req.Target)
+	case "move":
+		return moveEntry(req.Path, req.Target)
+	case "trash":
+		apiErr := trashEntry(ctx, req.Path)
+		return struct{}{}, apiErr
+	case "emptyTrash":
+		return struct{}{}, emptyTrash(ctx)
+	case "deleteTrashItem":
+		return struct{}{}, deleteTrashItem(ctx, req.Path)
+	case "open":
+		apiErr := openEntry(ctx, req.Path)
+		return struct{}{}, apiErr
+	case "thumbnail":
+		return thumbnailForContext(ctx, req.Path, req.Size)
+	default:
+		return nil, apiError(errUnknownCommand, msgUnknownCommand)
+	}
+}
+
+// HandleLine is the full stdin-to-stdout step, kept separate so it is testable
+// without starting a process.
+func HandleLine(line string) ([]byte, error) {
+	req, parseErr := parseRequest(line)
+	if parseErr != nil {
+		return errorResponse(req.ID, parseErr)
+	}
+
+	result, apiErr := Handle(req)
+	if apiErr != nil {
+		return errorResponse(req.ID, apiErr)
+	}
+	return okResponse(req.ID, result)
+}

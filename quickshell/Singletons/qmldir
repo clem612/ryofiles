@@ -1,0 +1,6 @@
+module Singletons
+singleton Backend Backend.qml
+singleton Config Config.qml
+singleton Tone Tone.qml
+singleton Icons Icons.qml
+singleton FrameMetrics FrameMetrics.qml

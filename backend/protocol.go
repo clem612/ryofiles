@@ -1,0 +1,78 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+)
+
+// One request must fit in one small line. A large line is rejected instead of
+// being buffered without limit from a pipe we do not control.
+const maxRequestBytes = 64 * 1024
+
+// Request is one line in. Every request carries an id so replies can be
+// matched up when several are in flight.
+type Request struct {
+	ID       int      `json:"id"`
+	Cmd      string   `json:"cmd"`
+	Path     string   `json:"path,omitempty"`
+	Paths    []string `json:"paths,omitempty"`
+	Name     string   `json:"name,omitempty"`
+	Target   string   `json:"target,omitempty"`
+	Size     int      `json:"size,omitempty"`
+	CancelID int      `json:"cancelId,omitempty"`
+}
+
+// Response is one line out. Result stays raw so a new command never has to
+// change this envelope.
+type Response struct {
+	ID     int             `json:"id"`
+	OK     bool            `json:"ok"`
+	Error  string          `json:"error,omitempty"`
+	Code   string          `json:"code,omitempty"`
+	Result json.RawMessage `json:"result,omitempty"`
+}
+
+// APIError is a stable, machine-readable failure with a human message.
+type APIError struct {
+	Code    string
+	Message string
+}
+
+func (e *APIError) Error() string { return e.Message }
+
+func apiError(code, message string) *APIError {
+	return &APIError{Code: code, Message: message}
+}
+
+func parseRequest(line string) (Request, *APIError) {
+	var req Request
+	if len(line) > maxRequestBytes {
+		return req, apiError(errBadRequest, msgTooLarge)
+	}
+	if err := json.Unmarshal([]byte(line), &req); err != nil {
+		return req, apiError(errBadJSON, msgInvalidRequest)
+	}
+	if req.Cmd == tooLongCommand {
+		return req, apiError(errRequestLarge, msgTooLarge)
+	}
+	if req.Cmd == "" {
+		return req, apiError(errBadRequest, msgMissingCmd)
+	}
+	return req, nil
+}
+
+func encodeResponse(resp Response) ([]byte, error) {
+	return json.Marshal(resp)
+}
+
+func okResponse(id int, result any) ([]byte, error) {
+	raw, err := json.Marshal(result)
+	if err != nil {
+		return nil, fmt.Errorf("marshal result: %w", err)
+	}
+	return encodeResponse(Response{ID: id, OK: true, Result: raw})
+}
+
+func errorResponse(id int, err *APIError) ([]byte, error) {
+	return encodeResponse(Response{ID: id, OK: false, Code: err.Code, Error: err.Message})
+}

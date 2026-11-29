@@ -1,0 +1,136 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"os/exec"
+)
+
+// Resource ceilings for one thumbnail render. The address-space cap is 1 GiB:
+// ffmpeg reserves a stack per thread, and a smaller cap makes pthread_create
+// fail with EAGAIN even with -threads 1. Everything else is deliberately tight.
+const (
+	sandboxMemory = "1073741824"
+	sandboxFiles  = "8388608"
+	sandboxCPU    = "10"
+)
+
+// sandboxReady reports whether a decoder can run inside a sandbox. We never
+// fall back to an unsandboxed decoder: a parser bug in a crafted file would
+// then have the full rights of the user.
+func sandboxReady(tool string) *APIError {
+	program := map[string]string{"ffmpeg": "/usr/bin/ffmpeg", "pdftoppm": "/usr/bin/pdftoppm"}[tool]
+	if program == "" {
+		return apiError(errBadDecoder, msgBadDecoder)
+	}
+	for _, path := range []string{"/usr/bin/bwrap", "/usr/bin/prlimit", program} {
+		if _, err := os.Stat(path); err != nil {
+			return apiError(errSandbox, msgSandbox)
+		}
+	}
+	return nil
+}
+
+// sandboxProcess builds the process chain as argv arrays. No path or name
+// from a request is ever handed to a shell. The program sees:
+//   - no network and no other namespaces (--unshare-all)
+//   - an empty environment, so PATH and DBus variables cannot be planted
+//   - /usr read-only, one input file, one writable output directory
+//   - no home directory, no session bus, no user config
+//   - capped address space, CPU time and output file size
+//
+// It is separate from sandboxCommand so the isolation test can run a probe
+// program through the exact same sandbox a real decoder uses.
+func sandboxProcess(ctx context.Context, program string, args []string, source, outputDir string) (*exec.Cmd, error) {
+	if err := seccompSupported(); err != nil {
+		return nil, fmt.Errorf("%s", err.Message)
+	}
+	filter, err := seccompFilterFile()
+	if err != nil {
+		return nil, fmt.Errorf("seccomp filter: %w", err)
+	}
+	terminalFilter, err := seccompTerminalFilterFile()
+	if err != nil {
+		filter.Close()
+		return nil, fmt.Errorf("seccomp terminal filter: %w", err)
+	}
+	archFilter, err := seccompArchFilterFile()
+	if err != nil {
+		filter.Close()
+		terminalFilter.Close()
+		return nil, fmt.Errorf("seccomp arch filter: %w", err)
+	}
+
+	argv := []string{
+		"/usr/bin/prlimit",
+		"--as=" + sandboxMemory,
+		"--fsize=" + sandboxFiles,
+		"--cpu=" + sandboxCPU,
+		"--",
+		"/usr/bin/bwrap",
+		"--unshare-all",
+		"--die-with-parent",
+		// No controlling terminal. GNOME learned in CVE-2019-11460/11461
+		// that TIOCSTI can push characters into a terminal's input buffer
+		// and escape a thumbnail sandbox with one missing ioctl filter.
+		"--new-session",
+		"--clearenv",
+		"--chdir", "/",
+		"--ro-bind", "/usr", "/usr",
+		"--symlink", "usr/lib", "/lib",
+		"--symlink", "usr/bin", "/bin",
+		"--symlink", "usr/lib64", "/lib64",
+		"--symlink", "usr/sbin", "/sbin",
+		"--ro-bind-try", "/etc/ld.so.cache", "/etc/ld.so.cache",
+		"--ro-bind-try", "/etc/fonts", "/etc/fonts",
+		// A minimal /dev from bwrap. Its default /dev/shm is several GiB,
+		// so cap it at 64 MiB with a size-limited tmpfs on top.
+		// OB-019: --size is consumed by one --tmpfs, so /tmp needs its own.
+		"--dev", "/dev",
+		"--size", "67108864",
+		"--tmpfs", "/dev/shm",
+		"--size", "67108864",
+		"--tmpfs", "/tmp",
+		"--setenv", "PATH", "/usr/bin",
+		"--setenv", "HOME", "/out",
+		"--setenv", "XDG_CACHE_HOME", "/out",
+		// fd 3 is the allowlist, fd 4 blocks terminal ioctls and fd 5 pins
+		// the ABI. bwrap ANDs the filters, so a syscall must pass all three.
+		// --add-seccomp-fd is repeatable; --seccomp cannot be combined with it.
+		"--add-seccomp-fd", "3",
+		"--add-seccomp-fd", "4",
+		"--add-seccomp-fd", "5",
+		"--ro-bind", source, "/in",
+		"--bind", outputDir, "/out",
+		"--",
+		program,
+	}
+	argv = append(argv, args...)
+
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	cmd.Env = nil
+	cmd.ExtraFiles = []*os.File{filter, terminalFilter, archFilter}
+	return cmd, nil
+}
+
+func closeSandboxExtras(cmd *exec.Cmd) {
+	for _, file := range cmd.ExtraFiles {
+		file.Close()
+	}
+	cmd.ExtraFiles = nil
+}
+
+func runSandbox(cmd *exec.Cmd) error {
+	defer closeSandboxExtras(cmd)
+	return cmd.Run()
+}
+
+// sandboxCommand only allows the two installed decoders and runs them by
+// absolute path, so the sandbox never depends on the inherited PATH.
+func sandboxCommand(ctx context.Context, tool string, args []string, source, outputDir string) (*exec.Cmd, error) {
+	if err := sandboxReady(tool); err != nil {
+		return nil, fmt.Errorf("%s", err.Message)
+	}
+	return sandboxProcess(ctx, "/usr/bin/"+tool, args, source, outputDir)
+}

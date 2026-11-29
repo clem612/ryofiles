@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Ryofiles
+GenericName=File Manager
+Comment=Browse files and places in the Ryoku style
+Exec=ryoku-summon "Ryofiles" ryoku-ryofiles-lock /usr/bin/qs -c ryofiles
+Terminal=false
+Icon=ryofiles
+Categories=Utility;FileManager;System;
+Keywords=file;manager;browser;files;folders;ryoku;

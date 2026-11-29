@@ -1,0 +1,9 @@
+//go:build linux && !amd64 && !arm64
+
+package main
+
+// seccompSyscalls is empty on unsupported architectures so thumbnail
+// generation fails closed instead of running without a syscall filter.
+func seccompSyscalls() []int { return nil }
+
+const seccompArch = 0

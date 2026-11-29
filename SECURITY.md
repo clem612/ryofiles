@@ -1,0 +1,621 @@
+# Ryofiles security contract
+
+This file is the working security record for Ryofiles. It is written for the
+maintainer and for a future reviewer. Every change made in the name of security
+is logged at the bottom with the exact command or test that verified it.
+
+The reason this file exists: a file manager reads and writes every file on the
+machine. A flaw here is not a cosmetic bug. A decoder bug reached through a
+crafted image or PDF can become code execution, and a mistake in an operation
+can destroy data. The one thing the desktop must never do is break here.
+
+## Reporting a vulnerability
+
+Supported version: the current private `0.x` line on the `ryofiles-app`
+branch. Older commits are not supported.
+
+Report problems privately to the maintainer. Do not open a public issue while
+the app is private. Include what you saw, what you expected, the version and
+the exact steps or command that showed it. Confirmed problems are fixed before
+the app is proposed upstream. There is no published response time yet.
+
+## Security design in plain language
+
+The app has four gates. Each one has one job:
+
+1. The Go backend is the only validator. QML holds user intent, such as which
+   paths were picked, but never decides whether a path is safe.
+2. Paths never become shell text. Commands use fixed argument arrays, with
+   `--` before user data where the tool supports it.
+3. Thumbnail decoders run as hostile code: bwrap sandbox, no network, cleared
+   environment, read-only system view, one input file, one output directory,
+   seccomp filters, resource caps and a hard timeout.
+4. The thumbnail cache is private. It lives under `~/.cache`, uses 0700
+   directories and 0600 files, and checks type, ownership and permissions.
+
+Known gaps live in `OPEN-BUGS.md`. Fixed problems with their proof live in
+`FIXES.md`. The dated change log below keeps the history.
+
+## Threat model
+
+What we defend against:
+
+- A hostile file downloaded from the internet or received from someone else.
+  Its bytes are untrusted input to ffmpeg, pdftoppm and Qt's image decoders.
+- A hostile filename or path. Names and paths cross from QML into the Go
+  backend and must never turn into shell text or escape a directory.
+- Cache as an attack surface. Symlinks, wrong permissions, stale entries and
+  half-written files can leak data or make us decode the same hostile file
+  again and again.
+- Crashes and hangs. A broken decoder must not take down the shell or freeze
+  the UI.
+- Data loss. An operation must not silently overwrite, must not follow a
+  symlink into the wrong tree, and must be undoable where the platform allows.
+- Privacy leaks. No telemetry, no network calls, no file contents in logs.
+
+What we assume:
+
+- The user's own session is trusted. We do not defend against a malicious
+  process already running as the user, nor against root.
+- The Linux kernel and the installed decoders are not malicious, only buggy.
+- bwrap is present on a packaged Ryoku system. If it is absent, thumbnails are
+  disabled rather than decoded unsafely.
+
+## Hard rules
+
+1. No network code in the backend. Ever.
+2. Never build a shell command from a path or name. Arguments go as an argv
+   array, with `--` before user data where the tool supports it.
+3. Every path from QML is expanded and cleaned in one place before any disk
+   access. Names are validated before use.
+4. Never parse a file's contents in the backend process. Image, video and PDF
+   decoders run in a sandbox with no network, a read-only view of the system,
+   one input file, one output directory, a cleared environment, a memory cap,
+   a CPU cap, a file-size cap and a wall-clock timeout.
+5. If the sandbox cannot start, return an error and show the generic icon. Do
+   not retry unsandboxed.
+6. Cache files live under `~/.cache`, never beside user files. Directories are
+   0700, files 0600. Writes are temporary-file plus atomic rename in the same
+   directory. Cache entries are checked for type, ownership and permissions.
+7. Failures are cached per application so a broken file is not decoded on
+   every visit.
+8. Destructive operations go through trash by default. Refuse overwrite by
+   default. Confirm in the UI. Report errors honestly.
+9. Bound all concurrency. A folder with 1000 files must not start 1000
+   decoders.
+10. Every security change lands with a test. Protocol, paths and names also
+    get fuzz tests.
+11. Nothing ships before the maintainer has used it by hand and approved.
+
+## Research: how the mature managers do it
+
+### Thumbnails are treated as running hostile code
+
+GNOME's glycin (used by Loupe and GTK4) spawns one sandboxed process per image
+with `bwrap` or `flatpak-spawn --sandbox`. It uses `--unshare-all`,
+`--die-with-parent`, a read-only `/usr`, no network, a cleared environment, a
+seccomp syscall allowlist, `setrlimit(RLIMIT_AS)` for memory, and closes all
+fds above 2. File bytes arrive over a Unix socket and pixels come back in a
+sealed memfd. Decoders are in Rust for memory safety, and a decoder crash does
+not kill the app.
+Sources: https://github.com/GNOME/glycin/blob/main/README.md ,
+https://blogs.gnome.org/sophieh/2023/08/30/viewing-images-in-gnome-loupe-and-glycin/ ,
+https://blogs.gnome.org/sophieh/2025/06/13/making-gnomes-gdkpixbuf-image-loading-safer/ ,
+https://glycin-823c56.pages.gitlab.gnome.org/rust/src/glycin/sandbox.rs.html
+
+GNOME's desktop thumbnailer scripts have three sandbox types, none, bwrap and
+Flatpak. The bwrap form read-only-binds `/usr`, exposes one input file and an
+output directory, and has no network.
+Source: https://github.com/GNOME/gnome-desktop/blob/master/libgnome-desktop/gnome-desktop-thumbnail-script.c
+
+KDE's KIO only sandboxed its `.thumbnailer` scripts in October 2026, in MR
+!2495. Before that a thumbnailer "could read every file of the user and use the
+network". The fix read-only-binds `/usr` and the libraries, exposes the input
+file plus an empty output folder, and removes network access. They note glycin
+sandboxes itself so seccomp can be used broadly, that the `thumbnail://` plugin
+is a separate problem, and that the performance cost is "pretty negligible".
+They also admit that without bwrap or namespaces, the thumbnailer still runs
+unsandboxed.
+Source: https://invent.kde.org/frameworks/kio/-/merge_requests/2495/commits
+
+XFCE had the same discussion in Tumbler bug 14626, which calls out ghostscript
+and other parser CVEs and asks for seccomp, AppArmor, SELinux or bubblewrap.
+Source: https://bugzilla.xfce.org/show_bug.cgi?id=14626
+
+The parser risk is not theoretical. Talos disclosed multiple RCE bugs in
+gdk-pixbuf, and a 2023 WebP issue allowed remote code execution. Recent
+entries include CVE-2026-18090 (crafted icns, heap out-of-bounds read) and
+CVE-2026-81893 (JPEG ICC parser invalid write). libtiff's thumbnail tool has
+CVE-2026-52491.
+Sources: https://blog.talosintelligence.com/vuln-spotlight-multiple-gdk/ ,
+https://www.ox.security/ox-radar/cve/CVE-2026-18090/ ,
+https://access.redhat.com/security/cve/cve-2026-81893 ,
+https://www.sentinelone.com/vulnerability-database/cve-2026-52491/
+
+### The cache itself is a security boundary
+
+The freedesktop Thumbnail Managing Standard puts thumbnails in
+`$XDG_CACHE_HOME/thumbnails/{normal,large,x-large,xx-large,fail}`, requires
+0700 directories and 0600 files, names each PNG by the MD5 of the canonical
+`file://` URI, stores `Thumb::URI` and `Thumb::MTime` in PNG text chunks so a
+stale thumbnail is regenerated, writes via a temporary file in the same
+directory followed by rename, and keeps per-application failure markers under
+`fail/`. It also says not to consult or write the cache when the original is
+not readable, otherwise the cache becomes a way to see files you cannot open.
+Source: https://specifications.freedesktop.org/thumbnail/latest/
+
+KDE's KIO workers are separate processes per connection, so a broken backend
+does not kill Dolphin. Nautilus routes all I/O through GFile and runs it
+asynchronously with cancellables, trash-or-delete as one flag, undo records
+and a suspend inhibit. Privileged work goes through a small polkit/pkexec
+helper, never the whole app as root. GIO's own docs tell helpers to clear the
+environment, especially `PATH`, `GIO_EXTRA_MODULES` and the DBus addresses.
+Sources: https://api.kde.org/legacy/4.14-api/kdelibs-apidocs/kioslave/html/index.html ,
+https://github.com/GNOME/nautilus/blob/main/src/nautilus-file-operations.c ,
+https://docs.gtk.org/gio/overview.html ,
+https://blogs.gnome.org/alexl/2007/11/23/file-operations-in-nautilus-gio-and-adventures-in-the-land-of-policykit/
+
+## Research: the mistakes we are avoiding
+
+A second research pass looked specifically at CVEs and design mistakes in the
+mature managers. These are the findings that shaped the rules above.
+
+### Sandbox escapes and missing filters
+
+- CVE-2019-11460 (gnome-desktop) and CVE-2019-11461 (Nautilus): a compromised
+  thumbnailer escaped bubblewrap by using the TIOCSTI ioctl to push characters
+  into the controlling terminal's input buffer. The 64-bit seccomp filter did
+  not block the ioctl. Lesson: a sandbox is only as good as its filter, and a
+  decoder must not have a controlling terminal. Our command uses bwrap's
+  `--new-session`.
+  Sources: https://security-tracker.debian.org/tracker/CVE-2019-11460 ,
+  https://nvd.nist.gov/vuln/detail/CVE-2019-11461
+- bwrap itself needs unprivileged user namespaces. On hardened kernels
+  thumbnail generation fails completely; glycin prints "running without
+  sandbox" and both glycin and KIO fall back to running the decoder
+  unsandboxed. We do the opposite and fail closed. Nested proot environments
+  also break bwrap.
+  Sources: https://wiki.archlinux.org/title/GNOME/Files ,
+  https://invent.kde.org/frameworks/kio/-/merge_requests/2495
+- Glycin's SVG loader deliberately mounts the source file's directory into the
+  sandbox so external references resolve. That is an explicit exception to
+  "only one input file". We do not preview SVG at all.
+
+### Thumbnailers reaching the network
+
+- CVE-2018-19120: KDE's HTML thumbnailer made outbound TCP connections to
+  addresses found in thumbnailed HTML, leaking the user's IP. The same bug
+  class returned in KDE advisory 2024-04-23 for a Qt5 webarchive thumbnailer,
+  four years later. Lesson: no network access for decoders, as a rule, not a
+  per-format patch.
+  Sources: https://security-tracker.debian.org/tracker/CVE-2018-19120 ,
+  https://kde.org/info/security/advisory-20240423-1.txt
+- CVE-2023-43641: a crafted `.cue` file in Downloads was auto-scanned by GNOME
+  tracker-miners, which called libcue and gave one-click code execution. The
+  danger is the automatic scanning pipeline, not just the file manager.
+  Source: https://github.blog/security/vulnerability-research/coordinated-disclosure-1-click-rce-on-gnome-cve-2023-43641
+- An April 2026 lcms2 overflow crashed evince-thumbnailer, poppler tools and
+  D-Bus activated tumblerd with a 992-byte PDF. Lesson: crashes and hangs are
+  normal thumbnailer outcomes, not rare exceptions.
+  Source: https://www.openwall.com/lists/oss-security/2026/04/17/16
+
+### Parser CVEs keep arriving
+
+gdk-pixbuf has had CVE-2022-48622 (ANI heap overflow), CVE-2021-20240 and
+CVE-2021-46829 (GIF), CVE-2025-7345 (JPEG ICC), CVE-2026-5201 (JPEG colour
+components) and CVE-2026-81893 (JPEG ICC error recovery). GNOME is moving to
+glycin with Rust loaders because of this. We cannot change ffmpeg or poppler,
+so we isolate them and bound what they can see.
+Sources: https://nvd.nist.gov/vuln/detail/CVE-2022-48622 ,
+https://access.redhat.com/security/cve/cve-2025-7345 ,
+https://ubuntu.com/security/notices/USN-8156-1
+
+### Hangs are a real bug class
+
+KDE bug 504067 had `thumbnail.so` stuck at 100 percent CPU; KF 6.24 added a
+timeout in February 2026. Bug 522742 still shows hangs and worker crashes on
+video and SVG folders. KF 6.28 added prompt cancellation for recursive
+deletion and directory listing, and KF 6.30 moved all cache reads and writes
+into one place and made cache reads bounded and asynchronous. Our timeout and
+two-decoder limit follow the same shape.
+Sources: https://bugs.kde.org/show_bug.cgi?id=504067 ,
+https://bugs.kde.org/show_bug.cgi?id=522742 ,
+https://kde.org/announcements/frameworks/6/6.30.0
+
+### File operations, trash and trust
+
+- CVE-2026-111802: Nautilus could recursively delete the target of a symlink
+  in a removable volume's `.Trash-uid/files` when the user emptied that trash.
+  It shipped since 2.21. Lesson: never trust paths on removable media, and
+  show what a destructive action will affect.
+  Source: https://bugzilla.redhat.com/show_bug.cgi?id=CVE-2026-111802
+- CVE-2017-14604: a `.desktop` file named to look like a PDF ran its Exec line
+  when opened. CVE-2026-41525: Dolphin's `ShowFolders` D-Bus call could
+  activate an executable file under the wrong setting. Lesson: never
+  auto-execute a desktop entry. We refuse to open `.desktop` files at all.
+  Sources: https://nvd.nist.gov/vuln/detail/CVE-2017-14604 ,
+  https://kde.org/info/security/advisory-20260427-2.txt
+- CVE-2024-57966 (Ark) extracted archive paths starting with `/` outside the
+  target directory. CVE-2026-88924 (gvfsd-admin) followed a symlink during a
+  privileged `chown`. A 2025 kio-admin study raced a `stat()` with a
+  `dlopen()` to run a malicious plugin in a privileged helper. The common
+  cause is resolving a path, then using the path again. We check names at the
+  boundary and use `O_NOFOLLOW` and `O_EXCL` at the point of use.
+  Sources: https://kde.org/info/security/advisory-20250207-1.txt ,
+  https://access.redhat.com/security/cve/cve-2026-88924 ,
+  https://harpi.cc/blog/cves/kde-kio-admin/
+- CVE-2021-32563 (Thunar) executed a file passed on the command line based on
+  its type. Tumbler 4.16.1 fixed a GStreamer thumbnailer bug by checking the
+  real MIME type first. We allowlist extensions in the backend and check the
+  `%PDF-` header before running pdftoppm.
+  Sources: https://gitlab.xfce.org/xfce/thunar/-/tags/thunar-4.16.7 ,
+  https://mail.xfce.org/pipermail/xfce-announce/2022-August/001133.html
+- The "Unsafe at Any Copy" paper documents how `cp` follows a symlink at the
+  target and overwrites the link's destination. We never overwrite an existing
+  destination and copy symlinks as symlinks.
+  Source: https://arxiv.org/html/2211.16735v1
+
+## Our layers
+
+1. QML sends a small JSON request. No filesystem work happens in a delegate.
+2. The Go backend validates and expands the request in one place.
+3. Thumbnails are generated in a bwrap sandbox with cleared environment and
+   hard resource limits, at most two at a time, with in-flight deduplication.
+4. Results go into a private 0700/0600 cache with metadata checks and failure
+   markers.
+5. Operations refuse overwrite, use argv arrays, and prefer trash.
+6. Tests cover the protocol, paths, names, cache and sandbox command.
+
+We keep our cache under `~/.cache/ryofiles/thumbnails` rather than the shared
+desktop directory. That keeps our entries separate from files other apps
+write, so we never display a PNG we did not generate and never prune someone
+else's cache. We still use the spec's filename, metadata and permissions so
+the format stays familiar and auditable.
+
+## Change log
+
+### 2026-11-29, backend correctness and containment
+
+The seed audit set in `OPEN-BUGS.md` is clear. Every fix has one stable OB ID,
+a short why comment in the code, a deterministic test and a record in
+`FIXES.md`. User-visible changes are in `ryoku/apps/CHANGELOG.md`.
+
+Path and operation safety: copy and move resolve symlinks before validation and
+pin directories with file descriptors, so a swapped parent cannot redirect
+bytes (OB-002 to OB-006). Only a not-found lookup means a destination name is
+free (OB-007). The Open guard uses the resolved path and refuses a renamed
+desktop payload by content (OB-008).
+
+Protocol and cancellation: no raw Go error text or paths reach QML (OB-009).
+Trash, empty trash, copy and open run under a shared 15 second deadline and
+honour cancel. Cancel replies state whether work actually stopped (OB-010,
+OB-011, OB-017).
+
+Launcher and cache: the lock lives in the per-user runtime directory and
+refuses symlinked paths (OB-014). The Lithic XHR capability is documented and
+guarded against untrusted code paths (OB-015, a constraint rather than a
+removal). The failure cache is pruned amortized (OB-013). `run.sh` resolves
+symlinks and builds the backend (OB-016).
+
+Sandbox: gio, flock and qs are pinned by absolute path, with a documented
+`ryoku-summon` residual (OB-018). Both sandbox tmpfs mounts get the 64 MiB cap
+(OB-019). The seccomp allowlist permits `nanosleep` and `clock_nanosleep` while
+network syscalls and terminal ioctls stay blocked (OB-020).
+
+Each change passed QML lint, all Node tests, Go build, vet and tests, and a
+fresh launch with no QML errors. Nothing was pushed.
+
+### 2026-11-23, contract and research
+
+- Read the vault map and checked the machine: bwrap 0.13.1 and prlimit are
+  installed, unprivileged user namespaces are enabled (`/proc/sys/kernel/
+  unprivileged_userns_clone` is 1), kernel 7.3.5-2-cachyos.
+- Proved a real sandbox command works: a 64x64 mp4 and a one-page PDF were
+  both decoded under bwrap with `prlimit --as=1073741824 --fsize=8388608
+  --cpu=10`, producing valid PNGs.
+- Found that a 512 MiB address-space cap breaks ffmpeg's thread creation
+  (`pthread_create() failed: Resource temporarily unavailable`). A 1 GiB cap
+  with `-threads 1 -filter_threads 1` works. This is why the cap is 1 GiB.
+- Wrote this contract, added v0.7.0 to the roadmap and a pointer in the README.
+- No application code changed in this step.
+
+### 2026-11-23, thumbnail sandbox and private cache
+
+Code changed:
+
+- Added `backend/sandbox.go`. Every decoder now runs through
+  `prlimit --as=1073741824 --fsize=8388608 --cpu=10 -- bwrap ...`. The bwrap
+  flags are `--unshare-all`, `--die-with-parent`, `--new-session`,
+  `--clearenv`, `--chdir /`, `/usr` and the loader cache read-only, minimal
+  `/dev`, a tmpfs `/tmp`, one input bind at `/in`, one writable output bind at
+  `/out`, and a `PATH` of `/usr/bin`. The child gets no inherited environment
+  and no shell. If bwrap, prlimit or the decoder is missing, the backend
+  returns `sandbox_unavailable` and never decodes the file.
+- Rewrote `backend/thumbnails.go`. The cache is now
+  `~/.cache/ryofiles/thumbnails/normal` with failures under
+  `fail/ryofiles-1.0`, directories 0700 and files 0600. Keys are the MD5 of
+  the canonical `file://` URI. A cache hit is accepted only when the entry is
+  a regular, private, owned file whose `Thumb::URI`, `Thumb::MTime` and
+  `Thumb::Size` chunks still match the source. Writes go to a temp file in the
+  same directory and then `rename()`. Failures get a one-pixel PNG marker
+  that expires after seven days. A render runs in a private 0700 temp
+  directory, at most two at a time, with in-flight requests for the same file
+  sharing one render. Old flat cache files from the previous layout are
+  removed on startup.
+- Added `backend/fileuri.go` for stable GLib-style `file://` URIs.
+- Added `backend/pngmeta.go` to read and write PNG tEXt chunks without
+  decoding pixels. It checks every chunk's CRC and bounds every length.
+- Added `backend/fuzz_test.go`, `backend/hardening_test.go` and rewrote
+  `backend/thumbnails_test.go` to cover the sandbox command, cache metadata,
+  permissions, symlinks, fail records, pruning, legacy cleanup and real
+  sandboxed renders.
+- Changed `quickshell/FileGridItem.qml` so even plain images load only the
+  PNG produced by the sandbox. Qt no longer decodes bytes from an original
+  file. SVG is now a plain file in `backend/model.go` because Qt's SVG reader
+  can follow external references.
+- Added v0.7.0 to `ROADMAP.md` and a pointer to this file in `README.md`.
+
+Why the limits are what they are:
+
+- A 512 MiB address-space cap made ffmpeg fail with
+  `pthread_create() failed: Resource temporarily unavailable`. With
+  `-threads 1 -filter_threads 1` and a 1 GiB cap it works. The limit is 1 GiB.
+- `--new-session` was added after the TIOCSTI sandbox escapes in
+  CVE-2019-11460 and CVE-2019-11461.
+- Failures are never retried unsandboxed. A crafted file gets one attempt,
+  a failure marker and a neutral icon.
+
+Exact verification:
+
+- A manual bwrap and prlimit command decoded a 64x64 mp4 and a one-page PDF
+  into valid PNGs. The first attempt with a 512 MiB cap failed as described.
+- `go test ./...` passes, including `TestThumbnailGeneratesFromPdfInSandbox`,
+  `TestThumbnailGeneratesFromVideoAndCaches`,
+  `TestBrokenVideoIsRecordedAsFailure` and
+  `TestSandboxCommandHasNoShellAndIsLockedDown`.
+- Fuzzers ran for 10 seconds each: FuzzParseRequest did 976182 executions,
+  FuzzExpandPath 1154981, FuzzValidNewName 1270360 and FuzzPNGMetadata
+  1100451. No crashes or failures.
+- A temporary IPC probe in the live Quickshell app asked the backend to render
+  a JPEG. It returned
+  `/home/clem/.cache/ryofiles/thumbnails/normal/5e6fe6e04ea9b7b835ee14d8cf9fe70f.png`.
+  Cache files are mode 600. The probe was removed afterwards.
+- `bin/ryoku-dev-lint-qml ryoku/apps/ryofiles/quickshell` passes. The relaunched
+  app has zero QML errors.
+
+### 2026-11-23, protocol and file operation hardening
+
+Code changed:
+
+- `backend/protocol.go` and `backend/main.go`: requests are limited to 64 KiB
+  per line, with the scanner buffer set to match. Oversized requests are
+  rejected instead of buffered without limit.
+- `backend/paths.go` and `backend/stat.go`: NUL bytes are rejected, stat goes
+  through the same path expander as everything else, and a batch is capped at
+  2048 paths. One bad entry still fails only its own row.
+- `backend/operations.go`: names are capped at 255 bytes, copying a folder
+  into itself is rejected before any copy starts, regular files are opened
+  with `O_NOFOLLOW` and destinations with `O_EXCL|O_NOFOLLOW` so a symlink
+  swapped in after the first check cannot redirect the read or write,
+  special files such as FIFOs are refused, and `.desktop` files are never
+  handed to `gio open`.
+- `backend/pngmeta.go`: chunk CRCs are verified when reading metadata.
+
+Verification: `go test ./...` passes after every change. New tests include
+`TestProtocolRejectsOversizedRequest`, `TestStatBatchIsBounded`,
+`TestNulPathsAreRejected`, `TestDesktopFilesAreNotOpened`,
+`TestCopyIntoItselfIsRejected`, `TestSpecialFilesAreNotCopied` and
+`TestSymlinksAreCopiedAsLinks`.
+
+### 2026-11-23, protocol resilience found during test review
+
+While writing down how to verify the tests, an oversized request was sent to
+the backend binary. It produced no reply at all. The cause was
+`bufio.Scanner`: a line over its buffer made the scanner stop and the process
+exit, so one bad request ended the session instead of being rejected.
+
+Added `backend/lines.go` with a bounded `readLine` that consumes an oversized
+line, returns `{"cmd":""}` so `parseRequest` rejects it as `bad_request`, and
+keeps the reader usable for the next line. `backend/main.go` now uses it.
+Added `lines_test.go` covering short lines, lines larger than the reader
+buffer, an oversized line followed by a good one, and a last line without a
+newline.
+
+Verified: sending a 70 KiB line followed by a ping now returns
+`{"id":0,"ok":false,"error":"missing cmd","code":"bad_request"}` and then
+`{"id":2,"ok":true,"result":{"pong":true}}`. `go test -count=1 ./...` passes.
+
+Also ran a direct sandbox boundary check with a canary file. Inside bwrap,
+`/in` read `SECRET_CANARY`, reading the canary's host path failed with "No such
+file or directory", and a curl to example.com returned nothing. This proves
+the mount namespace hides host paths and the network namespace has no route.
+
+### 2026-11-23, automated isolation check
+
+The maintainer said they cannot personally catch deep isolation bugs. Rather
+than ask them to, the boundary check is now an automated test.
+
+Split `sandbox.go` so `sandboxProcess` builds the bwrap command and
+`sandboxCommand` only allows the two installed decoders by absolute path.
+Added `backend/isolation_test.go`. It runs a probe through the exact same bwrap
+command a real decoder uses and asserts that the probe can read `/in`, cannot
+read a host path, cannot write a host path, has no DBus variable, and has no
+network route. If a bwrap flag is removed later, this test fails. It passed
+with all checks reported.
+
+Both this and the line-reader fix are newer than commit `f82f98cf3` and are
+still uncommitted.
+
+### 2026-11-23, independent adversarial review and its fixes
+
+A fresh AI reviewer with no context read the backend and actively tried to
+break it. It found concrete issues, not generic advice. The important ones and
+what changed:
+
+- **Symlinked destination folder.** `destinationFor` used `os.Stat`, which
+  follows a symlink. A symlink inside a browsed folder pointing at
+  `~/.config/autostart` could redirect a copy there, and a `.desktop` file
+  could then run at next login. Now the final target component must be a real
+  directory, and writes go through `os.OpenRoot`, which confines every path
+  used by copy to that folder. `go.mod` moved to Go 1.25 for `os.Root`.
+- **Overwrite race.** `renameEntry` and `moveEntry` checked with `Lstat` and
+  then called `os.Rename`, which overwrites whatever appears in between. Both
+  now use `renameat2(RENAME_NOREPLACE)` through `golang.org/x/sys/unix`, which
+  is one atomic operation. EEXIST maps to the existing `exists` code.
+- **Single-threaded backend.** One slow thumbnail blocked every reply for up
+  to 8 seconds. `serve.go` now reads on one goroutine and handles requests on
+  a bounded pool of four workers with a 256 request queue. Replies are matched
+  by id, so ordering does not matter. Output writes are mutex protected.
+- **Reply desync.** The oversized-line rejection carried id 0, so QML waited
+  forever on the real id. `readLine` now extracts `"id"` from the prefix it
+  read and returns a rejection with that id; `parseRequest` maps the sentinel
+  command to `request_too_large`.
+- **Large writable /dev/shm.** bwrap's default `/dev/shm` was about 7.8 GiB.
+  It is now capped at 64 MiB with `--size 67108864 --tmpfs /dev/shm`.
+- **Same-second edits.** Cache metadata now carries
+  `X-Ryofiles::MTimeNano` in addition to the spec's second-granularity
+  `Thumb::MTime`, so two same-size edits in one second are not served stale.
+- **Failure markers.** A fail record now stores URI, mtime and size instead
+  of being an unlabelled one-pixel PNG, so a stale or swapped marker cannot
+  suppress previews for a different file.
+- **Cache directory mode.** `MkdirAll(0700)` does not fix an existing loose
+  directory, so `thumbnailDirs` now calls `Chmod(0700)` every time.
+- **`.desktop` symlinks.** `unsafeToOpen` resolves symlinks before checking
+  the extension, so a `note.pdf` symlink to a `.desktop` file is refused.
+
+Tests added or strengthened: real PNG decode through the sandbox, symlink
+destination refusal, `.desktop` symlink refusal, cache mode enforcement,
+reply-id preservation, concurrent slow/fast requests, and an isolation probe
+that now checks read-only `/in`, the 64 MiB shm cap, both rlimits, and a real
+network attempt using bash's `/dev/tcp` rather than an optional curl binary.
+Two new fuzz targets feed arbitrary bytes to `readPNGMetadata` and `readLine`.
+
+Verification: `go test -count=1 ./...` passes, `go test -race ./...` passes,
+and all six fuzzers ran 8 seconds each with no failures.
+
+Later phases added the seccomp allowlist and the orphan teardown test, so
+neither is open now. The remaining gaps have their own entries in
+`OPEN-BUGS.md` and in the still-open list at the end of this file.
+
+### 2026-11-23, v0.8.0 phase 1: decoder teardown
+
+Added `backend/orphan_test.go`. It checks two things:
+
+- `TestOrphanDetectorWorks` deliberately creates an orphan outside the
+  sandbox and proves that the process detector can see it. Without this
+  control, the sandbox test could pass simply because the detector was
+  broken. The first version of the probe used `sleep 20 <marker>`, which is
+  invalid and created no child; the control test caught that mistake.
+- `TestSandboxTeardownKillsDescendants` runs a forking bash process through
+  the exact sandbox a decoder uses, cancels the context and checks that no
+  child survives. This is the behaviour `--die-with-parent` and the PID
+  namespace are supposed to give us.
+
+Both pass, along with `go test -count=1 ./...` and `go test -race ./...`. No
+orphaned probe processes were left behind. No application behaviour changed.
+
+### 2026-11-23, v0.8.0 phase 2: seccomp allowlist
+
+Added `backend/seccomp.go` with architecture files `seccomp_amd64.go`,
+`seccomp_arm64.go` and `seccomp_other.go`. The backend now compiles a classic
+BPF program in Go and passes it to bwrap with `--add-seccomp-fd 3`. A second
+program on fd 4 is ANDed with the first: it allows ordinary ioctl but kills
+TIOCSTI (0x5412) and TIOCSCTTY (0x540e), the terminal ioctls behind the GNOME
+sandbox escape. A third program on fd 5 pins the ABI. `--seccomp` cannot be
+combined with `--add-seccomp-fd`, so all filters use the repeatable option.
+
+The allowlist contains only syscalls the decoders and their utilities need.
+Network creation syscalls (socket, connect, bind, sendto, recvfrom and friends)
+are not on it. Information calls `getpeername` and `getsockname` were added
+after tracing because ffmpeg needs them. Privileged setup syscalls are not on
+it either. If there is no syscall table for the architecture, thumbnail
+generation fails closed.
+
+How the list was found:
+- traced a real video and a real PDF render with `strace -f -c`
+- added the observed userspace syscalls, then removed network and setup ones
+- ran the renders under the filter and traced the SIGSYS when they failed
+- the first missing syscall was `ioctl(TCGETS2)`, which ffmpeg uses to check
+  whether stderr is a terminal; that is why ioctl is allowed in one filter
+  and restricted in the other
+- later misses from the probe shell were `getresuid`, `getpgrp` and
+  `getpeername`; all are harmless information calls
+
+Added `backend/seccomp_test.go`. It decodes the compiled filter and runs a
+small cBPF evaluator over it, so the test asserts that read and ordinary ioctl
+are allowed, that socket, connect, bind, sendto and recvfrom are killed, and
+that TIOCSTI and TIOCSCTTY are killed even though other ioctls pass. This is a
+machine-checkable policy, not a comment.
+
+The isolation test now treats the network attempt as proof that seccomp is
+active: the child exits 159, which is 128 plus SIGSYS. A network namespace
+alone would produce exit 1 instead. It also checks the shell probe cannot see
+host paths or the environment, and that both rlimits are the expected values.
+
+Runtime check found a QML warning at `FileGridItem.qml` line 31: a destroyed
+delegate could still receive a thumbnail callback with a null `modelData`.
+Added guards for both the request and the callback. Relaunched with zero
+errors and no thumbnail failures.
+
+Verification: `go test -count=1 ./...`, `go test -race ./...`, QML lint and a
+clean relaunch. Fuzz tests are unchanged but still pass.
+
+### 2026-11-23, v0.8.0 phase 3: cancellation
+
+Added a `cancel` command to the protocol with a `cancelId` that names the
+request to stop. `serve.go` registers a context cancel function for every
+active request id and handles `cancel` on the reader goroutine, so a cancel
+does not have to wait for a free worker. `HandleContext` passes that context
+to `thumbnailForContext`, and the sandbox command derives its timeout from it.
+Leaving a folder now kills decoders that are still working on it instead of
+letting them finish.
+
+`Backend.cancelThumbnails()` drops pending thumbnail entries and sends a
+cancel for each. `MainWindow` calls it when navigating, going back or forward,
+and when the window is destroyed. Error replies for requests whose pending
+entry was dropped are now ignored instead of raising a notice, so cancellation
+is quiet.
+
+Added `TestCancelStopsRunningRequest`, which starts a blocked request, sends a
+cancel for its id and checks that both replies arrive promptly, and
+`TestCancelledContextStopsRender`, which checks that an already cancelled
+context stops a real render. `go test -count=1 ./...` and `go test -race ./...`
+pass. A live probe requested a video thumbnail, cancelled it and showed zero
+pending requests, an empty notice and zero QML errors. Probe removed.
+
+The user then reported that going back from a large, still loading folder was
+still slow. The cause: cancel was registered only when a worker picked up a
+request, so the rest of the queue kept rendering after navigation. Cancel is
+now registered when the request is queued, and a worker checks the context
+before starting work. `TestCancelStopsQueuedRequest` starts 20 blocked
+requests, cancels number 20 while it is still queued and asserts it is never
+handled. All tests pass and the app relaunched cleanly.
+
+### 2026-11-27, OB-001 thumbnail flight cleanup
+
+A cancelled request could become the single-flight leader, return before the
+cleanup code, and leave that cache key wedged forever. Later requests for the
+same file waited on a channel that nobody closed.
+
+Cleanup now runs in a defer immediately after the flight is registered, so it
+runs on every exit path. The cancellation error is stored on the flight before
+returning so any waiter that arrived in that short window receives the same
+error instead of an empty result.
+
+`TestCancelledLeaderDoesNotWedgeThumbnailKey` fails before the fix and passes
+after it. The audit's own observer test now reports `second call returned
+code=Could not read that file` instead of blocking. `go test -count=1 ./...`,
+`go vet ./...` and `go test -race -count=1 ./...` pass.
+
+## Still open after the 2026-11-29 pass
+
+- inotify change events, so a cache entry is invalidated as soon as a file is
+  edited rather than only when its mtime changes on a later request.
+- a persistent sandboxed decoder worker instead of one process per file,
+  which would address the speed concern without weakening isolation.
+- a real independent security review before the app is proposed upstream.
+- `ryoku-summon` still resolves through `PATH` in the launcher chain. Its
+  install path is not stable enough for a portable desktop file, and its own
+  `ryoku` lookup is shared desktop code outside this app (OB-018 residual).
+- `QML_XHR_ALLOW_FILE_READ` remains process-wide for Lithic startup and is
+  guarded against untrusted QML paths rather than removed (OB-015).

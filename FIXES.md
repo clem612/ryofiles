@@ -1,0 +1,649 @@
+# Ryofiles fix record
+
+This file records recent bugs with a stable ID. Open bugs live in
+`OPEN-BUGS.md`. Older fixes stay in git history; this record starts with the
+recent fixes that still have visible code.
+
+Commit IDs in this record refer to the original private Ryoku worktree. They are not present in this standalone snapshot.
+
+Each ID is used once in a one-line code comment at the line that carries the
+fix. The full story stays here. Line numbers are deliberately not used because
+lines move; file and function names stay useful.
+
+## OB-020 - Sleep syscalls were absent from the seccomp allowlist
+
+Source: `OPEN-BUGS.md` OB-020, FINAL-REPORT #21.
+
+Symptom: a decoder or library path that pauses would hit
+`SECCOMP_RET_KILL_PROCESS` and fail the thumbnail.
+
+Cause: `commonSeccompSyscalls()` had no `nanosleep` or `clock_nanosleep`, though
+both constants exist in the pinned `x/sys v0.27.0`.
+
+Fix: add both syscalls to the common allowlist. This is a narrow widening for
+ordinary pauses. Network syscalls and the TIOCSTI/TIOCSCTTY ioctls stay blocked
+under the existing tests. Baseline ffmpeg and pdftoppm made no sleep calls, so
+this was robustness rather than a visible failure.
+
+Files: `backend/seccomp.go`, `backend/ob020_test.go`.
+Proof: `TestSeccompAllowsSleep` checks both numbers are allowed and network
+syscalls still killed. `TestSandboxAllowsSleep` runs `/usr/bin/sleep 0.01`
+through the real sandbox; against the old filter it exited 159. `go test
+-count=1 ./...` passes.
+Commit: `5cf4e5b3c`.
+
+## OB-019 - Sandbox /tmp was not covered by the size cap
+
+Source: `OPEN-BUGS.md` OB-019, FINAL-REPORT #20.
+
+Symptom: inside the decoder sandbox, `/dev/shm` reported 64 MiB while `/tmp`
+reported the host tmpfs, about 7.7 GiB.
+
+Cause: bwrap's `--size` modifier is consumed by one `--tmpfs` and then cleared.
+Only the first mount got the cap. `RLIMIT_AS` bounds address space, not tmpfs
+page-cache charging, and `RLIMIT_FSIZE` is per file.
+
+Fix: repeat `--size 67108864` before both `--tmpfs /dev/shm` and
+`--tmpfs /tmp`. This is containment in depth; it is gated on a prior decoder
+compromise and the same-user boundary, and no decoder was shown to write there.
+
+File: `backend/sandbox.go`, `backend/ob019_test.go`.
+Proof: `TestSandboxTmpfsCaps` runs `df` through the exact sandbox a decoder
+uses and checks both mounts are at most 64 MiB. Against the old argv it fails
+with `/tmp` at 8114768 KiB. `go test -count=1 ./...` passes.
+Commit: `1cd676824`.
+
+## OB-018 - Bare binary names resolved unsandboxed
+
+Source: `OPEN-BUGS.md` OB-018, FINAL-REPORT #12.
+
+Symptom: trash, open, Empty Trash and the launcher chain resolved binaries
+through `PATH` in the unsandboxed parent, while the decoders and `lsblk` were
+pinned by absolute path.
+
+Cause: `gioRunner` called bare `gio`; the desktop file and `run.sh` used bare
+`flock` and `qs`. No exploit was demonstrated and no primary source showed a
+writable non-dot `PATH` directory on this host.
+
+Fix: `gioBin` pins `/usr/bin/gio` and the named `runGio` uses it, matching
+`lsblkBin` and the decoder pins. The lock helper pins `/usr/bin/flock`, and the
+desktop file and run script pin `/usr/bin/qs`, both with test-only overrides.
+Residual: `ryoku-summon` remains a user-level `PATH` lookup. Its install path
+is not stable enough for a portable desktop file, and its own `ryoku` lookup
+belongs to shared desktop code outside this app.
+
+Files: `backend/trash.go`, `ryoku-ryofiles-lock`, `ryofiles.desktop`, `run.sh`.
+Proof: `TestRunGioIgnoresPlantedPath` plants a fake `gio` earlier in `PATH` and
+shows the pinned one wins; the old runner used the planted one. Launcher files
+are checked for absolute paths. `go test -count=1 ./...` passes.
+Commit: `9d55e2e49`.
+
+## OB-017 - Open returned before activation finished
+
+Source: `OPEN-BUGS.md` OB-017, FINAL-REPORT #11.
+
+Symptom: opening a file reported success before GIO had activated it, so a
+failed or hung activation was invisible to the user.
+
+Cause: `openEntry` used `Start()`, detached `Wait()` in a goroutine and
+returned nil. There was no deadline and stderr went to `/dev/null`.
+
+Fix: open now reuses the shared `gioContext` and `gioRunner` from trash, so it
+waits under a 15 second deadline with fixed argv. Cancellation and timeouts
+map to `cancelled`; failures stay generic, with no raw system text on the wire.
+The handler passes its context and open is listed as cancelable.
+
+Files: `backend/operations.go`, `backend/handler.go`, `backend/serve.go`.
+Proof: a fake GIO runner shows open waits for the reply and covers failure,
+cancel and timeout. Against the old code, a fake `gio` that sleeps four
+seconds still saw a reply after 200 microseconds. `go test -count=1 ./...`
+passes.
+Commit: `eca2a8003`.
+
+## OB-016 - `run.sh` was stale
+
+Source: `OPEN-BUGS.md` OB-016, FINAL-REPORT #40.
+
+Symptom: the private run script carried a note that the backend was not ready,
+never built the backend, and pointed `qs -p` at the symlink's directory when
+invoked through a symlink.
+
+Cause: the script predates the backend and derived its directory from `$0`
+without resolving links.
+
+Fix: resolve the script with `readlink -f`, build the backend from the real
+checkout before launching, and replace the stale note. This matches the
+supported private run path in `README.md`. Developer workflow only, no
+user-visible change and no security impact.
+
+File: `run.sh`.
+Proof: `TestRunScriptResolvesSymlinkAndBuildsBackend` invokes the script through
+a symlink with fake `go` and `qs` on `PATH` and checks both paths and arguments.
+`TestRunScriptHasNoStaleBackendNote` checks the old note is gone. Both fail
+against the old script. `go test -count=1 ./...` passes.
+Commit: `02db2a9fb`.
+
+## OB-015 - XHR file-read capability was process-wide
+
+Source: `OPEN-BUGS.md` OB-015, FINAL-REPORT #31.
+
+Symptom: `shell.qml` enabled `QML_XHR_ALLOW_FILE_READ` for the whole process,
+so any JavaScript in the app could read local files.
+
+Cause: shared Lithic reads its palette, environment and config through
+`file://` XHR during startup. Qt disables that by default, so the app had to
+enable it.
+
+Constraint: Lithic is shared and off limits here. Removing the flag was tested
+with a minimal Lithic probe: the palette fell back to `ground: #000000`, source
+`signature`, with "local file is disabled" warnings. Ryofiles has no XHR call
+site, no web view and no user-supplied HTML, so the audit makes no exfiltration
+claim.
+
+Resolution: document that the capability exists only for Lithic startup, and
+guard the QML tree so an XHR call site, web view, runtime QML creation, Loader
+or a second capability pragma fails a test. Nothing user-visible changes, so
+the changelog is untouched.
+
+Files: `quickshell/shell.qml`, `quickshell/lib/trusted-qml.test.mjs`.
+Proof: `node trusted-qml.test.mjs` passes here and fails against the old
+`shell.qml`, which has no OB-015 documentation.
+Commit: `f83ec0ab3`.
+
+## OB-014 - Singleton lock was predictable and followed symlinks
+
+Source: `OPEN-BUGS.md` OB-014, FINAL-REPORT #30.
+
+Symptom: the launcher used `flock -n -o /tmp/ryofiles.lock`, a predictable path
+in a world-writable directory that follows a pre-created symlink.
+
+Cause: `flock(1)` has no `O_NOFOLLOW` and creates the file if absent. A local
+user could occupy the path to stop the app starting, or redirect the lock to a
+different inode. No privilege boundary was crossed and the precondition is
+same-user.
+
+Fix: a small executable helper builds the lock path from
+`${XDG_RUNTIME_DIR:-/run/user/$(id -u)}`, refuses a runtime directory it does
+not own, and refuses a symlink or non-regular lock path before `flock` can
+follow it. The desktop file calls the helper. This removes the cross-user
+exposure; a same-user attacker is already inside the trusted session. No code
+execution claim is made.
+
+Files: `ryoku-ryofiles-lock`, `ryofiles.desktop`.
+Proof: `TestLockHelperUsesRuntimeDir`, `TestLockHelperRefusesSymlink`,
+`TestLockHelperRefusesNonRegularPath` and `TestDesktopUsesLockHelper` fail
+against the old launcher and pass now. `go test -count=1 ./...` passes.
+Commit: `2bae2ab2e`.
+
+## OB-013 - Failed cache entries were not pruned
+
+Source: `OPEN-BUGS.md` OB-013, FINAL-REPORT #22.
+
+Symptom: a burst of distinct failing thumbnails grew the failure cache
+without bound because pruning ran only on a successful render.
+
+Cause: `pruneThumbnails` was called on the success tail of `renderThumbnail`.
+Failure paths wrote markers but never pruned them, and expired markers were
+removed only when the same key was queried again.
+
+Fix: `writeFailRecord` counts written markers and prunes the failure directory
+once every 64 writes. This keeps the existing 1024-file bound without adding
+an O(n) scan to every failed request under a held worker.
+
+File: `backend/thumbnails.go`, `writeFailRecord`.
+Proof: `TestFailureRecordsStayBounded` writes more than the bound and checks
+the directory stays near it. The old code leaves 1089 entries. `go test
+-count=1 ./...` passes.
+Commit: `084417892`.
+
+## OB-011 - Cancel acknowledged work it could not stop
+
+Source: `OPEN-BUGS.md` OB-011, FINAL-REPORT #13.
+
+Symptom: every cancel request replied with success even when the target work
+kept running.
+
+Cause: `serve.go` fired the context cancel and replied `ok` for any active id,
+but most handlers never read the context. QML then retired the pending id while
+work continued.
+
+Fix: cancel now replies with `stopped`, and only commands whose work checks the
+context claim success. Copy was made cancellable with context checks between
+entries and during file copies. QML validates the cancel reply and ignores it
+without raising a notice.
+
+Files: `backend/serve.go`, `backend/operations.go`, `backend/handler.go`,
+`backend/model.go`, `quickshell/lib/protocol.js`,
+`quickshell/Singletons/Backend.qml`.
+Proof: serve tests check stopped true for a cancelable command, false for a
+non-cancelable command and false for an unknown id. `copyWithContext` stops on
+cancel. `go test -count=1 ./...` passes.
+Commit: `80dd97cee`.
+
+## OB-010 - Trash could block a worker without a time limit
+
+Source: `OPEN-BUGS.md` OB-010, FINAL-REPORT #10.
+
+Symptom: a slow `gio trash` call could hold one of the four backend workers
+indefinitely.
+
+Cause: `trashEntry` used an unbounded `CombinedOutput` call and the handler
+did not pass the request context.
+
+Fix: the handler passes its context, and a shared `gioContext` gives both
+trash and empty-trash a 15 second deadline. `gioRunner` uses
+`exec.CommandContext` with fixed argv arrays. Cancellation and timeouts map to
+`cancelled`; other failures stay generic, with no raw system text.
+
+File: `backend/trash.go`, `backend/operations.go`, `backend/handler.go`.
+Proof: fake GIO tests cover success, plain failure, cancellation and timeout,
+and show the deadline is present. `go test -count=1 ./...` passes.
+Commit: `d66744f36`.
+
+## OB-009 - Raw backend error text reached the interface
+
+Source: `OPEN-BUGS.md` OB-009, FINAL-REPORT #9.
+
+Symptom: a failed stat, list or thumbnail request could put filesystem paths
+and OS error text into notices and process logs.
+
+Cause: six backend sites copied `err.Error()` into API error messages, and
+`errorResponse` sent those messages verbatim to QML.
+
+Fix: every wire message now comes from stable strings in `errors.go`, with a
+new safe cache-write message. Machine-readable codes are unchanged, and
+internal wrapped errors in the sandbox stay internal because callers no longer
+send them on the wire.
+
+File: `backend/errors.go`, `list.go`, `stat.go` and `thumbnails.go`.
+Proof: `TestErrorResponseDoesNotCarryRawPath` reproduces the old leak and
+passes with safe messages. `TestFailedReadsReturnSafeMessages` checks list and
+stat separately. `go test -count=1 ./...` passes.
+Commit: `11192dc9e`.
+
+## OB-008 - Open guard did not use its resolved path
+
+Source: `OPEN-BUGS.md` OB-008, FINAL-REPORT #8.
+
+Symptom: the desktop-entry guard checked the name but discarded the resolved
+path, and a desktop payload renamed to a harmless extension passed.
+
+Cause: `unsafeToOpen` returned only a boolean. `EvalSymlinks` was computed but
+never used by `openEntry`, and the guard checked the extension instead of the
+file content.
+
+Fix: `unsafeToOpen` now returns the resolved path GIO should open and refuses
+a desktop entry by extension or by content marker. `openEntry` uses that path.
+No code-execution claim is made; this closes the check/use gap and the renamed
+payload gap while keeping the existing refusal message.
+
+File: `backend/operations.go`, `unsafeToOpen` and `openEntry`.
+Proof: `TestUnsafeToOpenCatchesRenamedDesktopPayload` fails against the old
+guard. Tests also cover a symlink to a desktop entry, a harmless symlink's
+resolved path and plain text. `go test -count=1 ./...` passes.
+Commit: `8f21d5fc4`.
+
+## OB-007 - Lookup errors treated as a free name
+
+Source: `OPEN-BUGS.md` OB-007, FINAL-REPORT #7.
+
+Symptom: a destination name could be treated as unused when the lookup failed
+for a reason other than not-found, such as an overlong name or a loop.
+
+Cause: `destinationFor` accepted any `Lstat` error as proof that the name was
+free, then failed later with a generic operation error.
+
+Fix: only `os.IsNotExist` means the name is free. Any other lookup error closes
+the root and returns `bad_target` with a safe message, without raw system text.
+
+File: `backend/operations.go`, `destinationFor`.
+Proof: `TestDestinationForPreservesLookupErrors` uses an overlong name and
+fails against the old code. `TestDestinationForStillAcceptsMissingName` keeps
+the normal free-name path. `go test -count=1 ./...` passes.
+Commit: `8f21d5fc4`.
+
+## OB-005 - Copied symlinks could point anywhere
+
+Source: `OPEN-BUGS.md` OB-005, FINAL-REPORT #5.
+
+Symptom: copying a folder could plant a link in the destination pointing
+outside that destination.
+
+Cause: `root.Symlink` writes the target verbatim. The old copy accepted
+absolute targets and relative targets that climbed above the destination root.
+
+Fix: check the link target before writing it. Absolute links and links that
+climb above the destination root are refused with `bad_target`; safe relative
+links are copied as links. `copyEntry` now preserves a typed API error from the
+walk instead of flattening it into a generic operation failure.
+
+File: `backend/operations.go`, `safeLinkTarget`.
+Proof: `TestCopyRefusesLinksThatEscapeDestination` fails against the old copy
+and passes now for absolute and escaping relative targets. Existing tests still
+copy a safe relative link. `go test -count=1 ./...` passes.
+Commit: `426c52c22`.
+
+## OB-004 - Recursive copy read source paths by string
+
+Source: `OPEN-BUGS.md` OB-004, FINAL-REPORT #4.
+
+Symptom: a folder swapped during a copy could make later reads come from a
+different place than the source that was checked.
+
+Cause: `copyPath` rebuilt source paths and reopened them with `os.Lstat`,
+`os.ReadDir` and `os.OpenFile`. Intermediate symlinks were resolved again at
+each call, and `O_NOFOLLOW` protected only the final component.
+
+Fix: walk with pinned directory file descriptors. `Fstatat` and `Readlinkat`
+classify entries without following them; nested directories and files are
+opened with `openat2` and `RESOLVE_NO_SYMLINKS` relative to the pinned fd. All
+destination writes still go through `os.Root`.
+
+File: `backend/operations.go`, `copyPathAt`.
+Proof: `TestCopyWalksPinnedDirectories` copies a nested tree and a symlink
+without following the link. `TestCopyUsesPinnedDirectoryFd` renames the source
+directory after opening its fd and still copies from the pinned directory,
+which a reopened path string cannot do. `go test -count=1 ./...` passes.
+Commit: `e9086f191`.
+
+## OB-003 - Move validated one path but renamed another
+
+Source: `OPEN-BUGS.md` OB-003, FINAL-REPORT #3.
+
+Symptom: a move or rename could validate one path and then rename through
+`AT_FDCWD` absolute paths, which are resolved again at call time.
+
+Cause: `renameNoReplace` used process-relative absolute paths. A parent
+component changed between validation and the syscall could make the rename
+operate on a different folder.
+
+Fix: pin the source and destination directories with `openat2` and
+`RESOLVE_NO_SYMLINKS`, then rename with `renameat2` between those directory
+fds. `renameEntry` and `moveEntry` share the dirfd helper. `RENAME_NOREPLACE`
+still makes overwrite refusal atomic.
+
+File: `backend/operations.go`, `openDirNoSymlinks` and `renameNoReplaceAt`.
+Proof: `TestRenameThroughSymlinkedParentUsesRealFolder` fails against the old
+AT_FDCWD path and passes with dirfds. Normal rename, move and existing-target
+tests pass. `go test -count=1 ./...` passes.
+Commit: `ccf9cc667`.
+
+## OB-002 - Destination check missed symlinked parent folders
+
+Source: `OPEN-BUGS.md` OB-002, FINAL-REPORT #2.
+
+Symptom: a copy destination could open a different folder from the one the
+check looked at when a parent component was a symlink.
+
+Cause: `destinationFor` checked the final component with `Lstat`, then opened
+the target by its original path. `OpenRoot` follows symlinks in ancestor
+directories, so the opened root was not guaranteed by the check.
+
+Fix: reject a symlink as the final component as before, then resolve the
+target with `EvalSymlinks` and open the root on the resolved path. The returned
+destination is the real folder, not the alias.
+
+File: `backend/operations.go`, `destinationFor`.
+Proof: `TestDestinationForOpensResolvedFolder` checks an alias to a real
+subfolder and fails with the old check. `TestDestinationForStillRefusesSymlinkDestination`
+keeps the final-symlink refusal. `go test -count=1 ./...` passes.
+Commit: `cfbfc74bf`.
+
+## OB-006 - Symlinked target ancestor caused deep self-copy
+
+Source: `OPEN-BUGS.md` OB-006, FINAL-REPORT #6.
+
+Symptom: copying a folder into a path that reached it again through a symlinked
+ancestor recursed for hundreds of levels before failing with a generic error.
+
+Cause: the overlap check compared the path string the UI sent. A symlink in an
+earlier component resolved to a directory inside the source, but the lexical
+comparison did not see the alias.
+
+Fix: resolve source and target before the overlap check, keep the lexical
+containment test on the resolved paths, and compare file identity so an alias
+cannot pass. Both copy and move use the same helper. Writes still go through
+`os.Root`.
+
+File: `backend/operations.go`, `targetInsideSource`.
+Proof: `TestSymlinkedAncestorCannotCopyIntoSource` builds the exact alias
+layout, passes after the fix, and fails with the old check in place. `go test
+-count=1 ./...` passes.
+Commit: `36231b8bd`.
+
+## OB-025 - No per-item permanent delete in Trash
+
+Source: user request while working on the Trash context menu.
+
+Symptom: a file inside Trash could only be moved to Trash again, or the whole
+Trash could be emptied. There was no way to permanently delete one selected
+item from the right-click menu.
+
+Cause: the backend only had `emptyTrash`. The menu used the same trash action
+for every folder, so an item already in Trash had no useful destructive action.
+
+Fix: add a `deleteTrashItem` backend command confined to the Trash root with
+`os.Root`, so a path outside Trash or through a symlinked parent is refused.
+Rows inside Trash now show Delete permanently and ask for confirmation before
+deleting one item or a group. The backend also reports the Trash directory, so
+the path is not derived independently in QML.
+
+Files: `backend/trash_item.go`, `backend/model.go`, `backend/handler.go`,
+`quickshell/FileContextMenu.qml`, `quickshell/MainWindow.qml`,
+`quickshell/Singletons/Backend.qml`, `quickshell/lib/protocol.js`.
+Proof: Go tests remove a file and a folder from a temp Trash, refuse an outside
+path, refuse a symlink to an outside directory, and check the reported Trash
+path. Protocol tests cover the new reply. A harness checked the Trash row menu
+and the confirmation text.
+Commit: `e02f3f7c4`.
+
+## RF-001 - Copy and move did not refresh the folder
+
+Symptom: after copy or move, the file list stayed stale until the user went to
+another folder and back.
+
+Cause: `parseLine` rejected successful replies whose `result` was a string.
+Copy and move reply with a destination path string, so the reply was dropped
+before dispatch and the operation callback never ran.
+
+Fix: validate only the reply envelope in `parseLine` and preserve any result
+value. Typed reply kinds still have their own validators.
+
+File: `quickshell/lib/protocol.js`, `parseLine`.
+Commit: `8bb63d7f5`.
+Proof: `node quickshell/lib/protocol.test.mjs` covers a string result; the live
+trace showed the operation reply dispatched and the folder refreshed.
+
+## RF-002 - Move to Trash sent no request
+
+Symptom: confirming Move to Trash did nothing.
+
+Cause: a cleanup removed the `name` variable, but the trash success text still
+used it. The resulting `ReferenceError` stopped `submitOperation` before it
+sent anything to the backend.
+
+Fix: derive the display name inside the trash branch from the selected path.
+
+File: `quickshell/MainWindow.qml`, `operationResult`.
+Commit: `126077823`.
+Proof: the live trace before the fix showed `ReferenceError: name is not
+defined`. After the fix it showed an operation reply and the file in Trash.
+
+## RF-003 - Confirmation dialogs hid their warning text
+
+Symptom: destructive confirmations showed only a title and buttons, with no
+explanation of what would be deleted.
+
+Cause: the label was visible only when `needsText` was true. Confirmations do
+not need a text field, so their warning label was always hidden.
+
+Fix: show the label whenever the label text is non-empty.
+
+File: `quickshell/OperationDialog.qml`, the message Label.
+Commit: `126077823`.
+Proof: the live trace showed the dialog label was set while `needsText` was
+false. After the fix the warning text is part of the confirmation.
+
+## RF-004 - Bulk copy and trash hit the request limit
+
+Symptom: moving or copying more than 1,000 items showed "too many requests",
+moved only some files, and often showed the error only after changing folder.
+
+Cause: multi-select sent one backend request per file. The backend queue holds
+256 requests, so most were refused. The status line also showed the selection
+count before the notice, hiding the error until the selection cleared.
+
+Fix: send bulk operations four at a time through `operations.js`, show the
+first error immediately, and let error notices override the selection count in
+red ink.
+
+Files: `quickshell/MainWindow.qml`, `runOperations` and `statusText`;
+`quickshell/lib/operations.js`, `runBatched`.
+Commit: `1808c761d`.
+Proof: 1,000 trash requests before the fix produced 740 busy replies and 259
+successes. The same case through the bounded helper finished with all
+operations okay and zero errors. `operations.test.mjs` pins the limit.
+
+## OB-001 - Cancelled thumbnail request wedged a cache key
+
+Source: `OPEN-BUGS.md` OB-001, FINAL-REPORT #1.
+
+Symptom: after a cancelled thumbnail request, that image could never be
+rendered again and repeated requests could stall the queue.
+
+Cause: the single-flight entry was registered before the cancelled-context
+check, but deleted and closed only on the normal path. An already-cancelled
+leader returned early and left the waiter channel unclosed.
+
+Fix: register cleanup in a defer immediately after registration, and store the
+cancellation error on the flight before returning.
+
+File: `backend/thumbnails.go`, `thumbnailForContext`.
+Proof: `TestCancelledLeaderDoesNotWedgeThumbnailKey` fails before the fix and
+passes after it. The audit observer test now reports `second call returned
+code=Could not read that file` instead of blocking. `go test -count=1 ./...`,
+`go vet ./...` and `go test -race -count=1 ./...` pass.
+Proof note: the first wiring used the UI action name `trashDelete` while the
+backend command was `deleteTrashItem`, which returned unknown_command. The menu
+now sends the backend command name directly.
+Commit: `ff12481d0`.
+
+## OB-024 - Trash blank space offered Move to Trash
+
+Source: user observation while right-clicking empty space in the Trash folder.
+
+Symptom: the context menu used one fixed list for every click. Blank space
+showed Move to Trash and other actions that could never work there. Multiple
+selection still showed Open and Rename, which cannot act on a group. Unusable
+rows were greyed out instead of hidden.
+
+Cause: the menu did not know whether the click was on an item, on blank space,
+or on a group. `itemEnabled()` dimmed rows instead of removing them.
+
+Fix: build the rows from the click context. Empty space shows Paste only when
+the clipboard has files, plus Empty Trash in Trash. One file keeps the full
+menu, with Paste hidden when there is nothing to paste. A group keeps Copy,
+Cut, Move to Trash and Properties. No unusable rows remain, so `itemEnabled()`
+is gone and every visible row is clickable.
+
+File: `quickshell/FileContextMenu.qml`, `buildItems` and the row delegate.
+Proof: a harness checked all four menus and clicked a row. Empty space in a
+normal folder showed no rows with an empty clipboard. With clipboard content
+it showed Paste. Trash added Empty Trash. A file kept Open through Move to
+Trash, and a group kept only the four actions that work on a group. Clicking
+Copy still emitted the copy action.
+Commit: `e02f3f7c4`.
+
+## OB-023 - Selected row vanished when its group was folded
+
+Source: user observation while collapsing the Places group with Documents open.
+
+Symptom: folding a group left the travelling highlight stuck at the selected
+row's old position. It only jumped to the right place after another tree was
+folded or expanded.
+
+Cause: two problems. Child visibility was bound only to the group's expanded
+state, so the selected row was hidden. The mark was recalculated with
+`Qt.callLater`, which ran before QML applied the visibility change and
+recalculated row positions, so it read the old coordinates. A later tree change
+triggered a fresh sync and corrected the mark by accident.
+
+Fix: keep a child visible when it is selected, even if its group is folded, and
+resync the mark on a 1 ms timer so the layout settles first. Selecting a row
+elsewhere makes the old child unselected, so it hides with the rest of the
+group.
+
+Files: `quickshell/Sidebar.qml`, the place child `TreeRow` delegate and the
+`markSync` timer.
+Proof: a harness measured the Documents row at y=68 before folding and y=36
+after folding. With `Qt.callLater` the mark stayed at 68 until another tree
+changed. With the timer it read 36 immediately and followed the row. Changing
+the selected path to `/mnt` hid the Documents row and moved the mark with the
+new visible row.
+Commit: `ffc456c96`.
+
+## OB-022 - Work row hover blinked during progress updates
+
+Source: user observation while hovering a running copy job.
+
+Symptom: keeping the pointer still over a running row made its hover wash blink.
+
+Cause: every progress reply replaced the task array and every task object. The
+`Repeater` model was that array, so all row delegates were destroyed and rebuilt
+on each update. Rebuilding reset `containsMouse` and the hover wash snapped off
+and on again.
+
+Fix: give the `Repeater` an integer count model and read the current task from
+`root.listRows[index]`. The model count only changes when a row is added or
+removed, so progress updates update bindings in place and the hover state
+survives.
+
+File: `quickshell/OperationProgress.qml`, the work row `Repeater`.
+Proof: a harness advanced one task eight times in 300 ms intervals. Before the
+fix it logged two delegates created and destroyed on every update. After the fix
+it logged only the initial two creations and no destructions.
+Commit: `d21db2db6`.
+
+## OB-021 - Expanded work list could not scroll
+
+Source: local observation while testing v0.11.0 with many queued jobs.
+
+Symptom: expanding the sidebar work panel showed every job at once. The panel
+pushed the navigation tree down and there was no way to reach the jobs below
+the first few rows. The mouse wheel also did nothing on the tree.
+
+Cause: the expanded model was rendered by a plain `Column` inside a `Repeater`,
+with no `Flickable`, so every row took layout height. The sidebar tree had a
+`ScrollRail` but no `WheelScroll`, and this stack does not answer the wheel on
+a bare `Flickable`.
+
+Fix: cap the work list viewport at six rows and put all jobs into a `Flickable`
+so the rest are reachable by scrolling. Add `WheelScroll` to both the work list
+and the navigation tree. Show a `+N` count for jobs past the viewport, in jasper
+when any of them failed.
+
+Files: `quickshell/OperationProgress.qml`, `quickshell/Sidebar.qml`,
+`quickshell/lib/progress.js`.
+Proof: `node quickshell/lib/progress.test.mjs` pins that expanded keeps all
+nine jobs, the viewport limit is six, and the hidden set is the last three.
+Commit: `d21db2db6`.
+
+## OB-012 - Decoder seccomp allowlist was recorded as missing
+
+Source: `OPEN-BUGS.md` OB-012, FINAL-REPORT #21.
+
+Symptom: the open-bug record said no syscall allowlist existed for thumbnail
+decoders.
+
+Cause: the record was seeded from an old still-open list and was not checked
+against the later security commits.
+
+Fix: the allowlist already exists in `backend/seccomp.go` with architecture
+lists and is passed to bwrap on three fds. This record closes the stale open
+entry. The narrower sleep-syscall gap became OB-020 and is now fixed.
+
+File: `backend/seccomp.go`, `backend/seccomp_amd64.go`,
+`backend/seccomp_arm64.go`, `backend/sandbox.go`.
+Proof: `backend/seccomp_test.go` passes, and the isolation probe observes
+`NET_BLOCKED:159` for a network attempt.
+Commit: `c787ea530`, hardened in `27dcedf39`.

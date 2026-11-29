@@ -1,0 +1,396 @@
+# ryofiles roadmap
+
+Versioned, private-first until v1.0.0. The rule is the same one Ryoku uses: **it lands with a test or it does not land.** Every version leaves the app runnable.
+
+Versions are `vMAJOR.MINOR.PATCH`. While private, all versions are `0.x`. `v1.0.0` is the first alpha offered outside the private branch as an optional standalone package, not a PR into Ryoku. `v1.1.0` is beta and `v2.0.0` is the stable daily-driver release.
+
+## Status
+
+Stage is a plain-language label, not a version. Pre-alpha means private, still
+changing, and tested only by the maintainer. Alpha means the first version
+offered outside the private branch, with rough edges expected. Beta means real
+users are daily-driving it and fixes matter more than features. Release means
+it ships as its own optional add-on, like Ryotunes.
+
+| Version | Name | Stage | Status |
+|---|---|---|---|
+| v0.0.1 | scaffold | pre-alpha | done |
+| v0.1.0 | static list | pre-alpha | done |
+| v0.2.0 | real backend | pre-alpha | done |
+| v0.3.0 | navigation | pre-alpha | done |
+| v0.3.5 | selection and details | pre-alpha | done |
+| v0.4.0 | operations | pre-alpha | done |
+| v0.5.0 | thumbnails and search | pre-alpha | done |
+| v0.6.0 | polish | pre-alpha | done |
+| v0.7.0 | security hardening | pre-alpha | done |
+| v0.8.0 | backend contract and cancellation | pre-alpha | done |
+| v0.9.0 | frame polish | pre-alpha | done |
+| v0.10.0 | direct file handling | pre-alpha | done |
+| v0.11.0 | work progress | pre-alpha | done |
+| v0.12.0 | information and properties | pre-alpha | done |
+| v0.13.0 | view sizing | pre-alpha | done |
+| v0.14.0 | backend correctness | pre-alpha | done |
+| v0.15.0 | standalone package prep | pre-alpha | next |
+| v0.16.0 | custom Places | pre-alpha | planned |
+| v0.17.0 | symlink awareness | pre-alpha | planned |
+| v1.0.0 | first alpha | alpha | planned |
+| v1.1.0 | beta | beta | planned |
+| v2.0.0 | stable daily driver | release | planned |
+
+## Current state
+
+Ryofiles is pre-alpha, with v0.14.0 complete in the private branch and v0.15.0 next. The version string still reports 0.13.0 until the maintainer bumps it. It is private,
+unreviewed and untested by anyone outside the maintainer. `BACKLOG.md` holds
+every desired feature that is not yet scheduled into a version.
+
+The maintainer hand-tested v0.13.0 and confirmed it is good. The app reports
+version 0.13.0.
+
+Shipped in the private branch: the QML frontend and Go backend (protocol,
+`listDir`, batched `stat`), real listings, navigation with back/forward and an
+editable path field, selection and a details bar, file operations, thumbnails
+and search, list/grid views, sort, i18n and shortcuts, live shell styling, the
+bwrap sandbox with a seccomp allowlist, the three responsive frame classes with
+a sidebar and mounted devices, copy/cut/paste, multi-select, trash and Empty
+Trash, and a sidebar work panel with a scrolling six-row expanded list, bulk
+Clear completed, and a footer that reads as clickable. The properties dialog
+shows one item, a folder or a group with recursive folder sizes and counts.
+Seven view sizes run from compact to about 300 px tiles, with previews that
+grow in both list and grid.
+Backend replies have a stable contract, and leaving a folder cancels queued
+thumbnail decoders. Every version lands with tests and leaves the app runnable.
+
+Deferred, deliberately, with a reason:
+
+- **Backend correctness**: v0.14.0 is complete. The seed audit set is clear
+  and the fixes are recorded in `FIXES.md` and `SECURITY.md`.
+- **Standalone packaging and a human security review**: v0.15.0, before alpha.
+- **Custom Places and a collapsible Devices section**: v0.16.0, before alpha.
+  Users can add their own folders to Places. A long device list can be folded
+  without leaving the tree.
+- **Symlink display and link target**: v0.17.0. The backend already handles
+  links defensively, but the UI still shows them as plain files.
+- **Filesystem change events (inotify) and a persistent decoder worker**:
+  backlog, because refresh on navigation and one sandboxed process per decode
+  are currently adequate.
+- **Tabs, split view, drag and drop, recursive search, trash restore, icon
+  theme and daily-driver features**: backlog, promoted only after beta.
+
+## v0.0.1 scaffold
+
+Goal: the project exists and starts.
+
+- directory layout, README, this roadmap
+- minimal QML surface showing the app name and version
+- minimal Go backend that answers `ping`
+- `run.sh` starts the QML surface
+
+Done means: `bash run.sh` opens a window, and `go test ./...` in `backend/` passes.
+
+## v0.1.0 static list
+
+Goal: learn QML lists without any backend.
+
+- `FileManager.qml` with a `ListView`, a `ListModel` and 4 hardcoded entries
+- `FileRow.qml` as one delegate showing name and a type glyph
+- strings through `I18n.tr` where practical
+- styling through `Ryoku.Ui` and Lithic
+
+Done means: the window shows a scrollable list of fake files, and `qmllint` is clean on the QML tree.
+
+## Design preview (static, not a version)
+
+`DesignPreview.qml` + `PreviewRow.qml` + `PreviewRow` + `SidebarSection.qml` +
+`DesignMenu.qml` show the intended final frontend in all four designs before
+the backend is built. The sidebar is collapsible groups (Places, Remote,
+Recent, Devices) using Ryoku's real expander (Lithic `+`/`×`, round designs a
+rotating chevron); the toolbar has search and a three-dot overflow; a static
+file context menu is shown over the list. `shell.qml` currently shows this
+mock. It uses `image://icon` from the system icon theme and Lithic's
+`planes()` / `cornerRadius()` so it follows the desktop's design live. The
+five-button switcher is preview-only and will not ship as a setting.
+
+## v0.2.0 real backend
+
+Goal: replace fake data with the Go backend.
+
+- add `listDir` to the backend: returns name, path and a coarse kind. Size and
+  mtime are deliberately NOT in the listing: they need a stat per file, so a
+  separate batched `stat` command handles them (see v0.3.5).
+- QML calls it on startup and fills the model from the reply
+- a JS helper in `lib/` parses and validates the reply, with a `.test.mjs`
+
+Done means: the list shows the real home directory, and `go test ./...` plus the JS test pass.
+
+## v0.3.0 navigation
+
+Goal: move around the filesystem.
+
+- double-click a directory to enter it
+- back and forward with a browser-style history
+- location field with a go action (Enter)
+- backend sends an event when the directory changes, deferred with inotify
+
+Done means: navigating a few levels deep and going back works without restarting the app.
+
+## v0.3.5 selection and details
+
+Goal: give the batched `stat` command a UI consumer and prepare for operations.
+
+- single-click selection in list and grid view, shared selection state
+- details/status bar at the foot of the file pane: size and modified time for
+  the selection, fetched with one batched `stat` request
+- `lib/files.js` gains pure size/date formatting with a Node test
+- empty selection shows the folder's item count instead
+
+Done means: selecting a file shows its real size and date, the stat request is
+one batch, and all Go and Node tests pass.
+
+## v0.4.0 operations
+
+Goal: act on files.
+
+- open a file through the desktop's default handler
+- rename, copy, move and trash
+- confirmation for destructive actions
+- backend reports errors; QML shows them
+
+Done means: each operation works on a test folder, and error cases are tested.
+
+## v0.5.0 thumbnails and search
+
+Goal: make it pleasant to browse.
+
+- image thumbnails loaded directly from `file://` URLs
+- backend-generated thumbnails for video and PDF
+- search field filtering the current directory
+- optional split pane
+
+Done means: browsing a folder with 1000 files stays responsive, with no per-delegate filesystem reads.
+
+## v0.6.0 polish
+
+Goal: make it a Ryoku app.
+
+- full Lithic styling, light/dark and all four designs
+- keyboard shortcuts and selection
+- settings under Ryoku Settings, if needed
+- i18n for all visible strings
+- packaging notes written down
+
+Done means: it looks and behaves like a Ryoku app, not a standalone Qt window.
+
+## v0.7.0 security hardening
+
+Goal: make the app safe to point at a hostile file.
+
+- sandbox image, video and PDF decoding with bwrap, resource limits and a
+  cleared environment; refuse to decode unsandboxed
+- private 0700/0600 cache with metadata checks and failure markers
+- bounded decoder concurrency and in-flight deduplication
+- harden path and name validation, protocol limits and fuzz tests
+- written threat model and rules in SECURITY.md, kept up to date
+
+Done means: a crafted file cannot reach the filesystem or network outside the
+sandbox, a broken file is decoded once, and the app still works when thumbnails
+are unavailable. No commit without the maintainer's hand test.
+
+## v0.8.0 backend contract and cancellation
+
+Goal: make in-flight work predictable when the user leaves a folder.
+
+- a stable reply shape for backend commands, validated on the QML side
+- cancel queued and running thumbnail decoders when a request is superseded
+- prove a cancelled decoder leaves no orphan child process
+- keep a failed thumbnail request from replacing the listing with the mockup
+
+Done means: leaving a folder stops both running and queued decoders, and a
+broken thumbnail never wipes the listing. Landed in `d2e6f4f10`, `726c8b673`,
+`4a7c3d918` and `c787ea530`.
+
+## v0.9.0 frame polish
+
+Goal: make the three frame classes behave like the native apps.
+
+- the toggle closes the 272dp tree fully in Wide and Medium
+- Compact hides the tree and opens it as an overlay drawer from the toolbar
+- one Places tree shared by the drawer and the inline sidebar
+- Devices shows mounted disks and partitions from `lsblk`, with correct names,
+  sizes and browsable paths
+- RTL languages mirror the frame from `I18n.rtl`, and row hover and selection
+  washes span the full row so they stay under the text in both directions
+
+Done means: resizing across the three classes changes structure, not just
+spacing, the sidebar has one clean column with a single active wash,
+and all four designs still load without QML errors.
+
+## v0.10.0 direct file handling
+
+Goal: act on a group of files without destination text boxes.
+
+- Copy and Cut remember one or many paths in a pure clipboard helper
+- Paste copies or moves every remembered path into the folder being viewed
+- Ctrl+click toggles a file, Shift+click selects a range, Ctrl+A selects all
+- Trash and Empty Trash confirm before permanent deletion
+- pure selection and clipboard helpers, each with a Node test
+
+Done means: copy, move and trash work for a group, the folder refreshes once,
+and all tests pass. Landed in `8bb63d7f5`, `126077823` and `9b65c4a8f`.
+
+## v0.11.0 work progress
+
+Goal: make every background job visible in one small panel at the bottom of the
+sidebar, above the "Folders" label.
+
+- one row per active job: copy, move and move to trash only
+- item-count progress for batched operations, driven by backend replies
+- no thumbnail or Empty Trash rows; those stay quiet to avoid clutter
+- normal fill uses `Tone.accent`, the track uses `Tone.line`, and failed work
+  uses `Lithic.jasper`; no hard-coded green bar
+- each row is its own card rectangle with a separate hover highlight; text and
+  bar are inset so they stay inside the shape in every shell design
+- a failed row stays red until it is dismissed, either on its own or through
+  Clear completed, so a mid-copy failure is not missed by accident
+- every row has a close glyph with its own hover wash; completed, failed and
+  running work can all be hidden from the panel
+- a Clear completed button in the footer removes every finished job, including
+  failed ones, and leaves running work alone
+- show at most two rows, with a chevron to expand and collapse when there are
+  more than two
+- cap the expanded list so it cannot squeeze the nav tree; show a `+N` badge for
+  hidden jobs, red if any hidden job failed
+- show elapsed seconds and a short translated label such as "Copying 37 / 300"
+- add accessible names to each row and to the expand button
+- shape the state so a future unzip operation can report byte progress without
+  moving the panel
+
+Done means: a 300-item copy moves the bar from zero to 300, a failed copy turns
+that row red, and three simultaneous jobs show two rows plus a chevron. No
+progress number is invented: the UI only shows counts it actually received.
+
+## v0.12.0 information and properties
+
+Goal: answer "what is this?" for one item or a group.
+
+- the status line keeps the quick summary: size and date for one file, or
+  "%1 selected" for a group
+- a new `PropertiesDialog.qml` opens from right-click Properties and Alt+Enter
+- one file: name, location, kind, size, modified date, owner and permissions
+- one folder: the same, plus how many files and subfolders are directly inside
+- many items: count, total size, shared parent, file/folder split, and "mixed"
+  where owner or permissions differ
+- extend the batched `stat` command with owner, permissions and immediate
+  folder counts; QML only formats the answer
+- add a pure `properties.js` summary helper with a Node test
+
+Done means: selecting a folder shows its direct contents counts, selecting a
+group shows a truthful summary, and the properties window opens for both list
+and grid without a second stat request per row.
+
+## v0.13.0 view sizing
+
+Goal: let the user choose how much space each item gets.
+
+- seven sizes from compact to about 300 px tiles for list rows and grid tiles
+- one toolbar control cycles through them, no settings page yet
+- previews grow with the tile and keep an even inner padding
+- the chosen size applies to both views and follows Lithic, RTL and all four
+  designs
+- selection and thumbnails survive a size change
+
+Done means: changing size changes only the space each item takes, not which
+items are selected or how they behave.
+
+## v0.14.0 backend correctness
+
+Goal: close the known backend defects before any outside tester sees them.
+
+- fix the cancelled thumbnail flight that wedges a key forever
+- make cancel reach operations that are already running
+- check paths at the point of use, including symlinks in earlier path parts
+- bound trash and open, remove the detached reaper, and report failures honestly
+- fix the request-id regex, the 64 KiB boundary and oversized-line handling
+- add a deterministic probe for each fixed defect
+
+Done means: no known hang, false cancel or path escape remains, and every
+probe passes on the binary the app actually launches.
+
+## v0.15.0 standalone package prep
+
+Goal: make Ryofiles installable as its own optional add-on.
+
+- one version source, reflected in `Config.qml`, the changelog and the docs
+- package layout like Ryotunes: desktop file, icon and backend built by the
+  package, not expected from a developer toolchain
+- README, SECURITY, ROADMAP and BACKLOG are current
+- a dated hand-test guide covers copy, move, trash, properties and sizing
+- a human security review is done and its findings are closed
+
+Done means: it installs from the optional package, launches from the app menu,
+and needs no build tools on the target machine.
+
+## v0.16.0 custom Places
+
+Goal: let the user pin their own folders in Places while keeping the tree
+usable when Places or Devices grow.
+
+- add and remove custom folder entries in Places
+- custom entries live in the user's Ryofiles config, not in the app source
+- paths are shown as folders and open through the same navigation code as built
+  in Places
+- the backend still validates every path; QML only stores the user's choice
+- Devices can be folded into one row when the list grows
+- the tree stays scrollable, with a minimum visible height that the work panel
+  cannot take
+- no external machine or network device is added without the user asking
+
+Done means: a user can pin a folder, see it beside the built-in Places, remove
+it again, and still reach Places and Devices by scrolling even with many pins
+or connected devices.
+
+## v0.17.0 symlink awareness
+
+Goal: show a symlink for what it is, instead of hiding it behind a normal file
+icon.
+
+- `listDir` reports a link kind from the directory entry without following the link
+- list and grid rows use a link icon and a Link detail
+- `stat` uses `Lstat` so Properties shows Link and the target path
+- opening a symlink follows its target through the same validated path
+- the backend still validates every target; no shell text and no network access
+
+Done means: a shortcut is visibly a shortcut in both views and in Properties,
+and opening one reaches its target without weakening the path checks from v0.14.
+
+## v1.0.0 first alpha
+
+Goal: let the first outside testers use it.
+
+- feature set is frozen at this point, rough edges are allowed
+- known limitations are written down, not hidden
+- findings go into the backlog and are triaged, not added ad hoc
+
+Done means: trusted testers can browse, copy, move, trash, search and inspect
+properties without crashes or data loss.
+
+## v1.1.0 beta
+
+Goal: real users daily-driving it while we only fix bugs.
+
+- no new features after alpha, except fixes required by testers
+- tester findings are either fixed or explicitly moved to the post-beta backlog
+- every fix lands with a test and a plain-language note
+
+Done means: no blocking findings remain, no data loss is known, and users can
+rely on it for a normal workday. That is the finished state of beta.
+
+## v2.0.0 stable daily driver
+
+Goal: ship the stable optional add-on after beta.
+
+- promote only the backlog items that beta users actually need
+- release notes are harvested from the commit trailers
+- the package follows Ryoku's release flow without becoming part of Ryoku
+
+Done means: a stable Ryofiles package exists beside Ryotunes and Ryoport, with
+a clear version and a maintained backlog for what comes next.

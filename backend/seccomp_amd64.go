@@ -1,0 +1,19 @@
+//go:build linux && amd64
+
+package main
+
+import "golang.org/x/sys/unix"
+
+const seccompArch = unix.AUDIT_ARCH_X86_64
+
+// seccompSyscalls returns the allowlist for this architecture. The extras are
+// the legacy names glibc uses for file operations and the x86_64 TLS setup.
+func seccompSyscalls() []int {
+	return append(commonSeccompSyscalls(),
+		unix.SYS_ARCH_PRCTL,
+		unix.SYS_CHMOD,
+		unix.SYS_LINK,
+		unix.SYS_RENAME,
+		unix.SYS_UNLINK,
+	)
+}

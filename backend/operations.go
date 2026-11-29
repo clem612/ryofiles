@@ -1,0 +1,425 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"golang.org/x/sys/unix"
+)
+
+// validNewName rejects names that could escape the parent directory.
+func validNewName(name string) *APIError {
+	if strings.TrimSpace(name) == "" {
+		return apiError(errBadName, msgEnterName)
+	}
+	if name == "." || name == ".." || strings.ContainsAny(name, "/\\\x00") || len(name) > 255 {
+		return apiError(errBadName, msgBadName)
+	}
+	return nil
+}
+
+// destinationFor opens the target folder as a confined root. The final
+// component must be a real directory, not a symlink: a symlink here could
+// point into ~/.config/autostart and turn a copy into code execution at next
+// login. os.Root keeps every later write inside that folder even if a
+// component is swapped while we work.
+func destinationFor(path, target string) (*os.Root, string, string, *APIError) {
+	cleanTarget, pathErr := expandPath(target)
+	if pathErr != nil {
+		return nil, "", "", pathErr
+	}
+	info, err := os.Lstat(cleanTarget)
+	if err != nil {
+		return nil, "", "", apiError(errBadTarget, msgBadFolder)
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return nil, "", "", apiError(errBadTarget, msgShortcutFolder)
+	}
+	if !info.IsDir() {
+		return nil, "", "", apiError(errBadTarget, msgBadFolder)
+	}
+	// OB-002: resolve ancestor symlinks before opening, so the folder that is
+	// opened is the folder the check validated.
+	realTarget, err := filepath.EvalSymlinks(cleanTarget)
+	if err != nil {
+		return nil, "", "", apiError(errBadTarget, msgBadFolder)
+	}
+	info, err = os.Lstat(realTarget)
+	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return nil, "", "", apiError(errBadTarget, msgBadFolder)
+	}
+	root, err := os.OpenRoot(realTarget)
+	if err != nil {
+		return nil, "", "", apiError(errBadTarget, msgUnusableFolder)
+	}
+	name := filepath.Base(filepath.Clean(path))
+	if name == "." || name == ".." || name == "" {
+		root.Close()
+		return nil, "", "", apiError(errBadName, msgBadName)
+	}
+	if _, err := root.Lstat(name); err == nil {
+		root.Close()
+		return nil, "", "", apiError(errExists, msgExists)
+	} else if !os.IsNotExist(err) {
+		// OB-007: only not-found means the name is free.
+		root.Close()
+		return nil, "", "", apiError(errBadTarget, msgCannotCheck)
+	}
+	return root, name, filepath.Join(realTarget, name), nil
+}
+
+// openDirNoSymlinks pins a directory before a rename. The path must already
+// be resolved; RESOLVE_NO_SYMLINKS makes a late symlink swap fail instead of
+// silently redirecting the rename.
+func openDirNoSymlinks(path string) (int, error) {
+	return unix.Openat2(unix.AT_FDCWD, path, &unix.OpenHow{
+		Flags:   uint64(unix.O_RDONLY | unix.O_DIRECTORY | unix.O_CLOEXEC),
+		Resolve: unix.RESOLVE_NO_SYMLINKS,
+	})
+}
+
+// renameNoReplaceAt is an atomic no-replace rename between two pinned
+// directories. AT_FDCWD absolute paths would be resolved again at call time,
+// which can differ from the path that was checked.
+// OB-003: dirfds make the rename use the same directories as the check.
+func renameNoReplaceAt(oldDirFd int, oldName string, newDirFd int, newName string) error {
+	return unix.Renameat2(oldDirFd, oldName, newDirFd, newName, unix.RENAME_NOREPLACE)
+}
+
+func renameError(err error) *APIError {
+	if err == unix.EEXIST {
+		return apiError(errExists, msgExists)
+	}
+	return apiError(errOperation, msgOperation)
+}
+
+// renameEntry renames within the same folder. It never overwrites.
+func renameEntry(path, name string) (string, *APIError) {
+	if nameErr := validNewName(name); nameErr != nil {
+		return "", nameErr
+	}
+	clean, pathErr := expandPath(path)
+	if pathErr != nil {
+		return "", pathErr
+	}
+	sourceDir, err := filepath.EvalSymlinks(filepath.Dir(clean))
+	if err != nil {
+		return "", apiError(errBadSource, msgBadSource)
+	}
+	dirFd, err := openDirNoSymlinks(sourceDir)
+	if err != nil {
+		return "", apiError(errBadSource, msgBadSource)
+	}
+	defer unix.Close(dirFd)
+	if err := renameNoReplaceAt(dirFd, filepath.Base(clean), dirFd, name); err != nil {
+		return "", renameError(err)
+	}
+	return filepath.Join(sourceDir, name), nil
+}
+
+// targetInsideSource checks the real destination, not the path string the UI
+// sent. A symlinked ancestor can make a path look outside the source while it
+// resolves back inside it; copying through that alias recurses forever.
+func targetInsideSource(source, target string) bool {
+	realSource, err := filepath.EvalSymlinks(source)
+	if err != nil {
+		return true
+	}
+	realTarget, err := filepath.EvalSymlinks(target)
+	if err != nil {
+		return true
+	}
+	if realTarget == realSource || strings.HasPrefix(realTarget, realSource+string(os.PathSeparator)) {
+		return true
+	}
+	sourceInfo, err := os.Stat(realSource)
+	if err != nil {
+		return true
+	}
+	targetInfo, err := os.Stat(realTarget)
+	if err != nil {
+		return true
+	}
+	// OB-006: compare identity too, so an alias cannot fool the path check.
+	return os.SameFile(sourceInfo, targetInfo)
+}
+
+// copyEntry copies a file, symlink or directory tree without following
+// symlinks into other trees, and writes only inside the target root.
+func copyEntry(ctx context.Context, path, target string) (string, *APIError) {
+	clean, pathErr := expandPath(path)
+	if pathErr != nil {
+		return "", pathErr
+	}
+	cleanTarget, targetErr := expandPath(target)
+	if targetErr != nil {
+		return "", targetErr
+	}
+	if targetInsideSource(clean, cleanTarget) {
+		return "", apiError(errBadTarget, msgOutsideSource)
+	}
+	if err := ctx.Err(); err != nil {
+		return "", apiError(errCancelled, msgCancelled)
+	}
+	root, name, full, destErr := destinationFor(path, target)
+	if destErr != nil {
+		return "", destErr
+	}
+	defer root.Close()
+
+	sourceDir, err := filepath.EvalSymlinks(filepath.Dir(clean))
+	if err != nil {
+		return "", apiError(errBadSource, msgBadSource)
+	}
+	sourceFd, err := openDirNoSymlinks(sourceDir)
+	if err != nil {
+		return "", apiError(errBadSource, msgBadSource)
+	}
+	defer unix.Close(sourceFd)
+
+	// OB-004: walk by pinned directory fd, never by reopened path strings.
+	if err := copyPathAt(ctx, sourceFd, filepath.Base(clean), root, name); err != nil {
+		if apiErr, ok := err.(*APIError); ok {
+			return "", apiErr
+		}
+		if ctx.Err() != nil || err == context.Canceled || err == context.DeadlineExceeded {
+			return "", apiError(errCancelled, msgCancelled)
+		}
+		return "", apiError(errOperation, msgOperation)
+	}
+	return full, nil
+}
+
+// safeLinkTarget refuses absolute links and relative links that climb above
+// the destination root. Root.Symlink writes the target verbatim, so a link
+// that escapes here would point outside the folder the user chose.
+func safeLinkTarget(relative, target string) bool {
+	if target == "" || filepath.IsAbs(target) || strings.Contains(target, "\x00") {
+		return false
+	}
+	joined := filepath.Clean(filepath.Join(filepath.Dir(relative), target))
+	if joined == ".." || strings.HasPrefix(joined, ".."+string(os.PathSeparator)) {
+		return false
+	}
+	return true
+}
+
+// copyWithContext checks cancellation between reads so a long file copy can
+// stop at a bounded granularity without wrapping the reader.
+func copyWithContext(ctx context.Context, dst io.Writer, src io.Reader) error {
+	buf := make([]byte, 32*1024)
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		n, readErr := src.Read(buf)
+		if n > 0 {
+			if _, err := dst.Write(buf[:n]); err != nil {
+				return err
+			}
+		}
+		if readErr == io.EOF {
+			return nil
+		}
+		if readErr != nil {
+			return readErr
+		}
+	}
+}
+
+func copyPathAt(ctx context.Context, dirFd int, name string, root *os.Root, relative string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	var stat unix.Stat_t
+	if err := unix.Fstatat(dirFd, name, &stat, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+		return err
+	}
+	mode := stat.Mode & unix.S_IFMT
+	perm := os.FileMode(stat.Mode & 0777)
+
+	switch mode {
+	case unix.S_IFLNK:
+		buf := make([]byte, 4096)
+		n, err := unix.Readlinkat(dirFd, name, buf)
+		if err != nil {
+			return err
+		}
+		target := string(buf[:n])
+		// OB-005: a copied shortcut must stay inside the chosen destination.
+		if !safeLinkTarget(relative, target) {
+			return apiError(errBadTarget, msgUnsafeLink)
+		}
+		return root.Symlink(target, relative)
+	case unix.S_IFDIR:
+		if err := root.Mkdir(relative, perm); err != nil {
+			return err
+		}
+		childFd, err := unix.Openat2(dirFd, name, &unix.OpenHow{
+			Flags:   uint64(unix.O_RDONLY | unix.O_DIRECTORY | unix.O_CLOEXEC),
+			Resolve: unix.RESOLVE_NO_SYMLINKS,
+		})
+		if err != nil {
+			return err
+		}
+		dir := os.NewFile(uintptr(childFd), name)
+		entries, err := dir.ReadDir(-1)
+		if err != nil {
+			dir.Close()
+			return err
+		}
+		for _, entry := range entries {
+			if err := ctx.Err(); err != nil {
+				dir.Close()
+				return err
+			}
+			if err := copyPathAt(ctx, childFd, entry.Name(), root,
+				filepath.Join(relative, entry.Name())); err != nil {
+				dir.Close()
+				return err
+			}
+		}
+		return dir.Close()
+	case unix.S_IFREG:
+		fd, err := unix.Openat2(dirFd, name, &unix.OpenHow{
+			Flags:   uint64(unix.O_RDONLY | unix.O_CLOEXEC),
+			Resolve: unix.RESOLVE_NO_SYMLINKS,
+		})
+		if err != nil {
+			return err
+		}
+		in := os.NewFile(uintptr(fd), name)
+		defer in.Close()
+		out, err := root.OpenFile(relative,
+			os.O_WRONLY|os.O_CREATE|os.O_EXCL|unix.O_NOFOLLOW, perm)
+		if err != nil {
+			return err
+		}
+		if err := copyWithContext(ctx, out, in); err != nil {
+			out.Close()
+			return err
+		}
+		return out.Close()
+	default:
+		return fmt.Errorf("not a regular file")
+	}
+}
+
+// moveEntry uses one atomic no-replace rename. Cross-device moves are
+// reported rather than silently copied.
+func moveEntry(path, target string) (string, *APIError) {
+	clean, pathErr := expandPath(path)
+	if pathErr != nil {
+		return "", pathErr
+	}
+	cleanTarget, targetErr := expandPath(target)
+	if targetErr != nil {
+		return "", targetErr
+	}
+	if targetInsideSource(clean, cleanTarget) {
+		return "", apiError(errBadTarget, msgOutsideSource)
+	}
+	root, _, full, destErr := destinationFor(path, target)
+	if destErr != nil {
+		return "", destErr
+	}
+	defer root.Close()
+
+	sourceDir, err := filepath.EvalSymlinks(filepath.Dir(clean))
+	if err != nil {
+		return "", apiError(errBadSource, msgBadSource)
+	}
+	sourceFd, err := openDirNoSymlinks(sourceDir)
+	if err != nil {
+		return "", apiError(errBadSource, msgBadSource)
+	}
+	defer unix.Close(sourceFd)
+
+	destDir := filepath.Dir(full)
+	destFd, err := openDirNoSymlinks(destDir)
+	if err != nil {
+		return "", apiError(errBadTarget, msgBadFolder)
+	}
+	defer unix.Close(destFd)
+
+	if err := renameNoReplaceAt(sourceFd, filepath.Base(clean), destFd, filepath.Base(full)); err != nil {
+		return "", renameError(err)
+	}
+	return full, nil
+}
+
+func trashEntry(ctx context.Context, path string) *APIError {
+	clean, pathErr := expandPath(path)
+	if pathErr != nil {
+		return pathErr
+	}
+	// OB-010: a stuck gio call must release its worker on cancel or timeout.
+	timed, cancel := gioContext(ctx)
+	defer cancel()
+	if err := gioRunner(timed, "trash", "--", clean); err != nil {
+		return gioError(timed, err)
+	}
+	return nil
+}
+
+// unsafeToOpen returns the path GIO should actually open and whether it is a
+// desktop entry. Checking only the supplied name misses a symlink whose target
+// ends in .desktop and a payload renamed to a harmless extension.
+// OB-008: the resolved path is returned and used by the caller.
+func unsafeToOpen(path string) (string, bool) {
+	clean, pathErr := expandPath(path)
+	if pathErr != nil {
+		return "", true
+	}
+	resolved, linkErr := filepath.EvalSymlinks(clean)
+	if linkErr != nil {
+		return "", true
+	}
+	if strings.EqualFold(filepath.Ext(clean), ".desktop") ||
+		strings.EqualFold(filepath.Ext(resolved), ".desktop") {
+		return resolved, true
+	}
+
+	file, err := os.OpenFile(resolved, os.O_RDONLY|unix.O_NOFOLLOW, 0)
+	if err != nil {
+		return resolved, false
+	}
+	defer file.Close()
+	buf := make([]byte, 512)
+	n, err := file.Read(buf)
+	if err != nil && n == 0 {
+		return resolved, false
+	}
+	if bytes.Contains(bytes.ToLower(buf[:n]), []byte("[desktop entry]")) {
+		return resolved, true
+	}
+	return resolved, false
+}
+
+func openEntry(ctx context.Context, path string) *APIError {
+	clean, pathErr := expandPath(path)
+	if pathErr != nil {
+		return pathErr
+	}
+	// Desktop entries can carry Exec lines. Nautilus and Dolphin both had
+	// CVEs where opening one ran a command without a real prompt. We never
+	// auto-execute one; the user can inspect it as text instead. This also
+	// checks the target of a symlink whose name ends in something harmless.
+	openPath, unsafe := unsafeToOpen(clean)
+	if unsafe {
+		return apiError(errUnsafeFile, msgUnsafeDesktop)
+	}
+	// OB-017: wait for activation under the shared deadline so the reply
+	// follows the outcome instead of reporting success before GIO runs.
+	timed, cancel := gioContext(ctx)
+	defer cancel()
+	if err := gioRunner(timed, "open", "--", openPath); err != nil {
+		return gioError(timed, err)
+	}
+	return nil
+}

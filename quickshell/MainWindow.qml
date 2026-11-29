@@ -1,0 +1,1027 @@
+// Ryofiles main window. Top: toolbar (rail toggle, back, forward, path, search, menu).
+// Below: Places rail on the left, file list on the right.
+// Draws in the shell's live design.
+
+import QtQuick
+import Quickshell
+import Lithic
+import Ryoku.Ui.Singletons
+import "Singletons"
+import "nav"
+import "lib/files.js" as Files
+import "lib/search.js" as Search
+import "lib/clipboard.js" as Clipboard
+import "lib/selection.js" as Selection
+import "lib/operations.js" as Operations
+import "lib/progress.js" as Progress
+import "lib/properties.js" as Properties
+
+DesignScope {
+    id: window
+
+    // Arabic, Persian and Hebrew read right to left. The shell already owns
+    // the language, so we only inherit its direction and let Qt mirror anchors
+    // and rows. Hover and selection washes span the full row, so they stay
+    // under the text in either direction.
+    LayoutMirroring.enabled: I18n.rtl
+    LayoutMirroring.childrenInherit: true
+
+    // ── SPACING: change these numbers to change the gaps ───────────────
+    // (a "gap" here is the empty space between two things)
+    readonly property real windowPadding: FrameMetrics.windowPadding
+    readonly property real toolbarGap: FrameMetrics.toolbarGap
+    readonly property real sidebarGap: FrameMetrics.sidebarGap
+    readonly property real fieldGap: FrameMetrics.fieldGap
+    readonly property real toolbarGroupGap: FrameMetrics.toolbarGroupGap
+    readonly property int fieldHeight: FrameMetrics.fieldHeight
+    property bool gridView: false        // false = list, true = grid
+    property bool sortAscending: true    // A–Z, flipped by the sort button
+    // Leaving Compact closes the drawer that belongs to it.
+    onIsCompactChanged: if (!window.isCompact) nav.drawerOpen = false
+
+    readonly property real sidebarExpandedWidth: FrameMetrics.sidebarTreeWidth
+    readonly property int headInset: LithicTokens.size.headerSide
+    // One text style for every piece of text in the file header — the Hub
+    // masthead's role: small mono, uppercase, tracked.
+    readonly property string headerTextRole: "monoSm"
+    readonly property real headerTextTracking: 1.4
+    readonly property int headerTextLine: LithicTokens.type.monoSm.line
+    // Title line, an 8px gap, then the ruler — the Hub's tick-ruler spacing.
+    readonly property real fileHeaderHeight: LithicTokens.size.headerTop
+        + headerTextLine + LithicTokens.space.s2 + 7 + 2
+
+    // ── responsive frame classes ────────────────────────────────────────
+    // Ryotunes 2.0.0 (look/geometry.go): Compact < 760, Medium 760–1099,
+    // Expanded >= 1100 dp. Compact uses an overlay drawer; Wide and Medium
+    // share the same tree, which the toggle closes fully.
+    readonly property bool isCompact: width < FrameMetrics.compactMax
+    readonly property bool isMedium: width >= FrameMetrics.compactMax && width < FrameMetrics.mediumMax
+    readonly property bool isExpanded: width >= FrameMetrics.mediumMax
+    readonly property int contentInset: isExpanded ? FrameMetrics.contentInsetExpanded
+        : (isMedium ? FrameMetrics.contentInsetMedium : FrameMetrics.contentInsetCompact)
+
+    // ── sidebar state ───────────────────────────────────────────────────
+    // Wide and Medium close the sidebar fully; Compact uses the overlay
+    // drawer. One object owns the state and every value derived from it.
+    QtObject {
+        id: nav
+        property bool collapsed: false
+        property bool drawerOpen: false
+        property real fold: 0
+        onCollapsedChanged: nav.fold = nav.collapsed ? 1 : 0
+        Behavior on fold { NumberAnimation { duration: Tone.unfold; easing.type: Easing.OutCubic } }
+        readonly property bool hidden: window.isCompact || nav.collapsed
+        readonly property real width: window.isCompact ? 0
+            : FrameMetrics.sidebarTreeWidth * (1 - nav.fold)
+        readonly property real expandedLeft: FrameMetrics.sidebarTreeWidth + window.windowPadding
+        readonly property real collapsedLeft: window.contentInset + FrameMetrics.toolbarBrandRoom
+        readonly property real toolbarLeft: window.isCompact ? window.contentInset
+            : expandedLeft + (collapsedLeft - expandedLeft) * nav.fold
+    }
+    readonly property var roles: { Lithic.source; Lithic.mode; Lithic.contrast; Lithic.tint; return Lithic.rolesFor(lithicDesign); }
+    readonly property var planes: Lithic.planes(lithicDesign, roles)
+
+    // The static list is the fallback; the backend replaces it on a reply.
+    readonly property var staticFiles: [
+        { name: "Documents", detail: "Folder", icon: "folder-documents" },
+        { name: "Pictures", detail: "Folder", icon: "folder-images" },
+        { name: "Music", detail: "Folder", icon: "folder-music" },
+        { name: "roadmap.md", detail: "Text file", icon: "text-x-generic" },
+        { name: "photo.png", detail: "Image", icon: "image-x-generic" },
+        { name: "archive.zip", detail: "Archive", icon: "package-x-generic" }
+    ]
+    property var files: window.staticFiles
+    property var devices: []
+    readonly property string folderId: {
+        const parts = String(window.currentPath).split("/").filter(p => p !== "");
+        const raw = (parts.length > 0 ? parts[parts.length - 1] : "ryofiles").toUpperCase();
+        // Code 39 only draws this set, and a long name would overrun the
+        // colophon, so keep the id to a short barcode-safe form.
+        const safe = raw.replace(/[^0-9A-Z\-. ]/g, "").slice(0, 24);
+        return safe !== "" ? safe : "RYOFILES";
+    }
+    property string currentPath: "~/Documents"
+    property string trashPath: ""
+    readonly property bool atTrash: window.currentPath === window.trashPath
+    property bool usingBackend: false
+    property string notice: ""
+    property bool noticeIsError: false
+    property var tasks: []
+    property int nextTaskId: 1
+    property int nowMs: Date.now()
+    property string operationKind: ""
+    property string operationPath: ""
+    property var selectedPaths: []
+    readonly property string selectedPath: window.selectedPaths.length
+        ? window.selectedPaths[window.selectedPaths.length - 1] : ""
+    property string selectionAnchor: ""
+    property var pendingPaths: []
+    property var selectedStats: null
+    property var selectedFolderSize: null
+    property bool propertiesPending: false
+    // A note, not a security decision. The backend validates every path again
+    // when the paste command arrives, so QML only remembers what to ask for.
+    property var clipboard: null
+    readonly property real statusBarHeight: LithicTokens.size.headerTop
+
+    onSelectedPathsChanged: {
+        window.selectedFolderSize = null;
+        const paths = window.selectedPaths;
+        if (paths.length !== 1) {
+            window.selectedStats = null;
+            return;
+        }
+        const expected = paths[0];
+        Backend.stat([expected], function (stats) {
+            if (window.selectedPaths.length !== 1 || window.selectedPaths[0] !== expected) return;
+            const stat = stats[0] || null;
+            window.selectedStats = stat;
+            if (!stat || stat.error || stat.kind !== "dir") return;
+            Backend.folderSize([expected], function (sizes) {
+                if (window.selectedPaths.length !== 1 || window.selectedPaths[0] !== expected) return;
+                window.selectedFolderSize = sizes[0] || null;
+            });
+        });
+    }
+
+    readonly property string statusText: I18n.tr("%1 items").arg(window.files.length)
+
+    readonly property string selectionStatus: {
+        if (window.notice.length > 0)
+            return window.notice;
+        if (window.propertiesPending)
+            return I18n.tr("Calculating...");
+        if (window.selectedPaths.length > 1)
+            return I18n.tr("%1 selected").arg(window.selectedPaths.length);
+        if (window.selectedPaths.length !== 1) return "";
+        const stat = window.selectedStats;
+        if (!window.selectedPath || !stat || stat.error) return "";
+        const name = Files.basename(stat.path);
+        const folder = stat.kind === "dir";
+        let size = stat.size;
+        if (folder && window.selectedFolderSize && !window.selectedFolderSize.error)
+            size = window.selectedFolderSize.size;
+        const label = folder && !window.selectedFolderSize
+            ? I18n.tr("Calculating...") : Files.formatSize(size);
+        return name + "    " + label + "    " + Files.formatDate(stat.modified);
+    }
+
+    function refreshListing(path) {
+        Backend.listDir(path || window.currentPath);
+    }
+
+    function setNotice(text, isError) {
+        window.notice = text || "";
+        window.noticeIsError = !!isError;
+    }
+
+    function startTask(kind, label, total) {
+        const id = window.nextTaskId++;
+        window.tasks = Progress.start(window.tasks, id, kind, label, total, Date.now());
+        return id;
+    }
+
+    function advanceTask(id, amount) {
+        window.tasks = Progress.advance(window.tasks, id, amount);
+    }
+
+    function finishTask(id, ok) {
+        window.tasks = Progress.finish(window.tasks, id, ok, Date.now());
+    }
+
+    function dismissTask(id) {
+        window.tasks = Progress.remove(window.tasks, id);
+    }
+
+    function clearCompletedTasks() {
+        window.tasks = Progress.clearCompleted(window.tasks);
+    }
+
+    function operationLabel(command) {
+        if (command === "copy") return I18n.tr("Copying");
+        if (command === "move") return I18n.tr("Moving");
+        if (command === "trash") return I18n.tr("Moving to Trash");
+        return I18n.tr("Working");
+    }
+
+    function finishOperation(ok, message, success) {
+        if (!ok) {
+            window.setNotice(message || I18n.tr("Operation failed"), true);
+            return;
+        }
+        window.setNotice(success, false);
+        window.clearSelection();
+        window.refreshListing();
+    }
+
+    function clearSelection() {
+        window.selectedPaths = [];
+        window.selectionAnchor = "";
+    }
+
+    function runOperations(command, fieldsList, success, onSuccess) {
+        const tracked = Progress.tracked(command);
+        const taskId = tracked ? window.startTask(command, window.operationLabel(command), fieldsList.length) : 0;
+        // RF-004: one request per file overflowed the 256-slot backend queue.
+        Operations.runBatched(fieldsList, 4,
+            (fields, callback) => Backend.operation(command, fields, (ok, code, message) => {
+                if (tracked) window.advanceTask(taskId, 1);
+                callback(ok, code, message);
+            }),
+            text => {
+                if (tracked) window.finishTask(taskId, false);
+                window.setNotice(text, true);
+            },
+            (ok, failed) => {
+                if (tracked) window.finishTask(taskId, ok);
+                window.finishOperation(ok, failed, success);
+                if (ok && onSuccess) onSuccess();
+            });
+    }
+
+    function runOperation(command, fields, success, onSuccess) {
+        window.runOperations(command, [fields], success, onSuccess);
+    }
+
+    function hasClipboard() {
+        return window.clipboard !== null;
+    }
+
+    function setClipboard(mode, paths) {
+        window.clipboard = Clipboard.make(mode, paths);
+        if (window.clipboard)
+            window.setNotice(I18n.tr(mode === "copy" ? "Copied %1 items" : "Cut %1 items")
+                .arg(window.clipboard.paths.length), false);
+    }
+
+    function paste() {
+        const item = window.clipboard;
+        if (!item || !item.paths.length) {
+            window.setNotice(I18n.tr("Nothing to paste"), true);
+            return;
+        }
+        const command = Clipboard.commandFor(item);
+        const wasCut = item.mode === "cut";
+        const target = window.currentPath;
+        const fieldsList = window.pathFields(item.paths, { target: target });
+        const success = I18n.tr(command === "copy" ? "Copied %1 items" : "Moved %1 items")
+            .arg(fieldsList.length);
+        window.runOperations(command, fieldsList, success, () => {
+            if (wasCut && window.clipboard === item) window.clipboard = null;
+        });
+    }
+
+    function operationPaths(path) {
+        return window.selectedPaths.length ? window.selectedPaths.slice()
+            : (path ? [path] : []);
+    }
+
+    function visiblePaths() {
+        return window.shownFiles.map(entry => entry.path);
+    }
+
+    function onlyPath(paths) {
+        return paths.length === 1 ? paths[0] : "";
+    }
+
+    function pathFields(paths, extra) {
+        return paths.map(path => Object.assign({ path: path }, extra || {}));
+    }
+
+    function isSelectedPath(path) {
+        return window.selectedPaths.indexOf(path) >= 0;
+    }
+
+    function pickFile(path, modifiers) {
+        const visible = window.visiblePaths();
+        const ctrlHeld = !!(modifiers & Qt.ControlModifier);
+        const shiftHeld = !!(modifiers & Qt.ShiftModifier);
+        window.selectedPaths = Selection.pick(window.selectedPaths, path,
+            ctrlHeld, shiftHeld, visible, window.selectionAnchor);
+        if (!shiftHeld) window.selectionAnchor = path;
+    }
+
+    function selectAll() {
+        window.selectedPaths = Selection.all(window.visiblePaths());
+        window.selectionAnchor = window.selectedPaths.length ? window.selectedPaths[0] : "";
+    }
+
+    function confirmDestructive(title, label) {
+        operationDialog.openFor(title, label, "", title, false);
+    }
+
+    function startTrash(paths) {
+        if (!paths.length) return;
+        const label = paths.length > 1
+            ? I18n.tr("Move %1 items to the trash?").arg(paths.length)
+            : I18n.tr("Move %1 to the trash?").arg(Files.basename(paths[0]));
+        window.confirmDestructive(I18n.tr("Move to Trash"), label);
+    }
+
+    function startTrashDelete(paths) {
+        if (!paths.length) return;
+        const label = paths.length > 1
+            ? I18n.tr("Permanently delete %1 items from Trash? This cannot be undone.").arg(paths.length)
+            : I18n.tr("Permanently delete %1 from Trash? This cannot be undone.")
+                .arg(Files.basename(paths[0]));
+        window.confirmDestructive(I18n.tr("Delete permanently"), label);
+    }
+
+    function startRename(paths) {
+        const sole = window.onlyPath(paths);
+        if (!sole) return;
+        const name = Files.basename(sole);
+        operationDialog.openFor(I18n.tr("Rename"), I18n.tr("New name for %1").arg(name),
+            name, I18n.tr("Rename"), true);
+    }
+
+    function openProperties(paths) {
+        const list = paths && paths.length ? paths.slice()
+            : (window.selectedPath ? [window.selectedPath] : []);
+        if (!list.length) return;
+        Backend.stat(list, function (stats) {
+            const dirs = stats.filter(stat => stat && !stat.error && stat.kind === "dir")
+                .map(stat => stat.path);
+            if (!dirs.length) {
+                propertiesDialog.openFor(Properties.summarize(list, stats));
+                return;
+            }
+            window.propertiesPending = true;
+            Backend.folderSize(dirs, function (sizes) {
+                window.propertiesPending = false;
+                propertiesDialog.openFor(Properties.summarize(list,
+                    Properties.mergeSizes(stats, sizes)));
+            });
+        });
+    }
+
+    function startOperation(kind, path) {
+        window.operationKind = kind;
+        window.operationPath = path;
+
+        if (kind === "emptyTrash") {
+            window.confirmDestructive(I18n.tr("Empty Trash"),
+                I18n.tr("Permanently delete everything in Trash? This cannot be undone."));
+            return;
+        }
+        const paths = window.operationPaths(path);
+        if (kind === "copy" || kind === "cut") {
+            if (paths.length) window.setClipboard(kind, paths);
+            return;
+        }
+        if (kind === "paste") {
+            window.paste();
+            return;
+        }
+        if (kind === "properties") {
+            window.openProperties(paths);
+            return;
+        }
+        window.pendingPaths = paths;
+        if (kind === "open") {
+            const sole = window.onlyPath(paths);
+            if (!sole) return;
+            runOperation("open", { path: sole }, I18n.tr("Opened %1").arg(Files.basename(sole)));
+            return;
+        }
+        if (kind === "trash") {
+            window.startTrash(paths);
+            return;
+        }
+        if (kind === "deleteTrashItem") {
+            window.startTrashDelete(paths);
+            return;
+        }
+        if (kind === "rename") {
+            window.startRename(paths);
+            return;
+        }
+        console.warn("Unknown file operation", kind);
+    }
+
+    function operationResult(command, paths, text) {
+        if (command === "deleteTrashItem") {
+            return {
+                fieldsList: window.pathFields(paths, {}),
+                success: paths.length === 1
+                    ? I18n.tr("Permanently deleted 1 item")
+                    : I18n.tr("Permanently deleted %1 items").arg(paths.length)
+            };
+        }
+        if (command === "rename") {
+            const sole = window.onlyPath(paths);
+            if (!sole) return { fieldsList: [], success: "" };
+            return {
+                fieldsList: [{ path: sole, name: text }],
+                success: I18n.tr("Renamed to %1").arg(text)
+            };
+        }
+        if (command === "trash") {
+            // RF-002: dropping the display name once stopped the whole trash request.
+            return {
+                fieldsList: window.pathFields(paths),
+                success: paths.length > 1
+                    ? I18n.tr("Moved %1 items to trash").arg(paths.length)
+                    : I18n.tr("Moved %1 to trash").arg(Files.basename(paths[0]))
+            };
+        }
+        if (command === "emptyTrash")
+            return { fieldsList: [{}], success: I18n.tr("Trash emptied") };
+        return null;
+    }
+
+    function submitOperation(text) {
+        const command = window.operationKind;
+        const result = window.operationResult(command, window.pendingPaths, text);
+        if (!result) {
+            console.warn("Unknown confirmed operation", command);
+            return;
+        }
+        if (!result.fieldsList.length) return;
+        window.runOperations(command, result.fieldsList, result.success);
+    }
+
+    function showContextMenu(path, source, x, y) {
+        if (path && window.selectedPaths.indexOf(path) < 0) {
+            window.selectedPaths = [path];
+            window.selectionAnchor = path;
+        }
+        const point = source.mapToItem(fileListPane, x, y);
+        fileMenu.filePath = path;
+        fileMenu.selectionCount = window.selectedPaths.length;
+        fileMenu.canPaste = window.hasClipboard();
+        fileMenu.atTrash = window.atTrash;
+        fileMenu.x = Math.max(0, Math.min(point.x, fileListPane.width - fileMenu.implicitWidth));
+        fileMenu.y = Math.max(0, Math.min(point.y, fileListPane.height - fileMenu.implicitHeight));
+        fileMenu.visible = true;
+    }
+
+    // Navigation history holds exactly the paths the reader visited. A new
+    // destination drops the forward part, like a browser's back stack.
+    property var history: ["~/Documents"]
+    property int historyIndex: 0
+
+    function navigate(path) {
+        if (!path || path === window.currentPath) return;
+        nav.drawerOpen = false;
+        Backend.cancelThumbnails();
+        window.history = window.history.slice(0, window.historyIndex + 1);
+        window.history.push(path);
+        window.historyIndex = window.history.length - 1;
+        window.refreshListing(path);
+    }
+
+    function goBack() {
+        if (window.historyIndex <= 0) return;
+        Backend.cancelThumbnails();
+        window.historyIndex--;
+        window.refreshListing(window.history[window.historyIndex]);
+    }
+
+    function goForward() {
+        if (window.historyIndex >= window.history.length - 1) return;
+        Backend.cancelThumbnails();
+        window.historyIndex++;
+        window.refreshListing(window.history[window.historyIndex]);
+    }
+
+    Connections {
+        target: Backend
+        function onListing(path, entries) {
+            const samePlace = window.currentPath === path;
+            window.files = Files.decorate(entries);
+            window.currentPath = path;
+            window.usingBackend = true;
+            if (!samePlace) window.clearSelection();
+        }
+        function onFailed(code, message, kind) {
+            // A broken thumbnail or a busy queue must never replace the whole
+            // listing with the mockup. Only a failed directory read can do
+            // that, and only before we have ever had a real listing.
+            if (kind === "thumbnail" || kind === "stat") return;
+            console.warn("ryofiles request failed:", kind, code, message);
+            window.notice = message || I18n.tr("Operation failed");
+            if (kind === "listDir" && !window.usingBackend)
+                window.files = window.staticFiles;
+        }
+    }
+
+    Timer {
+        interval: 1000
+        repeat: true
+        running: true
+        onTriggered: {
+            window.nowMs = Date.now();
+            window.tasks = Progress.prune(window.tasks, window.nowMs, 3000);
+        }
+    }
+
+    Component.onCompleted: {
+        window.refreshListing(window.currentPath);
+        Backend.devices(list => window.devices = list);
+        Backend.trashPath(path => window.trashPath = path);
+    }
+    Component.onDestruction: Backend.cancelThumbnails()
+    property string searchText: ""
+
+    readonly property var shownFiles: {
+        const ordered = Search.matches(window.files, window.searchText);
+        ordered.sort((a, b) => {
+            const byName = String(a.name).localeCompare(String(b.name));
+            return window.sortAscending ? byName : -byName;
+        });
+        return ordered;
+    }
+
+    implicitWidth: 820
+    implicitHeight: 560
+    lithicDesign: Lithic.design
+
+    Rectangle { anchors.fill: parent; color: window.planes.side }
+
+    // A press outside the menu dismisses it; the event is passed on so
+    // controls still receive it.
+    MouseArea {
+        id: outsideClickArea
+        anchors.fill: parent
+        z: 1000
+        propagateComposedEvents: true
+        onPressed: mouse => {
+            // A press on the menu must reach its items, so only dismiss when
+            // the press is outside the menu's bounds.
+            const origin = fileMenu.mapToItem(outsideClickArea, 0, 0);
+            const insideMenu = fileMenu.visible
+                && mouse.x >= origin.x && mouse.x <= origin.x + fileMenu.width
+                && mouse.y >= origin.y && mouse.y <= origin.y + fileMenu.height;
+            if (!insideMenu) {
+                fileMenu.visible = false;
+                window.clearSelection();
+            }
+            mouse.accepted = false;
+        }
+    }
+
+    Column {
+        anchors.fill: parent
+        anchors.topMargin: window.windowPadding
+        anchors.rightMargin: window.windowPadding
+        anchors.bottomMargin: window.windowPadding
+        // With no sidebar the pane needs the same edge inset as the right side.
+        anchors.leftMargin: nav.hidden ? window.windowPadding : 0
+        spacing: window.toolbarGap
+
+        // ── TOOLBAR ─────────────────────────────────────────────────────
+        Item {
+            width: parent.width
+            height: window.fieldHeight
+
+            RyokuBrand {
+                visible: !window.isCompact
+                anchors.left: parent.left
+                anchors.verticalCenter: parent.verticalCenter
+                showWordmark: !nav.collapsed
+            }
+
+            Row {
+                x: I18n.rtl ? window.contentInset : nav.toolbarLeft
+                width: Math.max(0, parent.width - x - (I18n.rtl ? nav.toolbarLeft : 0))
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 0
+
+                // Nav group — the toggle is always present: it opens the
+                // Compact drawer and closes the tree in Wide and Medium.
+                // The hairline after it belongs to Expanded only.
+                Row {
+                    id: navGroup
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: window.fieldGap
+                    SidebarToggle {
+                        visible: true
+                        width: window.fieldHeight; height: window.fieldHeight
+                        open: window.isCompact ? nav.drawerOpen : !nav.collapsed
+                        onClicked: {
+                            if (window.isCompact)
+                                nav.drawerOpen = !nav.drawerOpen;
+                            else
+                                nav.collapsed = !nav.collapsed;
+                        }
+                    }
+                    Rectangle {
+                        visible: window.isExpanded
+                        width: LithicTokens.size.hairline; height: window.fieldHeight / 2
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: Tone.guide
+                    }
+                    Plaque {
+                        width: window.fieldHeight; height: window.fieldHeight
+                        kind: "quiet"; glyph: "arrow_back"; accessibleName: I18n.tr("Back")
+                        focusPolicy: Qt.NoFocus
+                        enabled: window.historyIndex > 0
+                        onClicked: window.goBack()
+                    }
+                    Plaque {
+                        width: window.fieldHeight; height: window.fieldHeight
+                        kind: "quiet"; glyph: "arrow_forward"; accessibleName: I18n.tr("Forward")
+                        focusPolicy: Qt.NoFocus
+                        enabled: window.historyIndex < window.history.length - 1
+                        onClicked: window.goForward()
+                    }
+                }
+
+                Item { width: window.toolbarGroupGap; height: 1 }
+
+                // One field: the folder path. Search lives in the sidebar head.
+                Row {
+                    id: fieldGroup
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: Math.max(0, parent.width - navGroup.width - actionGroup.width - window.toolbarGroupGap * 2)
+
+                    Search {
+                        id: pathField
+                        width: parent.width
+                        height: window.fieldHeight
+                        text: window.currentPath
+                        glyph: "folder"
+                        placeholderText: I18n.tr("Path")
+                        Keys.onReturnPressed: {
+                            const typed = pathField.text;
+                            window.navigate(typed);
+                            // Editing breaks the binding, so restore it once
+                            // the path is submitted to follow navigation again.
+                            pathField.text = Qt.binding(() => window.currentPath);
+                            pathField.focus = false;
+                        }
+                    }
+                }
+
+                Item { width: window.toolbarGroupGap; height: 1 }
+
+                // Action group — sort, view layout, menu.
+                Row {
+                    id: actionGroup
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: window.fieldGap
+                    Plaque {
+                        width: window.fieldHeight; height: window.fieldHeight
+                        kind: "quiet"
+                        glyph: "sort"
+                        accessibleName: window.sortAscending ? I18n.tr("Sort Z to A") : I18n.tr("Sort A to Z")
+                        focusPolicy: Qt.NoFocus
+                        onClicked: window.sortAscending = !window.sortAscending
+                    }
+                    Plaque {
+                        width: window.fieldHeight; height: window.fieldHeight
+                        kind: "quiet"
+                        glyph: window.gridView ? "view_list" : "grid_view"
+                        accessibleName: window.gridView ? I18n.tr("List view") : I18n.tr("Grid view")
+                        focusPolicy: Qt.NoFocus
+                        onClicked: window.gridView = !window.gridView
+                    }
+                    Plaque {
+                        width: window.fieldHeight; height: window.fieldHeight
+                        kind: "quiet"
+                        glyph: "text_fields"
+                        accessibleName: I18n.tr("View size: %1").arg(I18n.tr(Config.viewSize))
+                        focusPolicy: Qt.NoFocus
+                        onClicked: Config.cycleViewSize()
+                    }
+                    Plaque {
+                        id: emptyTrashButton
+                        width: window.fieldHeight; height: window.fieldHeight
+                        kind: "quiet"
+                        glyph: "delete_forever"
+                        accessibleName: I18n.tr("Empty Trash")
+                        visible: window.atTrash
+                        focusPolicy: Qt.NoFocus
+                        onClicked: window.startOperation("emptyTrash", "")
+                    }
+                    Plaque {
+                        id: menuButton
+                        width: window.fieldHeight; height: window.fieldHeight
+                        kind: "quiet"
+                        glyph: "more_vert"
+                        accessibleName: I18n.tr("Menu")
+                        focusPolicy: Qt.NoFocus
+                        // No Ryofiles settings surface yet, so this stays inert.
+                        enabled: false
+                    }
+                }
+            }
+        }
+
+        // ── PANES: Places rail | file list ─────────────────────────────
+        Row {
+            width: parent.width
+            // Fill the Column's content height, not the full window, so the
+            // bottom margin is kept and the pane does not run off the edge.
+            height: Math.max(0, parent.height - window.fieldHeight - window.toolbarGap)
+            spacing: window.sidebarGap
+
+            Item {
+                width: nav.width
+                height: parent.height
+                clip: true
+
+                Sidebar {
+                    id: placesSidebar
+                    anchors.fill: parent
+                    currentPath: window.currentPath
+                    searchText: window.searchText
+                    devices: window.devices
+                    tasks: window.tasks
+                    onNavigate: path => window.navigate(path)
+                    onSearchChanged: text => window.searchText = text
+                    onDismissTask: id => window.dismissTask(id)
+                    onClearCompleted: window.clearCompletedTasks()
+                }
+            }
+
+            CutRect {
+                id: fileListPane
+                // Follow the rail's animated width directly. A second
+                // animation here would lag and push the right edge past the window.
+                width: Math.max(0, parent.width - nav.width - window.sidebarGap)
+                height: parent.height
+                // Native frame cuts: larger at the head, smaller at the foot.
+                cutTopLeft: LithicTokens.cut.large
+                cutTopRight: LithicTokens.cut.large
+                cutBottomLeft: LithicTokens.cut.mid
+                cutBottomRight: LithicTokens.cut.mid
+                fill: window.planes.pane
+                strokeWidth: 1
+                strokeColor: window.planes.paneStroke
+                focus: true
+
+                // Shortcuts live on the file pane, so typing in the path or
+                // search field keeps its own Ctrl+C for text.
+                Keys.onPressed: event => {
+                    if (!(event.modifiers & Qt.ControlModifier)) return;
+                    if (event.key === Qt.Key_C && window.selectedPaths.length) {
+                        window.setClipboard("copy", window.operationPaths(""));
+                        event.accepted = true;
+                    } else if (event.key === Qt.Key_X && window.selectedPaths.length) {
+                        window.setClipboard("cut", window.operationPaths(""));
+                        event.accepted = true;
+                    } else if (event.key === Qt.Key_V && window.hasClipboard()) {
+                        window.paste();
+                        event.accepted = true;
+                    } else if (event.key === Qt.Key_A && window.shownFiles.length > 0) {
+                        window.selectAll();
+                        event.accepted = true;
+                    }
+                }
+
+                // Registration paper under everything, as on the Hub's sheet.
+                RegSheet { anchors.fill: parent }
+
+                Column {
+                    anchors.fill: parent
+
+                    // Masthead: number, place, gloss, fact and tick ruler.
+                    Item {
+                        width: parent.width
+                        height: window.fileHeaderHeight
+                        FileMasthead {
+                            readonly property int lead: window.isCompact
+                                ? FrameMetrics.mastheadCompactInset : FrameMetrics.mastheadInset
+                            x: I18n.rtl ? 10 : lead
+                            y: 4
+                            width: parent.width - lead - 10
+                            number: String(window.historyIndex + 1).padStart(2, "0")
+                            place: window.folderId
+                        }
+                    }
+
+                    Item {
+                        width: parent.width
+                        height: parent.height - window.fileHeaderHeight - window.statusBarHeight - LithicTokens.space.s2
+                        clip: true
+
+                        // Right-click on blank space opens the same menu, so
+                        // Paste is reachable even when no file is selected.
+                        MouseArea {
+                            anchors.fill: parent
+                            z: -1
+                            acceptedButtons: Qt.RightButton
+                            onClicked: mouse => window.showContextMenu("", this, mouse.x, mouse.y)
+                        }
+
+                        ListView {
+                            visible: !window.gridView
+                            anchors.fill: parent
+                            clip: true
+                            model: window.shownFiles
+                            delegate: FileListItem {
+                                width: ListView.view.width
+                                // The list uses the grid's preview size so a
+                                // file looks the same size in both views.
+                                rowHeight: Config.previewSize(fileGrid.cellWidth) + Config.viewMetrics.padding * 2
+                                imageSize: Config.previewSize(fileGrid.cellWidth)
+                                isSelected: window.isSelectedPath(modelData.path)
+                                onPicked: (path, modifiers) => window.pickFile(path, modifiers)
+                                onOpened: path => window.navigate(path)
+                                onContextRequested: (path, source, x, y) => window.showContextMenu(path, source, x, y)
+                            }
+                        }
+
+                        GridView {
+                            id: fileGrid
+                            visible: window.gridView
+                            readonly property var sizing: Config.gridMetrics(width)
+                            anchors.fill: parent
+                            clip: true
+                            leftMargin: Config.viewMetrics.gap
+                            rightMargin: 0
+                            topMargin: 4
+                            // Keep one screen of tiles alive above and below
+                            // the viewport, so scrolling back does not rebuild
+                            // every delegate and re-request every preview.
+                            cacheBuffer: Math.max(0, height * 2)
+                            // Dolphin's grid rule: pick a column count, then
+                            // spread the leftover width over the columns so
+                            // no size leaves a half-empty last column.
+                            cellWidth: fileGrid.sizing.cellWidth
+                            cellHeight: fileGrid.sizing.cellHeight
+                            model: window.shownFiles
+                            delegate: FileGridItem {
+                                isSelected: window.isSelectedPath(modelData.path)
+                                onPicked: (path, modifiers) => window.pickFile(path, modifiers)
+                                onOpened: path => window.navigate(path)
+                                onContextRequested: (path, source, x, y) => window.showContextMenu(path, source, x, y)
+                            }
+                        }
+                    }
+
+                    // Details at the left, the sheet's colophon at the right.
+                    Item {
+                        width: parent.width
+                        height: window.statusBarHeight
+                        Rectangle {
+                            anchors.top: parent.top
+                            width: parent.width
+                            height: LithicTokens.size.hairline
+                            color: Tone.guide
+                        }
+                        Label {
+                            id: statusLabel
+                            anchors.left: parent.left
+                            anchors.leftMargin: window.isCompact ? FrameMetrics.mastheadCompactInset : FrameMetrics.mastheadInset
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: window.statusText
+                            typeRole: "caption"
+                            inkRole: window.noticeIsError ? "jasper" : "fg3"
+                        }
+                        Label {
+                            anchors.left: statusLabel.right
+                            anchors.leftMargin: LithicTokens.space.s4
+                            anchors.right: parent.right
+                            anchors.rightMargin: 200
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: window.selectionStatus
+                            typeRole: "caption"
+                            inkRole: window.noticeIsError ? "jasper" : "fg3"
+                            elide: Text.ElideRight
+                            visible: text !== ""
+                        }
+                        FileColophon {
+                            anchors.right: parent.right
+                            anchors.rightMargin: 20
+                            anchors.verticalCenter: parent.verticalCenter
+                            folderId: window.folderId
+                        }
+                    }
+                }
+
+                FileContextMenu {
+                    id: fileMenu
+                    visible: false
+                    z: 10
+                    onAction: (name, path) => window.startOperation(name, path)
+                }
+
+            }
+        }
+
+        // Compact: the rail slides over the pane, it does not push it away.
+        Rectangle {
+            id: compactScrim
+            anchors.fill: parent
+            z: 40
+            visible: window.isCompact
+            color: Lithic.alpha(Lithic.scrim, Lithic.dark ? 0.42 : 0.3)
+            opacity: nav.drawerOpen ? 1 : 0
+            enabled: nav.drawerOpen
+            Behavior on opacity { NumberAnimation { duration: Tone.move } }
+            MouseArea {
+                anchors.fill: parent
+                onClicked: nav.drawerOpen = false
+            }
+        }
+
+        Item {
+            id: compactDrawer
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            width: window.sidebarExpandedWidth
+            x: I18n.rtl
+                ? (nav.drawerOpen ? parent.width - width : parent.width)
+                : (nav.drawerOpen ? 0 : -width)
+            z: 41
+            visible: window.isCompact
+            clip: true
+            Behavior on x {
+                NumberAnimation {
+                    duration: Tone.move
+                    easing.type: Easing.OutCubic
+                }
+            }
+            Sidebar {
+                id: drawerSidebar
+                anchors.fill: parent
+                showBrand: true
+                currentPath: window.currentPath
+                searchText: window.searchText
+                devices: window.devices
+                tasks: window.tasks
+                onNavigate: path => {
+                    window.navigate(path);
+                    nav.drawerOpen = false;
+                }
+                onSearchChanged: text => window.searchText = text
+                onDismissTask: id => window.dismissTask(id)
+                onClearCompleted: window.clearCompletedTasks()
+            }
+        }
+
+    }
+
+    Shortcut {
+        sequence: "Ctrl+L"
+        context: Qt.WindowShortcut
+        onActivated: {
+            pathField.forceActiveFocus();
+            pathField.selectAll();
+        }
+    }
+    Shortcut {
+        sequence: "Ctrl+F"
+        context: Qt.WindowShortcut
+        onActivated: {
+            // Search now lives in the sidebar head. Open the drawer in Compact
+            // so the field is reachable, then focus it.
+            if (window.isCompact)
+                nav.drawerOpen = true;
+            else
+                nav.collapsed = false;
+            Qt.callLater(() => (window.isCompact ? drawerSidebar : placesSidebar).focusSearch());
+        }
+    }
+    Shortcut {
+        sequence: "Alt+Left"
+        context: Qt.WindowShortcut
+        enabled: window.historyIndex > 0
+        onActivated: window.goBack()
+    }
+    Shortcut {
+        sequence: "Alt+Right"
+        context: Qt.WindowShortcut
+        enabled: window.historyIndex < window.history.length - 1
+        onActivated: window.goForward()
+    }
+    Shortcut {
+        sequence: "F2"
+        context: Qt.WindowShortcut
+        enabled: window.selectedPaths.length === 1
+        onActivated: window.startOperation("rename", window.selectedPath)
+    }
+    Shortcut {
+        sequence: "Alt+Return"
+        context: Qt.WindowShortcut
+        enabled: window.selectedPaths.length > 0
+        onActivated: window.startOperation("properties", window.selectedPath)
+    }
+    Shortcut {
+        sequence: "Delete"
+        context: Qt.WindowShortcut
+        enabled: window.selectedPaths.length > 0
+        onActivated: window.startOperation("trash", window.selectedPath)
+    }
+    Shortcut {
+        sequence: "Escape"
+        context: Qt.WindowShortcut
+        onActivated: {
+            fileMenu.visible = false;
+            nav.drawerOpen = false;
+            window.clearSelection();
+        }
+    }
+
+    OperationDialog {
+        id: operationDialog
+        onConfirmed: text => window.submitOperation(text)
+    }
+
+    PropertiesDialog {
+        id: propertiesDialog
+    }
+}

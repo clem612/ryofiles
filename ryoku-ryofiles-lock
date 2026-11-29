@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# OB-014: keep the singleton lock in a per-user runtime directory and refuse
+# an unsafe lock path before flock(1) can follow it.
+set -uo pipefail
+
+runtime="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+if [ ! -d "$runtime" ] || [ ! -O "$runtime" ]; then
+	echo "ryofiles: unsafe lock directory" >&2
+	exit 1
+fi
+
+lock="$runtime/ryofiles.lock"
+if [ -L "$lock" ] || { [ -e "$lock" ] && [ ! -f "$lock" ]; }; then
+	echo "ryofiles: unsafe lock path" >&2
+	exit 1
+fi
+
+flock_bin="${RYOKU_FLOCK:-/usr/bin/flock}"
+exec "$flock_bin" -n -o "$lock" "$@"

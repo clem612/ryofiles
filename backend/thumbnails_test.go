@@ -1,0 +1,476 @@
+package main
+
+import (
+	"context"
+	"image"
+	"image/color"
+	"image/png"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestFileURI(t *testing.T) {
+	for _, test := range []struct{ in, want string }{
+		{"/home/clem/photo.png", "file:///home/clem/photo.png"},
+		{"/home/clem/My Photos/a#1.png", "file:///home/clem/My%20Photos/a%231.png"},
+		{"/home/clem/a;b.png", "file:///home/clem/a%3Bb.png"},
+		{"/home/clem/a$b.png", "file:///home/clem/a$b.png"},
+		{"/home/clem/a%b.png", "file:///home/clem/a%25b.png"},
+	} {
+		if got := fileURI(test.in); got != test.want {
+			t.Errorf("fileURI(%q) = %q, want %q", test.in, got, test.want)
+		}
+	}
+}
+
+func TestThumbnailKeyIsStable(t *testing.T) {
+	path := "/home/clem/photo.png"
+	if thumbnailKey(path) != thumbnailKey(path) {
+		t.Fatal("key is not stable")
+	}
+	if thumbnailKey(path) == thumbnailKey("/home/clem/other.png") {
+		t.Fatal("two files share a key")
+	}
+}
+
+func TestPNGMetadataRoundTrip(t *testing.T) {
+	meta := map[string]string{
+		"Thumb::URI":   "file:///home/clem/photo.png",
+		"Thumb::MTime": "1700000000",
+		"Thumb::Size":  "42",
+		"Software":     "ryofiles 1.0",
+	}
+	withMeta, err := writePNGMetadata(tinyPNG, meta)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := readPNGMetadata(withMeta)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for key, want := range meta {
+		if got[key] != want {
+			t.Errorf("metadata %s = %q, want %q", key, got[key], want)
+		}
+	}
+	if !bytesEqual(withMeta[:8], pngSignature) {
+		t.Fatal("signature changed")
+	}
+
+	broken := append([]byte(nil), withMeta...)
+	broken[20] ^= 0xff
+	if _, err := readPNGMetadata(broken); err == nil {
+		t.Fatal("corrupt PNG was accepted")
+	}
+}
+
+func bytesEqual(a, b []byte) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func TestMetadataMatches(t *testing.T) {
+	meta := map[string]string{"Thumb::URI": "u", "Thumb::MTime": "1", "Thumb::Size": "2"}
+	if !metadataMatches(meta, "u", "1", "2") {
+		t.Fatal("matching metadata rejected")
+	}
+	if metadataMatches(meta, "u", "1", "3") {
+		t.Fatal("stale thumbnail accepted")
+	}
+}
+
+func TestDecoderAllowlist(t *testing.T) {
+	if decoderFor("/x/a.pdf") != "pdftoppm" {
+		t.Fatal("pdf decoder missing")
+	}
+	if decoderFor("/x/a.mp4") != "ffmpeg" {
+		t.Fatal("video decoder missing")
+	}
+	for _, name := range []string{"/x/a.txt", "/x/a.html", "/x/a.sh"} {
+		if decoderFor(name) != "" {
+			t.Errorf("unexpected decoder for %s", name)
+		}
+	}
+	if sandboxReady("sh") == nil {
+		t.Fatal("unknown decoder allowed")
+	}
+}
+
+func TestSandboxCommandHasNoShellAndIsLockedDown(t *testing.T) {
+	source := "/home/clem/My Photos/clip.mp4"
+	out := t.TempDir()
+	cmd, err := sandboxCommand(context.Background(), "ffmpeg", []string{"-i", "/in", "/out/thumb.png"}, source, out)
+	if err != nil {
+		t.Skipf("sandbox tools not installed: %v", err)
+	}
+	if cmd.Env != nil {
+		t.Fatal("environment was inherited")
+	}
+	if cmd.Path != "/usr/bin/prlimit" {
+		t.Fatalf("wrapper is %q, want prlimit", cmd.Path)
+	}
+	joined := strings.Join(cmd.Args, " ")
+	for _, want := range []string{"--unshare-all", "--new-session", "--die-with-parent", "--clearenv", "--add-seccomp-fd", "--size", "67108864", "/usr/bin/bwrap", source, "--bind", out, "ffmpeg"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("sandbox args lack %q", want)
+		}
+	}
+	for _, bad := range []string{"sh -c", "bash -c", "eval"} {
+		if strings.Contains(joined, bad) {
+			t.Errorf("sandbox args contain a shell: %q", bad)
+		}
+	}
+}
+
+func TestWritePrivateFileIsAtomicAndPrivate(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "entry.png")
+	if err := writePrivateFile(target, tinyPNG); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Lstat(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !info.Mode().IsRegular() || info.Mode().Perm() != 0o600 {
+		t.Fatalf("bad mode: %v", info.Mode())
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("left temporary files: %v %v", entries, err)
+	}
+}
+
+func TestCachedThumbnailRejectsStaleAndForeignEntries(t *testing.T) {
+	dir := t.TempDir()
+	normal := filepath.Join(dir, "normal")
+	if err := os.Mkdir(normal, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(dir, "photo.png")
+	writeTestFile(t, source, "data")
+	info, err := os.Stat(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := thumbnailKey(source)
+	uri := fileURI(source)
+	meta := map[string]string{
+		"Thumb::URI":   uri,
+		"Thumb::MTime": strconv.FormatInt(info.ModTime().Unix(), 10),
+		"Thumb::Size":  strconv.FormatInt(info.Size(), 10),
+	}
+	data, err := writePNGMetadata(tinyPNG, meta)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(normal, key+".png")
+	if err := writePrivateFile(path, data); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := cachedThumbnail(normal, key, uri, info); !ok || got != path {
+		t.Fatal("valid cache entry rejected")
+	}
+
+	meta["Thumb::MTime"] = "1"
+	stale, err := writePNGMetadata(tinyPNG, meta)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writePrivateFile(path, stale); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := cachedThumbnail(normal, key, uri, info); ok {
+		t.Fatal("stale cache entry accepted")
+	}
+
+	if err := os.Chmod(path, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	meta["Thumb::MTime"] = strconv.FormatInt(info.ModTime().Unix(), 10)
+	data, _ = writePNGMetadata(tinyPNG, meta)
+	writeTestFile(t, path, string(data))
+	if _, ok := cachedThumbnail(normal, key, uri, info); ok {
+		t.Fatal("world readable cache entry accepted")
+	}
+	if err := os.Chmod(path, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(source, path); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := cachedThumbnail(normal, key, uri, info); ok {
+		t.Fatal("symlink cache entry accepted")
+	}
+}
+
+func TestFailRecordExpires(t *testing.T) {
+	failed := t.TempDir()
+	key := "abc"
+	source := filepath.Join(t.TempDir(), "broken.mp4")
+	writeTestFile(t, source, "x")
+	info, err := os.Stat(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	uri := fileURI(source)
+	writeFailRecord(failed, key, uri, info)
+	if !failRecorded(failed, key, uri, info) {
+		t.Fatal("fresh failure not recorded")
+	}
+	other := filepath.Join(t.TempDir(), "other.mp4")
+	writeTestFile(t, other, "x")
+	otherInfo, err := os.Stat(other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if failRecorded(failed, key, fileURI(other), otherInfo) {
+		t.Fatal("failure marker applied to a different file")
+	}
+	path := filepath.Join(failed, key+".png")
+	old := time.Now().Add(-failRecordTTL - time.Hour)
+	os.Chtimes(path, old, old)
+	if failRecorded(failed, key, uri, info) {
+		t.Fatal("expired failure still recorded")
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatal("expired failure was not removed")
+	}
+}
+
+func TestPruneThumbnailsKeepsNewest(t *testing.T) {
+	cache := t.TempDir()
+	for i := 0; i < thumbnailMax+5; i++ {
+		path := filepath.Join(cache, string(rune('a'+i%26))+string(rune('a'+i/26))+".png")
+		writeTestFile(t, path, "x")
+		older := time.Now().Add(-time.Duration(thumbnailMax+5-i) * time.Hour)
+		os.Chtimes(path, older, older)
+	}
+	pruneThumbnails(cache)
+	entries, err := os.ReadDir(cache)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != thumbnailMax {
+		t.Fatalf("cache holds %d, want %d", len(entries), thumbnailMax)
+	}
+}
+
+func requireSandbox(t *testing.T) {
+	t.Helper()
+	if err := sandboxReady("ffmpeg"); err != nil {
+		t.Skipf("sandbox not available: %v", err)
+	}
+}
+
+func TestCancelledContextStopsRender(t *testing.T) {
+	requireSandbox(t)
+	dir := t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(dir, "cache"))
+	source := filepath.Join(dir, "clip.mp4")
+	command := exec.Command("ffmpeg", "-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=blue:s=32x32:d=1", source)
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Skipf("could not make a test video: %s", output)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, apiErr := thumbnailForContext(ctx, source, 64); apiErr == nil {
+		t.Fatal("a cancelled render was accepted")
+	}
+}
+
+func TestCancelledLeaderDoesNotWedgeThumbnailKey(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(dir, "cache"))
+	source := filepath.Join(dir, "photo.png")
+	file, err := os.Create(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := png.Encode(file, image.NewRGBA(image.Rect(0, 0, 1, 1))); err != nil {
+		t.Fatal(err)
+	}
+	file.Close()
+
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, apiErr := thumbnailForContext(cancelled, source, 64); apiErr == nil || apiErr.Code != errCancelled {
+		t.Fatalf("cancelled leader returned %v, want request cancelled", apiErr)
+	}
+
+	thumbnailFlights.Lock()
+	_, stuck := thumbnailFlights.byKey[thumbnailKey(source)]
+	thumbnailFlights.Unlock()
+	if stuck {
+		t.Fatal("cancelled leader left a flight behind")
+	}
+
+	waitCtx, waitCancel := context.WithTimeout(context.Background(), time.Second)
+	defer waitCancel()
+	if _, apiErr := thumbnailForContext(waitCtx, source, 64); apiErr != nil && apiErr.Code == errCancelled {
+		t.Fatal("second request waited on a wedged flight")
+	}
+}
+
+func TestThumbnailRejectsBadSource(t *testing.T) {
+	if _, err := thumbnailFor(filepath.Join(t.TempDir(), "missing.mp4"), 128); err == nil {
+		t.Fatal("missing file accepted")
+	}
+}
+
+func TestThumbnailRejectsUnsupportedAndCacheFiles(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(dir, "cache"))
+	root, err := thumbnailCacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	inside := filepath.Join(root, "normal", "a.png")
+	if err := os.MkdirAll(filepath.Dir(inside), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, inside, "x")
+	if _, apiErr := thumbnailFor(inside, 128); apiErr == nil || apiErr.Code != "bad_source" {
+		t.Fatalf("cache file accepted: %v", apiErr)
+	}
+	script := filepath.Join(dir, "a.sh")
+	writeTestFile(t, script, "#!/bin/sh\n")
+	if _, apiErr := thumbnailFor(script, 128); apiErr == nil || apiErr.Code != "unsupported" {
+		t.Fatalf("unsupported file accepted: %v", apiErr)
+	}
+}
+
+func TestThumbnailGeneratesFromPdfInSandbox(t *testing.T) {
+	requireSandbox(t)
+	if _, err := exec.LookPath("pdftoppm"); err != nil {
+		t.Skip("pdftoppm not installed")
+	}
+	dir := t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(dir, "cache"))
+	source := filepath.Join(dir, "page.pdf")
+	pdf := []byte("%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n" +
+		"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n" +
+		"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 64 64] /Contents 4 0 R >>\nendobj\n" +
+		"4 0 obj\n<< /Length 0 >>\nstream\n\nendstream\nendobj\n" +
+		"trailer\n<< /Root 1 0 R >>\n%%EOF\n")
+	if err := os.WriteFile(source, pdf, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	result, apiErr := thumbnailFor(source, 64)
+	if apiErr != nil {
+		t.Fatal(apiErr)
+	}
+	info, err := os.Stat(result.File)
+	if err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("bad cache file: %v %v", info, err)
+	}
+	data, err := os.ReadFile(result.File)
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta, err := readPNGMetadata(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if meta["Software"] != "ryofiles 1.0" || meta["Thumb::URI"] != fileURI(source) {
+		t.Fatalf("bad metadata: %v", meta)
+	}
+	if strings.Contains(result.File, ".tmp") {
+		t.Fatalf("left a temp file as the cache entry: %s", result.File)
+	}
+}
+
+func TestThumbnailGeneratesFromVideoAndCaches(t *testing.T) {
+	requireSandbox(t)
+	if _, err := exec.LookPath("ffmpeg"); err != nil {
+		t.Skip("ffmpeg not installed")
+	}
+	dir := t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(dir, "cache"))
+	source := filepath.Join(dir, "clip.mp4")
+	command := exec.Command("ffmpeg", "-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=blue:s=32x32:d=1", source)
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Skipf("could not make a test video: %s", output)
+	}
+
+	result, apiErr := thumbnailFor(source, 64)
+	if apiErr != nil {
+		t.Fatal(apiErr)
+	}
+	again, apiErr := thumbnailFor(source, 64)
+	if apiErr != nil || again.File != result.File {
+		t.Fatalf("cache miss: %+v %v", again, apiErr)
+	}
+}
+
+func TestImageGoesThroughSandbox(t *testing.T) {
+	requireSandbox(t)
+	dir := t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(dir, "cache"))
+	source := filepath.Join(dir, "photo.png")
+	img := image.NewRGBA(image.Rect(0, 0, 64, 64))
+	for y := 0; y < 64; y++ {
+		for x := 0; x < 64; x++ {
+			img.Set(x, y, color.RGBA{R: 200, G: 40, B: 30, A: 255})
+		}
+	}
+	file, err := os.Create(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := png.Encode(file, img); err != nil {
+		t.Fatal(err)
+	}
+	file.Close()
+
+	result, apiErr := thumbnailFor(source, 64)
+	if apiErr != nil {
+		t.Fatal(apiErr)
+	}
+	if result.File == "" || !strings.HasPrefix(result.File, filepath.Join(dir, "cache")) {
+		t.Fatalf("image was not served from cache: %+v", result)
+	}
+	info, err := os.Stat(result.File)
+	if err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("bad cache file: %v %v", info, err)
+	}
+}
+
+func TestBrokenVideoIsRecordedAsFailure(t *testing.T) {
+	requireSandbox(t)
+	dir := t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(dir, "cache"))
+	source := filepath.Join(dir, "broken.mp4")
+	writeTestFile(t, source, "not a video")
+
+	if _, err := thumbnailFor(source, 64); err == nil {
+		t.Fatal("broken file was accepted")
+	}
+	_, failed, err := thumbnailDirs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, statErr := os.Stat(source)
+	if statErr != nil {
+		t.Fatal(statErr)
+	}
+	if !failRecorded(failed, thumbnailKey(source), fileURI(source), info) {
+		t.Fatal("failure was not recorded")
+	}
+}

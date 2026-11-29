@@ -1,0 +1,327 @@
+// Ryofiles' navigation rail: the Hub's project-tree language with our own
+// places and devices. It has a head, a search, a tree with one travelling
+// selection wash, a scroll rail and a quiet foot.
+import QtQuick
+import Quickshell
+import Lithic
+import Ryoku.Ui as Ui
+import Ryoku.Ui.Singletons
+import "Singletons"
+import "nav"
+import "lib/files.js" as Files
+
+Rectangle {
+    id: sidebar
+    objectName: "ryofilesSidebar"
+
+    property string currentPath: ""
+    property string searchText: ""
+    property var devices: []
+    // Compact hides the toolbar brand, so the drawer head owns it there.
+    property bool showBrand: false
+    signal navigate(string path)
+    signal searchChanged(string text)
+    signal dismissTask(int id)
+    signal clearCompleted()
+    property var tasks: []
+
+    color: Tone.side
+    clip: true
+
+    readonly property string homePath: Quickshell.env("HOME") || ""
+    property var expandedFolders: ({ "01": true, "02": true, "03": true, "04": true })
+
+    Component.onCompleted: syncMark()
+
+    readonly property var places: [
+        { num: "01", label: I18n.tr("Places"), gloss: "場", icon: "folder", folder: true, children: [
+            { label: I18n.tr("Home"), icon: "home", path: "~" },
+            { label: I18n.tr("Documents"), icon: "folder_documents", path: "~/Documents" },
+            { label: I18n.tr("Pictures"), icon: "image", path: "~/Pictures" },
+            { label: I18n.tr("Videos"), icon: "video", path: "~/Videos" },
+            { label: I18n.tr("Downloads"), icon: "download", path: "~/Downloads" },
+            { label: I18n.tr("Trash"), icon: "delete", path: "~/.local/share/Trash/files" }
+        ] },
+        { num: "02", label: I18n.tr("Remote"), gloss: "網", icon: "public", folder: true, children: [
+            { label: I18n.tr("Network"), icon: "public", path: "/mnt" }
+        ] },
+        { num: "03", label: I18n.tr("Recent"), gloss: "近", icon: "history", folder: true, children: [
+            { label: I18n.tr("Modified Today"), icon: "history", path: "" },
+            { label: I18n.tr("Modified Yesterday"), icon: "history", path: "" }
+        ] },
+        { num: "04", label: I18n.tr("Devices"), gloss: "装", icon: "computer", folder: true, children: [
+            { label: "ryoku", icon: "computer", path: "/" },
+            { label: I18n.tr("Files"), icon: "folder_open", path: "/home" },
+            { label: I18n.tr("Basic data partition"), icon: "computer", path: "/mnt/storage" }
+        ] }
+    ]
+
+    function resolved(path) {
+        if (!path) return "";
+        return path === "~" ? homePath
+            : (path.charAt(0) === "~" ? homePath + path.slice(1) : path);
+    }
+
+    function childrenOf(place) {
+        return (place.num === "04" && sidebar.devices.length > 0)
+            ? sidebar.devices : (place.children || []);
+    }
+
+    function toggleFolder(num) {
+        var next = Object.assign({}, sidebar.expandedFolders);
+        next[num] = !next[num];
+        sidebar.expandedFolders = next;
+    }
+
+    function closeAll() {
+        sidebar.expandedFolders = ({});
+    }
+
+    function focusSearch() {
+        head.focusSearch();
+    }
+
+    function stepRow(row, direction) {
+        var live = sidebar.rows.filter(item => item.row && item.row.visible
+            && typeof item.row.forceActiveFocus === "function");
+        var at = -1;
+        for (var i = 0; i < live.length; i++) {
+            if (live[i].row === row) {
+                at = i;
+                break;
+            }
+        }
+        if (at >= 0 && live[at + direction])
+            live[at + direction].row.forceActiveFocus();
+    }
+
+    function iconFor(item) {
+        return item.icon || Files.iconFor(item.kind || "folder");
+    }
+
+    // the one travelling wash, as in the Hub's tree
+    property real markY: 0
+    property real markH: 0
+    property real markInset: 4
+    property var rows: []
+
+    // OB-023: resync after layout so the mark follows the visible row.
+    Timer {
+        id: markSync
+        interval: 1
+        repeat: false
+        onTriggered: syncMark()
+    }
+
+    function registerRow(row, path, depth) {
+        sidebar.rows.push({ row: row, path: path, depth: depth });
+        markSync.restart();
+    }
+
+    function unregisterRow(row) {
+        sidebar.rows = sidebar.rows.filter(item => item.row !== row);
+    }
+
+    function syncMark() {
+        var chosen = null;
+        for (var i = 0; i < sidebar.rows.length; i++) {
+            var item = sidebar.rows[i];
+            if (item.path && sidebar.resolved(item.path) === sidebar.currentPath) {
+                chosen = item;
+                break;
+            }
+        }
+        if (!chosen) {
+            for (var j = 0; j < sidebar.rows.length; j++) {
+                if (sidebar.rows[j].depth === 0) {
+                    chosen = sidebar.rows[j];
+                    break;
+                }
+            }
+        }
+        if (!chosen || !chosen.row || typeof chosen.row.mapToItem !== "function") return;
+        var y = chosen.row.mapToItem(tree.contentItem, 0, 0).y;
+        sidebar.markY = y;
+        sidebar.markH = chosen.row.height;
+        sidebar.markInset = chosen.depth > 0 ? 26 : 4;
+    }
+
+    onCurrentPathChanged: markSync.restart()
+    onExpandedFoldersChanged: markSync.restart()
+
+    RailHead {
+        id: head
+        x: I18n.rtl ? 8 : 12
+        // Centre on the toolbar's field: windowPadding + fieldHeight/2 - headHeight/2
+        y: 8 + 18 - 20
+        width: Math.max(0, parent.width - 20)
+        visible: width > 0
+        showBrand: sidebar.showBrand
+        searchText: sidebar.searchText
+        anyOpen: Object.keys(sidebar.expandedFolders).some(k => sidebar.expandedFolders[k])
+        onCollapseAll: sidebar.closeAll()
+        onSearchChanged: text => sidebar.searchChanged(text)
+    }
+
+    Flickable {
+        id: tree
+        anchors.top: head.bottom
+        anchors.topMargin: 10
+        anchors.bottom: workArea.top
+        anchors.bottomMargin: 4
+        anchors.left: parent.left
+        anchors.leftMargin: 4
+        anchors.right: parent.right
+        anchors.rightMargin: 4
+        contentWidth: width
+        contentHeight: treeColumn.implicitHeight + 8
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
+
+        Ui.WheelScroll { }
+
+        CutRect {
+            id: mark
+            anchors.left: parent.left
+            anchors.leftMargin: sidebar.markInset
+            anchors.right: parent.right
+            anchors.rightMargin: 4
+            y: sidebar.markY
+            height: sidebar.markH
+            cut: Tone.rowCut
+            fill: Tone.select
+            opacity: sidebar.markH > 0 ? 1 : 0
+            Behavior on y { NumberAnimation { duration: Tone.move; easing.type: Easing.OutCubic } }
+            Behavior on height { NumberAnimation { duration: Tone.move; easing.type: Easing.OutCubic } }
+            Behavior on anchors.leftMargin { NumberAnimation { duration: Tone.move; easing.type: Easing.OutCubic } }
+        }
+
+        Column {
+            id: treeColumn
+            width: tree.width
+            spacing: 2
+
+            Repeater {
+                model: sidebar.places
+
+                Column {
+                    id: place
+                    required property var modelData
+                    width: treeColumn.width
+                    spacing: 2
+
+                    TreeRow {
+                        id: groupRow
+                        width: place.width
+                        numeral: place.modelData.num
+                        text: place.modelData.label
+                        gloss: place.modelData.gloss || ""
+                        glyph: ""
+                        folder: true
+                        expanded: !!sidebar.expandedFolders[place.modelData.num]
+                        selected: false
+                        wash: false
+                        Component.onCompleted: sidebar.registerRow(groupRow, "", 0)
+                        Component.onDestruction: sidebar.unregisterRow(groupRow)
+                        onClicked: sidebar.toggleFolder(place.modelData.num)
+                        onStepped: dir => sidebar.stepRow(groupRow, dir)
+                        onFolded: open => {
+                            var next = Object.assign({}, sidebar.expandedFolders);
+                            next[place.modelData.num] = open;
+                            sidebar.expandedFolders = next;
+                        }
+                    }
+
+                    Repeater {
+                        model: sidebar.childrenOf(place.modelData)
+
+                        TreeRow {
+                            required property var modelData
+                            width: place.width
+                            depth: 1
+                            glyph: ""
+                            text: modelData.label || modelData.name || ""
+                            trailing: modelData.size || ""
+                            // OB-023: keep the open page visible when its folder is folded.
+                            selected: sidebar.resolved(modelData.path) === sidebar.currentPath
+                            visible: !!sidebar.expandedFolders[place.modelData.num] || selected
+                            wash: false
+                            Component.onCompleted: sidebar.registerRow(this, modelData.path, 1)
+                            Component.onDestruction: sidebar.unregisterRow(this)
+                            onClicked: {
+                                if (modelData.path)
+                                    sidebar.navigate(modelData.path);
+                            }
+                            onStepped: dir => sidebar.stepRow(this, dir)
+                            onFolded: open => {
+                                if (!open) {
+                                    var next = Object.assign({}, sidebar.expandedFolders);
+                                    next[place.modelData.num] = false;
+                                    sidebar.expandedFolders = next;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    ScrollRail {
+        flickable: tree
+        anchors.top: tree.top
+        anchors.bottom: tree.bottom
+        anchors.right: tree.right
+        anchors.rightMargin: -3
+    }
+
+    Item {
+        id: workArea
+        anchors.left: parent.left
+        anchors.leftMargin: 12
+        anchors.right: parent.right
+        anchors.rightMargin: 12
+        anchors.bottom: foot.top
+        anchors.bottomMargin: 4
+        height: workProgress.implicitHeight
+
+        OperationProgress {
+            id: workProgress
+            anchors.fill: parent
+            tasks: sidebar.tasks
+            onDismiss: id => sidebar.dismissTask(id)
+            onClearCompleted: sidebar.clearCompleted()
+        }
+    }
+
+    Item {
+        id: foot
+        anchors.left: parent.left
+        anchors.leftMargin: 12
+        anchors.right: parent.right
+        anchors.rightMargin: 12
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 8
+        height: 22
+        Rectangle {
+            anchors.top: parent.top
+            width: parent.width
+            height: 1
+            color: Tone.line
+        }
+        Label {
+            anchors.left: parent.left
+            anchors.verticalCenter: parent.verticalCenter
+            text: I18n.tr("Folders")
+            typeRole: "caption"
+            inkRole: "fg3"
+        }
+        Label {
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            text: sidebar.places.length + " · " + sidebar.devices.length
+            typeRole: "caption"
+            inkRole: "fg3"
+        }
+    }
+}

@@ -1,0 +1,100 @@
+// Pure mapping from the backend's coarse kind to the icon and detail text the
+// delegates show. No Qt here, so it shares a Node test with the protocol code.
+
+var iconByKind = {
+    dir: "folder",
+    computer: "computer",
+    text: "text-x-generic",
+    image: "image-x-generic",
+    audio: "audio-x-generic",
+    video: "video-x-generic",
+    archive: "package-x-generic",
+    document: "application-pdf",
+    partition: "folder-open",
+    ssd: "computer",
+    hdd: "drive-harddisk",
+    drive: "computer",
+    file: "text-x-generic"
+};
+
+var detailByKind = {
+    dir: "Folder",
+    text: "Text file",
+    image: "Image",
+    audio: "Audio",
+    video: "Video",
+    archive: "Archive",
+    document: "Document",
+    computer: "Computer",
+    partition: "Partition",
+    ssd: "SSD",
+    hdd: "HDD",
+    drive: "Drive",
+    file: "File"
+};
+
+function own(map, kind) {
+    return Object.prototype.hasOwnProperty.call(map, kind) ? map[kind] : undefined;
+}
+
+function iconFor(kind) {
+    return own(iconByKind, kind) || iconByKind.file;
+}
+
+function detailFor(kind) {
+    return own(detailByKind, kind) || detailByKind.file;
+}
+
+// QML hands signals back as QVariantList, not a JS Array, so use length and
+// indexing rather than Array.isArray or map.
+function decorate(entries) {
+    if (!entries || typeof entries.length !== "number") return [];
+
+    var rows = [];
+    for (var i = 0; i < entries.length; i++) {
+        var entry = entries[i];
+        rows.push({
+            name: entry.name,
+            path: entry.path,
+            kind: entry.kind,
+            icon: iconFor(entry.kind),
+            detail: detailFor(entry.kind)
+        });
+    }
+    return rows;
+}
+
+function formatSize(bytes) {
+    if (typeof bytes !== "number" || bytes < 0) return "";
+    if (bytes < 1024) return bytes + " B";
+    var value = bytes;
+    var units = ["KB", "MB", "GB", "TB"];
+    var index = -1;
+    do {
+        value /= 1024;
+        index++;
+    } while (value >= 1024 && index < units.length - 1);
+    return (value < 10 ? value.toFixed(1) : Math.round(value)) + " " + units[index];
+}
+
+function formatDate(unixSeconds) {
+    if (typeof unixSeconds !== "number" || unixSeconds <= 0) return "";
+    var date = new Date(unixSeconds * 1000);
+    var pad = function (value) { return value < 10 ? "0" + value : String(value); };
+    return date.getFullYear() + "-" + pad(date.getMonth() + 1) + "-" + pad(date.getDate());
+}
+
+function basename(path) {
+    return String(path).split("/").pop();
+}
+
+if (typeof module !== "undefined" && module.exports) {
+    module.exports = {
+        iconFor: iconFor,
+        detailFor: detailFor,
+        decorate: decorate,
+        basename: basename,
+        formatSize: formatSize,
+        formatDate: formatDate
+    };
+}
