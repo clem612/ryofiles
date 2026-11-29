@@ -539,6 +539,7 @@ DesignScope {
     }
     Component.onDestruction: Backend.cancelThumbnails()
     property string searchText: ""
+    property bool showHidden: false
     property int lastListingId: 0
     // Drop selected rows the new filter hides, so the selection count and the
     // confirmation dialogs always describe only what is visible.
@@ -551,7 +552,7 @@ DesignScope {
     }
 
     readonly property var shownFiles: {
-        const ordered = Search.matches(window.files, window.searchText);
+        const ordered = Search.matches(window.files, window.searchText, window.showHidden);
         ordered.sort((a, b) => {
             const byName = String(a.name).localeCompare(String(b.name));
             return window.sortAscending ? byName : -byName;
@@ -793,6 +794,12 @@ DesignScope {
                         event.accepted = true;
                     } else if (event.key === Qt.Key_A && window.shownFiles.length > 0) {
                         window.selectAll();
+                        event.accepted = true;
+                    } else if (event.key === Qt.Key_H) {
+                        window.showHidden = !window.showHidden;
+                        window.setNotice(window.showHidden
+                            ? I18n.tr("Hidden files shown")
+                            : I18n.tr("Hidden files hidden"), false);
                         event.accepted = true;
                     }
                 }

@@ -1,6 +1,7 @@
 # Changelog: ryoku/apps/
 
 ## Unreleased
+- `ryofiles/`: **Ctrl+H shows or hides dot-prefixed files.** Hidden entries stay hidden until you ask for them, including in the Trash and in search results.
 - `ryofiles/`: **A hostile decoder cannot point the app at another file.** The rendered thumbnail is opened without following links and must be a regular file within the size cap, so a planted symlink or FIFO in the decoder's output is refused.
 - `ryofiles/`: **Open refuses every kind of desktop entry.** `.kdelnk` files and `[KDE Desktop Entry]` or `[Desktop Action` headers are refused too, and the app asks GIO what type a file is before opening it, refusing anything GIO would treat as a launcher.
 - `ryofiles/`: **Actions only touch files you can see.** A search filter used to leave hidden files selected, so Delete in Trash could permanently remove files that were filtered out of view. Selection now drops hidden rows and every action reads only visible ones.

@@ -28,3 +28,18 @@ console.log("ok search");
     assert.equal(matches(trash, "").length, 3);
     console.log("ok search filter across folders");
 }
+
+// Dot-prefixed files are hidden until the reader asks for them.
+{
+    const mixed = [
+        { name: ".secret", kind: "text" },
+        { name: "notes.txt", kind: "text" },
+        { name: ".config", kind: "dir" }
+    ];
+    assert.equal(matches(mixed, "", false).length, 1);
+    assert.equal(matches(mixed, "", true).length, 3);
+    assert.equal(matches(mixed, "conf", false).length, 0);
+    assert.equal(matches(mixed, "conf", true)[0].name, ".config");
+    assert.equal(matches(mixed, "notes", false)[0].name, "notes.txt");
+    console.log("ok hidden files");
+}
