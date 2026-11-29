@@ -801,3 +801,9 @@ code=Could not read that file` instead of blocking. `go test -count=1 ./...`,
   `ryoku` lookup is shared desktop code outside this app (OB-018 residual).
 - `QML_XHR_ALLOW_FILE_READ` remains process-wide for Lithic startup and is
   guarded against untrusted QML paths rather than removed (OB-015).
+- the icon index runs `ryoku-shell icons` through `PATH` from QML
+  (`quickshell/Singletons/Icons.qml`). Like `ryoku-summon`, it is outside the
+  threat model because the session is trusted, but it is not pinned.
+- `gio trash --empty` was not exercised against a removable volume's
+  `.Trash-uid` holding a symlink, the CVE-2026-111802 class, because the test
+  would empty the real Trash. How GLib treats such a link is UNVERIFIED.
