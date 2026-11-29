@@ -367,38 +367,58 @@ func trashEntry(ctx context.Context, path string) *APIError {
 	return nil
 }
 
-// unsafeToOpen returns the path GIO should actually open and whether it is a
-// desktop entry. Checking only the supplied name misses a symlink whose target
-// ends in .desktop and a payload renamed to a harmless extension.
-// OB-008: the resolved path is returned and used by the caller.
-func unsafeToOpen(path string) (string, bool) {
+// unsafeToOpen returns the path GIO should actually open, or the reason the
+// path cannot be verified. Only a verified safe path may be handed to GIO:
+// the string returned on failure must never be opened downstream.
+// OB-008: the resolved path, not the supplied name, is what GIO opens.
+// F4/F5: the check runs under the request deadline and refuses non-regular
+// files, so a FIFO cannot block a worker before the deadline exists.
+var openCheckedFile = func(ctx context.Context, name string, flag int, perm os.FileMode) (*os.File, error) {
+	return os.OpenFile(name, flag, perm)
+}
+
+func unsafeToOpen(ctx context.Context, path string) (string, *APIError) {
+	refuse := func() (string, *APIError) {
+		return "", apiError(errBadTarget, msgCannotCheck)
+	}
 	clean, pathErr := expandPath(path)
 	if pathErr != nil {
-		return "", true
+		return refuse()
+	}
+	if strings.EqualFold(filepath.Ext(clean), ".desktop") {
+		return "", apiError(errUnsafeFile, msgUnsafeDesktop)
 	}
 	resolved, linkErr := filepath.EvalSymlinks(clean)
 	if linkErr != nil {
-		return "", true
+		return refuse()
 	}
-	if strings.EqualFold(filepath.Ext(clean), ".desktop") ||
-		strings.EqualFold(filepath.Ext(resolved), ".desktop") {
-		return resolved, true
+	if strings.EqualFold(filepath.Ext(resolved), ".desktop") {
+		return "", apiError(errUnsafeFile, msgUnsafeDesktop)
 	}
-
-	file, err := os.OpenFile(resolved, os.O_RDONLY|unix.O_NOFOLLOW, 0)
+	info, err := os.Lstat(resolved)
+	if err != nil || !info.Mode().IsRegular() {
+		return refuse()
+	}
+	if err := ctx.Err(); err != nil {
+		return "", apiError(errCancelled, msgCancelled)
+	}
+	file, err := openCheckedFile(ctx, resolved, os.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
 	if err != nil {
-		return resolved, false
+		return refuse()
 	}
 	defer file.Close()
 	buf := make([]byte, 512)
 	n, err := file.Read(buf)
 	if err != nil && n == 0 {
-		return resolved, false
+		return refuse()
+	}
+	if err := ctx.Err(); err != nil {
+		return "", apiError(errCancelled, msgCancelled)
 	}
 	if bytes.Contains(bytes.ToLower(buf[:n]), []byte("[desktop entry]")) {
-		return resolved, true
+		return "", apiError(errUnsafeFile, msgUnsafeDesktop)
 	}
-	return resolved, false
+	return resolved, nil
 }
 
 func openEntry(ctx context.Context, path string) *APIError {
@@ -410,14 +430,14 @@ func openEntry(ctx context.Context, path string) *APIError {
 	// CVEs where opening one ran a command without a real prompt. We never
 	// auto-execute one; the user can inspect it as text instead. This also
 	// checks the target of a symlink whose name ends in something harmless.
-	openPath, unsafe := unsafeToOpen(clean)
-	if unsafe {
-		return apiError(errUnsafeFile, msgUnsafeDesktop)
-	}
-	// OB-017: wait for activation under the shared deadline so the reply
-	// follows the outcome instead of reporting success before GIO runs.
+	// OB-017: one deadline covers the guard and the activation. OB-004/F5:
+	// it is created before the guard so a stuck check cannot hold a worker.
 	timed, cancel := gioContext(ctx)
 	defer cancel()
+	openPath, apiErr := unsafeToOpen(timed, clean)
+	if apiErr != nil {
+		return apiErr
+	}
 	if err := gioRunner(timed, "open", "--", openPath); err != nil {
 		return gioError(timed, err)
 	}

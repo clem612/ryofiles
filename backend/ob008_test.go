@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -18,9 +19,9 @@ func TestUnsafeToOpenReturnsResolvedPath(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	resolved, unsafe := unsafeToOpen(alias)
-	if unsafe {
-		t.Fatal("harmless symlink was refused")
+	resolved, apiErr := unsafeToOpen(context.Background(), alias)
+	if apiErr != nil {
+		t.Fatalf("harmless symlink was refused: %+v", apiErr)
 	}
 	if resolved != real {
 		t.Fatalf("resolved = %q, want %q", resolved, real)
@@ -40,9 +41,9 @@ func TestUnsafeToOpenCatchesSymlinkToDesktop(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, unsafe := unsafeToOpen(alias)
-	if !unsafe {
-		t.Fatal("symlink to desktop entry was accepted")
+	_, apiErr := unsafeToOpen(context.Background(), alias)
+	if apiErr == nil || apiErr.Code != errUnsafeFile {
+		t.Fatalf("symlink to desktop entry was accepted: %+v", apiErr)
 	}
 	if apiErr := openEntry(testCtx, alias); apiErr == nil || apiErr.Code != errUnsafeFile {
 		t.Fatalf("open expected unsafe_file, got %+v", apiErr)
@@ -58,9 +59,9 @@ func TestUnsafeToOpenCatchesRenamedDesktopPayload(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, unsafe := unsafeToOpen(renamed)
-	if !unsafe {
-		t.Fatal("renamed desktop payload was accepted")
+	_, apiErr := unsafeToOpen(context.Background(), renamed)
+	if apiErr == nil || apiErr.Code != errUnsafeFile {
+		t.Fatalf("renamed desktop payload was accepted: %+v", apiErr)
 	}
 }
 
@@ -72,8 +73,8 @@ func TestUnsafeToOpenAcceptsPlainText(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, unsafe := unsafeToOpen(plain)
-	if unsafe {
-		t.Fatal("plain text was refused")
+	_, apiErr := unsafeToOpen(context.Background(), plain)
+	if apiErr != nil {
+		t.Fatalf("plain text was refused: %+v", apiErr)
 	}
 }

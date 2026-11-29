@@ -274,6 +274,27 @@ the format stays familiar and auditable.
 
 ## Change log
 
+### 2026-11-29, open guard fails closed
+
+Audit findings F4 and F5: `unsafeToOpen` returned "safe" whenever the checked
+open or read failed, and that step had no deadline. A final-component swap
+could make the guard return a path that GIO then resolved to a different file,
+and a FIFO with no writer could block in open(2) before any request deadline
+was created.
+
+`unsafeToOpen` now takes the request context and returns a verdict or a safe
+refusal. Extension checks still identify desktop entries; every other failure
+to verify is refused with `bad_target`. The resolved target must be a regular
+file, the guard opens with `O_NOFOLLOW|O_NONBLOCK` and checks cancellation
+before and after its bounded read. `openEntry` creates the GIO deadline before
+the guard, so one deadline covers the check and the activation.
+
+`TestOpenRefusesFIFOWithoutBlocking`, `TestOpenRefusesFailedCheck`,
+`TestOpenGuardRunsUnderDeadline` and `TestOpenRefusesCancelledContext` cover the
+new behavior; the four existing OB-008 cases were updated to the verdict
+signature. Against the previous code, a FIFO with a one second deadline stayed
+blocked for at least 1.5 seconds. `go test -count=1 ./...` passes.
+
 ### 2026-11-29, fallback rows cannot become destructive targets
 
 Audit finding F1: the static fallback rows had no `path`, and `expandPath`

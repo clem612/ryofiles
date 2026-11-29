@@ -1,6 +1,7 @@
 # Changelog: ryoku/apps/
 
 ## Unreleased
+- `ryofiles/`: **Open refuses files it cannot verify.** Unreadable, unusual or raced paths are no longer handed to the desktop handler, and the check cannot stall on a special file.
 - `ryofiles/`: **A request with no path can no longer target the home folder.** Destructive commands refuse an empty path, and the fallback listing carries a display-only sentinel instead of a real target.
 - `ryofiles/`: **One command installs the app launcher.** `./install.sh` builds the backend, adds a launcher that opens this checkout, and prints the exact package command if a tool is missing.
 - `ryofiles/`: **Grid previews grow with the tile at every view size.** Columns fill the pane with no half-empty gap, the preview keeps a 10 px inset, and the list uses that same preview size so switching views does not change it.
