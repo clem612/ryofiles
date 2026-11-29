@@ -274,6 +274,24 @@ the format stays familiar and auditable.
 
 ## Change log
 
+### 2026-11-29, duplicate request ids no longer steal cancellation
+
+Audit finding F2: `serve` keyed its active map only by the client-supplied id.
+A second request with the same id overwrote the first cancel function, and the
+first worker then deleted the newer entry when it finished. A cancel could
+therefore report `stopped:false` while work ran, or stop the wrong request.
+
+Active entries are now stored by pointer. Each job removes only the exact entry
+it registered using `CompareAndDelete`, and a second request with an id that is
+still active is refused with `bad_request` instead of overwriting the first.
+Normal QML ids stay monotonic, so this is protocol hardening rather than a UI
+reachability fix.
+
+`TestServeRefusesDuplicateActiveID` sends a cancellable request with id 5, a
+duplicate id 5, then a cancel. The duplicate is refused and the cancel reaches
+the original request and reports `stopped:true`. Against the previous code the
+test times out waiting for a refusal. `go test -count=1 ./...` passes.
+
 ### 2026-11-29, permanent delete refuses a redirected Trash root
 
 Audit finding F12: `deleteTrashItem` checked that the requested path was

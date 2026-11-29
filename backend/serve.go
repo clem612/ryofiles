@@ -35,6 +35,7 @@ type requestJob struct {
 	req    Request
 	ctx    context.Context
 	cancel context.CancelFunc
+	active *activeRequest
 }
 
 // serve reads requests on one goroutine and handles them on a bounded pool.
@@ -42,7 +43,7 @@ type requestJob struct {
 // without waiting for a free slot. Replies are matched by id in QML.
 func serve(in io.Reader, out io.Writer, handle func(context.Context, Request) (any, *APIError)) {
 	jobs := make(chan requestJob, requestQueue)
-	var active sync.Map // request id -> context.CancelFunc
+	var active sync.Map // request id -> *activeRequest
 	var workers sync.WaitGroup
 	var output sync.Mutex
 
@@ -76,8 +77,8 @@ func serve(in io.Reader, out io.Writer, handle func(context.Context, Request) (a
 				// A queued request may have been cancelled while it waited.
 				// Do not start a decoder for it.
 				if ctx.Err() != nil {
-					if req.ID > 0 {
-						active.Delete(req.ID)
+					if job.active != nil {
+						active.CompareAndDelete(req.ID, job.active)
 					}
 					if job.cancel != nil {
 						job.cancel()
@@ -86,8 +87,8 @@ func serve(in io.Reader, out io.Writer, handle func(context.Context, Request) (a
 					continue
 				}
 				result, apiErr := handle(ctx, req)
-				if req.ID > 0 {
-					active.Delete(req.ID)
+				if job.active != nil {
+					active.CompareAndDelete(req.ID, job.active)
 				}
 				if job.cancel != nil {
 					job.cancel()
@@ -111,7 +112,7 @@ func serve(in io.Reader, out io.Writer, handle func(context.Context, Request) (a
 		if req.Cmd == "cancel" {
 			stopped := false
 			if value, ok := active.Load(req.CancelID); ok {
-				if entry, ok := value.(activeRequest); ok {
+				if entry, ok := value.(*activeRequest); ok {
 					stopped = entry.cancelable
 					if entry.cancel != nil {
 						entry.cancel()
@@ -126,16 +127,24 @@ func serve(in io.Reader, out io.Writer, handle func(context.Context, Request) (a
 		// queue can be stopped too, not only the four running ones.
 		jobCtx := context.Background()
 		var cancel context.CancelFunc
+		var entry *activeRequest
 		if req.ID > 0 {
 			jobCtx, cancel = context.WithCancel(context.Background())
-			active.Store(req.ID, activeRequest{cancel: cancel, cancelable: cancelableCommand(req.Cmd)})
+			entry = &activeRequest{cancel: cancel, cancelable: cancelableCommand(req.Cmd)}
+			// F2: a reused id must not overwrite a running request's cancel
+			// function. Refuse it instead of losing access to the first job.
+			if _, loaded := active.LoadOrStore(req.ID, entry); loaded {
+				cancel()
+				reply(req.ID, nil, apiError(errBadRequest, msgInvalidRequest))
+				continue
+			}
 		}
-		job := requestJob{req: req, ctx: jobCtx, cancel: cancel}
+		job := requestJob{req: req, ctx: jobCtx, cancel: cancel, active: entry}
 		select {
 		case jobs <- job:
 		default:
 			if cancel != nil {
-				active.Delete(req.ID)
+				active.CompareAndDelete(req.ID, entry)
 				cancel()
 			}
 			reply(req.ID, nil, apiError(errBusy, msgBusy))
