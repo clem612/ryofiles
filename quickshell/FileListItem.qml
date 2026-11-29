@@ -5,6 +5,7 @@ import QtQuick
 import Lithic
 import Ryoku.Ui.Singletons
 import "Singletons"
+import "lib/files.js" as Files
 
 Item {
     id: fileRow
@@ -19,6 +20,7 @@ Item {
     readonly property string fileName: modelData.name || ""
     readonly property string fileType: modelData.detail || ""
     readonly property string iconName: modelData.icon || "folder"
+    readonly property real contentOpacity: Files.contentOpacity(modelData.hidden)
 
     width: GridView.view ? GridView.view.cellWidth : 0
     height: fileRow.rowHeight
@@ -46,6 +48,7 @@ Item {
         modelData: fileRow.modelData
         iconName: fileRow.iconName
         imageSize: fileRow.imageSize
+        opacity: fileRow.contentOpacity
     }
 
     Label {  // file name
@@ -58,6 +61,7 @@ Item {
         typeRole: "row"
         font.pixelSize: Config.viewMetrics.labelSize
         elide: Text.ElideRight
+        opacity: fileRow.contentOpacity
     }
 
     Label {  // file type, right aligned
@@ -68,6 +72,7 @@ Item {
         text: I18n.tr(fileRow.fileType)
         typeRole: "detail"
         font.pixelSize: Config.viewMetrics.captionSize
+        opacity: fileRow.contentOpacity
     }
 
     MouseArea {

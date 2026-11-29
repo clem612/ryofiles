@@ -3,6 +3,7 @@ import QtQuick
 import Lithic
 import Ryoku.Ui.Singletons
 import "Singletons"
+import "lib/files.js" as Files
 
 Item {
     id: tile
@@ -16,6 +17,7 @@ Item {
     readonly property string fileName: modelData.name || ""
     readonly property string fileType: modelData.detail || ""
     readonly property string iconName: modelData.icon || "folder"
+    readonly property real contentOpacity: Files.contentOpacity(modelData.hidden)
 
     width: GridView.view ? GridView.view.cellWidth : 0
     height: GridView.view ? GridView.view.cellHeight : 0
@@ -42,6 +44,7 @@ Item {
         modelData: tile.modelData
         iconName: tile.iconName
         imageSize: iconSize
+        opacity: tile.contentOpacity
     }
 
     Label {
@@ -53,6 +56,7 @@ Item {
         typeRole: "row"
         font.pixelSize: Config.viewMetrics.labelSize
         elide: Text.ElideRight
+        opacity: tile.contentOpacity
     }
 
     Label {
@@ -64,6 +68,7 @@ Item {
         typeRole: "caption"
         font.pixelSize: Config.viewMetrics.captionSize
         elide: Text.ElideRight
+        opacity: tile.contentOpacity
     }
 
     MouseArea {

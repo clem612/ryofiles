@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
-const { iconFor, detailFor, decorate, basename, formatSize, formatDate } = require("./files.js");
+const { iconFor, detailFor, decorate, basename, formatSize, formatDate, contentOpacity } = require("./files.js");
 
 assert.equal(iconFor("dir"), "folder");
 assert.equal(iconFor("image"), "image-x-generic");
@@ -27,4 +27,12 @@ assert.equal(formatSize(-1), "");
 const date = new Date(2026, 0, 5, 12);
 assert.equal(formatDate(date.getTime() / 1000), "2026-01-05");
 assert.equal(formatDate(0), "");
+const marked = decorate([
+    { name: ".secret", path: "/home/clem/.secret", kind: "text" },
+    { name: "notes.txt", path: "/home/clem/notes.txt", kind: "text" }
+]);
+assert.equal(marked[0].hidden, true);
+assert.equal(marked[1].hidden, false);
+assert.equal(contentOpacity(true), 0.55);
+assert.equal(contentOpacity(false), 1);
 console.log("ok files");

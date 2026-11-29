@@ -58,10 +58,16 @@ function decorate(entries) {
             path: entry.path,
             kind: entry.kind,
             icon: iconFor(entry.kind),
-            detail: detailFor(entry.kind)
+            detail: detailFor(entry.kind),
+            hidden: String(entry.name || "").indexOf(".") === 0
         });
     }
     return rows;
+}
+
+// Hidden rows are visibly quieter while still selectable and hoverable.
+function contentOpacity(hidden) {
+    return hidden ? 0.55 : 1;
 }
 
 function formatSize(bytes) {
@@ -93,6 +99,7 @@ if (typeof module !== "undefined" && module.exports) {
         iconFor: iconFor,
         detailFor: detailFor,
         decorate: decorate,
+        contentOpacity: contentOpacity,
         basename: basename,
         formatSize: formatSize,
         formatDate: formatDate
