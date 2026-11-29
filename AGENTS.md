@@ -125,6 +125,11 @@ capped. The Lithic XHR flag and the `ryoku-summon` PATH lookup remain as
 documented residuals. Check `git log` for the commit chain; this section goes
 stale.
 
+Pentest, 2026-11-29: OB-026 (actions reached selected files a search filter
+hid), OB-027 (the Open guard missed `.kdelnk` desktop entries; it now also
+asks GIO for the content type) and OB-028 (decoder output was read through
+symlinks) were fixed in their own changes with tests. OB-029, a partial tree
+left by a failed copy, is open.
 NixOS support, branch `nixos-flake`, uncommitted until hand-tested:
 `flake.nix` and `nix/package.nix` build the app with every helper tool
 pinned to a store path at link time (`backend/tools.go`). The decoder sandbox
