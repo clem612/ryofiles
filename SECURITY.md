@@ -274,6 +274,16 @@ the format stays familiar and auditable.
 
 ## Change log
 
+### 2026-11-29, decoder output is read without following links (OB-028)
+
+Pentest finding, a single layer rather than an exploitable bug. The backend
+followed symlinks when reading the decoder's output file. A proof of concept
+used coreutils `ln -s` as the "decoder" to link `/out/thumb.png` to a private
+PNG outside the sandbox; strace showed the seccomp allowlist killing
+`symlinkat` with SIGSYS, so nothing was read. The read is now safe on its own:
+`O_NOFOLLOW` and `O_NONBLOCK` on open, fstat of the open handle for a regular
+file within `maxCachedPNG`, and a bounded read. Plain Linux syscalls, the same
+on Arch and NixOS.
 ### 2026-11-29, Open asks GIO before handing a file over (OB-027)
 
 Pentest finding, rated low. `gio info` on the host returned
