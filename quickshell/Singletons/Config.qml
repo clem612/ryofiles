@@ -30,10 +30,6 @@ QtObject {
         return ViewSize.listMetrics(width, viewSize, viewBase);
     }
 
-    function previewSize(cellWidth) {
-        return ViewSize.previewSize(cellWidth, viewBase, viewMetrics.imageSize);
-    }
-
     function cycleViewSize() {
         viewSize = ViewSize.next(viewSize);
     }

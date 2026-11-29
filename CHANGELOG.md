@@ -1,6 +1,7 @@
 # Changelog: ryoku/apps/
 
 ## Unreleased
+- `ryofiles/`: **List and grid share one icon size at every view size.** The ladder runs from the compact list icon to the large grid preview, so switching views keeps the same pixel size.
 - `ryofiles/`: **Hidden files look dimmer than normal files.** When Ctrl+H reveals dot-prefixed entries, their icon and text are dimmed while selection and hover stay clear.
 - `ryofiles/`: **Ctrl+H shows or hides dot-prefixed files.** Hidden entries stay hidden until you ask for them, including in the Trash and in search results.
 - `ryofiles/`: **A hostile decoder cannot point the app at another file.** The rendered thumbnail is opened without following links and must be a regular file within the size cap, so a planted symlink or FIFO in the decoder's output is refused.

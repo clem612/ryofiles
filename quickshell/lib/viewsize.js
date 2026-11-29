@@ -1,8 +1,9 @@
-// Pure view sizing. QML owns the token-derived base; this module owns the
-// icon ladder, the grid column ladder and the two-across list. Everything else is derived here so
-// a new size never needs duplicated numbers in QML.
+// Pure view sizing. QML owns the token-derived base; this module owns one
+// shared icon ladder for both views, the grid column ladder and the two-across
+// list. Everything else is derived here so a new size never needs duplicated
+// numbers in QML.
 var modes = ["compact", "normal", "large", "xlarge", "huge", "jumbo", "maximum"];
-var icons = [32, 40, 48, 56, 64, 72, 80];
+var icons = [32, 75, 117, 160, 203, 245, 288];
 var columns = [9, 8, 7, 6, 5, 4, 3];
 
 function next(mode) {
@@ -16,7 +17,7 @@ function indexOf(mode) {
 
 function metrics(mode, base) {
     var index = indexOf(mode);
-    // The icon is the floor for a preview and the size for a plain icon.
+    // One icon size drives both the list row and the grid preview.
     var icon = icons[index];
     var labelLine = base.labelLine + index;
     var captionLine = base.captionLine + Math.floor(index / 2);
@@ -37,28 +38,20 @@ function metrics(mode, base) {
     };
 }
 
-// The preview follows the cell so the band around it stays fixed as the item
-// grows. Both views call this with the grid cell width, so a file keeps its
-// preview size when switching views.
-function previewSize(cellWidth, base, minimum) {
-    return Math.max(minimum, cellWidth - base.padding * 2);
-}
-
 function gridMetrics(width, mode, base) {
     var m = metrics(mode, base);
     var cellWidth = Math.max(1, (width - base.gap) / m.columns);
     return {
         columns: m.columns,
         cellWidth: cellWidth,
-        previewSize: previewSize(cellWidth, base, m.imageSize),
         cellHeight: cellWidth + base.gap + m.labelLine + m.captionLine
     };
 }
 
-// The list lays its rows out two across when each cell still fits a preview,
-// a readable name and the type column; a narrow pane falls back to one. Rows
-// use the size ladder's icon, not the grid tile's preview, so a row is only
-// as tall as its content plus the fixed inset.
+// The list lays its rows out two across when each cell still fits the shared
+// icon, a readable name and the type column; a narrow pane falls back to one.
+// Rows use that same icon as the grid, so a row is only as tall as its content
+// plus the fixed inset.
 var listColumns = 2;
 var listMinCell = 240;
 
@@ -77,6 +70,6 @@ function listMetrics(width, mode, base) {
 if (typeof module !== "undefined" && module.exports) {
     module.exports = {
         modes: modes, next: next, metrics: metrics, gridMetrics: gridMetrics,
-        previewSize: previewSize, listMetrics: listMetrics
+        listMetrics: listMetrics
     };
 }

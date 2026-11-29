@@ -23,7 +23,7 @@ Item {
     height: GridView.view ? GridView.view.cellHeight : 0
 
     readonly property int iconTop: Config.viewMetrics.inset
-    readonly property int iconSize: Config.previewSize(GridView.view ? GridView.view.cellWidth : 0)
+    readonly property int iconSize: Config.viewMetrics.imageSize
     readonly property int labelTop: iconTop + iconSize + Config.viewMetrics.gap
     readonly property int captionTop: labelTop + Config.viewMetrics.labelLine
 

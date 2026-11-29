@@ -28,14 +28,14 @@ const base = {
 
     const normal = ViewSize.metrics("normal", base);
     assert.equal(normal.columns, 8);
-    assert.equal(normal.imageSize, 40);
+    assert.equal(normal.imageSize, 75);
 
     const maximum = ViewSize.metrics("maximum", base);
     assert.equal(maximum.columns, 3);
-    assert.equal(maximum.imageSize, 80);
+    assert.equal(maximum.imageSize, 288);
     assert.equal(maximum.labelSize, 21);
     assert.equal(maximum.captionSize, 15);
-    assert.equal(maximum.rowHeight, 100);
+    assert.equal(maximum.rowHeight, 308);
 
     for (const mode of ViewSize.modes) {
         const m = ViewSize.metrics(mode, base);
@@ -57,11 +57,12 @@ const base = {
     assert.equal(small.columns, 9);
     assert.equal(large.columns, 3);
     assert.ok(Math.abs(pane - base.gap - large.columns * large.cellWidth) < 0.001);
-    assert.equal(Math.round(small.cellWidth - small.previewSize), base.padding * 2);
-    assert.equal(Math.round(large.cellWidth - large.previewSize), base.padding * 2);
-    assert.ok(large.previewSize > small.previewSize * 3, "the preview grows with the tile");
-    assert.equal(ViewSize.previewSize(300, base, 80), 280);
-    assert.equal(ViewSize.previewSize(40, base, 80), 80);
+    assert.equal(ViewSize.metrics("compact", base).imageSize, 32);
+    assert.equal(ViewSize.metrics("maximum", base).imageSize, 288);
+    for (const mode of ViewSize.modes) {
+        const list = ViewSize.listMetrics(pane, mode, base);
+        assert.equal(list.imageSize, ViewSize.metrics(mode, base).imageSize, "both views use one icon size");
+    }
 }
 
 {
@@ -76,7 +77,7 @@ const base = {
     }
     const maximum = ViewSize.listMetrics(pane, "maximum", base);
     const grid = ViewSize.gridMetrics(pane, "maximum", base);
-    assert.ok(maximum.cellHeight < grid.cellWidth, "list rows no longer take the tile size");
+    assert.ok(Math.abs(maximum.cellHeight - grid.cellWidth) < 2, "largest row matches the tile");
 
     const narrow = ViewSize.listMetrics(400, "normal", base);
     assert.equal(narrow.columns, 1, "a narrow pane falls back to one column");
