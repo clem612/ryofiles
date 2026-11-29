@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -385,14 +384,14 @@ func unsafeToOpen(ctx context.Context, path string) (string, *APIError) {
 	if pathErr != nil {
 		return refuse()
 	}
-	if strings.EqualFold(filepath.Ext(clean), ".desktop") {
+	if hasDesktopExtension(clean) {
 		return "", apiError(errUnsafeFile, msgUnsafeDesktop)
 	}
 	resolved, linkErr := filepath.EvalSymlinks(clean)
 	if linkErr != nil {
 		return refuse()
 	}
-	if strings.EqualFold(filepath.Ext(resolved), ".desktop") {
+	if hasDesktopExtension(resolved) {
 		return "", apiError(errUnsafeFile, msgUnsafeDesktop)
 	}
 	info, err := os.Lstat(resolved)
@@ -415,7 +414,20 @@ func unsafeToOpen(ctx context.Context, path string) (string, *APIError) {
 	if err := ctx.Err(); err != nil {
 		return "", apiError(errCancelled, msgCancelled)
 	}
-	if bytes.Contains(bytes.ToLower(buf[:n]), []byte("[desktop entry]")) {
+	if hasDesktopMarker(buf[:n]) {
+		return "", apiError(errUnsafeFile, msgUnsafeDesktop)
+	}
+	// The last word is GIO's: it is the type `gio open` will act on. A query
+	// that fails or times out refuses the open rather than guessing.
+	// OB-027: GIO's own classification catches .kdelnk and other variants.
+	contentType, err := gioContentType(ctx, resolved)
+	if err != nil {
+		if ctx.Err() != nil {
+			return "", apiError(errCancelled, msgCancelled)
+		}
+		return refuse()
+	}
+	if desktopContentTypes[contentType] {
 		return "", apiError(errUnsafeFile, msgUnsafeDesktop)
 	}
 	return resolved, nil

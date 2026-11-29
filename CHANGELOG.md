@@ -1,6 +1,7 @@
 # Changelog: ryoku/apps/
 
 ## Unreleased
+- `ryofiles/`: **Open refuses every kind of desktop entry.** `.kdelnk` files and `[KDE Desktop Entry]` or `[Desktop Action` headers are refused too, and the app asks GIO what type a file is before opening it, refusing anything GIO would treat as a launcher.
 - `ryofiles/`: **A file whose contents do not match its type is refused before decoding.** PNG, WebP, GIF, BMP and PDF previews check their documented signatures first.
 - `ryofiles/`: **Permanent delete refuses a redirected Trash folder.** A symlinked or non-directory Trash root is rejected instead of deleting through the link.
 - `ryofiles/`: **Open refuses files it cannot verify.** Unreadable, unusual or raced paths are no longer handed to the desktop handler, and the check cannot stall on a special file.
