@@ -12,7 +12,10 @@ function parseLine(line) {
         return null;
     }
     if (!value || typeof value !== "object") return null;
-    if (!Number.isInteger(value.id) || value.id <= 0) return null;
+    if (!Number.isInteger(value.id) || value.id < 0) return null;
+    // Id 0 is reserved for protocol notices. Accept only the oversized-line
+    // notice, so a forged id cannot retire an unrelated pending callback.
+    if (value.id === 0 && (value.ok !== false || value.code !== codes.requestTooLarge)) return null;
     if (value.ok !== true
         && (typeof value.code !== "string" || value.code === ""
             || typeof value.error !== "string" || value.error === "")) return null;
@@ -129,6 +132,16 @@ function validateCancelResult(result) {
     return { stopped: result.stopped };
 }
 
+// A JS string counts UTF-16 code units. One unit maps to at most three UTF-8
+// bytes (RFC 3629), so this cap guarantees a line stays below the backend's
+// 64 KiB byte limit without needing a Web API like TextEncoder in QML.
+var maxRequestCodeUnits = 16000;
+var codes = { requestTooLarge: "request_too_large" };
+
+function requestFits(line) {
+    return typeof line === "string" && line.length <= maxRequestCodeUnits;
+}
+
 // The reply kinds and their validators, named once. Backend.qml uses these
 // for pending entries and dispatch instead of repeating string literals.
 var kinds = {
@@ -166,6 +179,9 @@ if (typeof module !== "undefined" && module.exports) {
         validateThumbnailResult: validateThumbnailResult,
         validateDevicesResult: validateDevicesResult,
         kinds: kinds,
+        codes: codes,
+        requestFits: requestFits,
+        maxRequestCodeUnits: maxRequestCodeUnits,
         validatorFor: validatorFor
     };
 }

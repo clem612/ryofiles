@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
-const { parseLine, validateListResult, validateStatResult, validateFolderSizeResult, validateTrashPathResult, validateCancelResult, validateThumbnailResult, validateDevicesResult, kinds, validatorFor } = require("./protocol.js");
+const { parseLine, validateListResult, validateStatResult, validateFolderSizeResult, validateTrashPathResult, validateCancelResult, validateThumbnailResult, validateDevicesResult, kinds, validatorFor, requestFits, maxRequestCodeUnits } = require("./protocol.js");
 
 function check(name, fn) {
     fn();
@@ -150,4 +150,19 @@ check("every declared reply kind maps to a validator", () => {
         assert.equal(validatorFor(kinds[kind]), validators[kind]);
     assert.equal(validatorFor("operation"), null);
     assert.equal(validatorFor("nope"), null);
+});
+
+check("caps request lines before they reach the backend", () => {
+    assert.equal(maxRequestCodeUnits, 16000);
+    assert.equal(requestFits("x".repeat(16000)), true);
+    assert.equal(requestFits("x".repeat(16001)), false);
+    assert.equal(requestFits(null), false);
+});
+
+check("accepts only the reserved protocol notice at id zero", () => {
+    const notice = parseLine('{"id":0,"ok":false,"code":"request_too_large","error":"request too large"}');
+    assert.equal(notice.id, 0);
+    assert.equal(notice.code, "request_too_large");
+    assert.equal(parseLine('{"id":0,"ok":false,"code":"read_failed","error":"nope"}'), null);
+    assert.equal(parseLine('{"id":-1,"ok":true,"result":{}}'), null);
 });

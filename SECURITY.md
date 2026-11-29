@@ -274,6 +274,40 @@ the format stays familiar and auditable.
 
 ## Change log
 
+### 2026-11-29, oversized lines use a reserved reply id
+
+Audit finding F3: `tooLongLine` took the first `"id"` match in a truncated
+prefix with a regex. A fake early id could steer the rejection to an unrelated
+pending callback, and id 0 was dropped by QML before pending state was cleared.
+The backend now answers every oversized line with reserved id 0 and
+`request_too_large`; no id is guessed. QML accepts id 0 only for that code and
+shows it as a generic notice before any pending lookup.
+
+A client-side cap closes the remaining gap. Every request goes through
+`Protocol.requestFits`, which allows at most 16,000 UTF-16 code units. MDN
+documents `String.length` as UTF-16 code units, and RFC 3629 bounds each unit
+at three UTF-8 bytes, so 16,000 units guarantee at most 48,000 bytes, below
+the backend's 64 KiB byte limit. When a line is too large, QML removes its own
+pending entry and reports the failure locally, so no callback is stranded.
+`TextEncoder` is not used because Qt's list of QML JavaScript objects does not
+include that Web API.
+
+Tests: `TestTooLongLineIgnoresFakeEarlyID` and
+`TestOversizedReplyUsesReservedID` on the Go side; Node checks for the client
+cap and for the id-0 code allowlist. `go test -count=1 ./...` and the Node
+suite pass.
+
+### Drafted, pending verification: Quickshell stdin write encoding
+
+Quickshell's official `Process.write` documentation says it writes a string to
+the process stdin but does not state the encoding. A local probe wrote
+`Aé漢😄\n` through `Process.write` and captured
+`41 c3 a9 e6 bc a2 f0 9f 98 84 0a`, which is UTF-8. That is evidence from a
+probe, not a documented guarantee. The client size cap above is deliberately
+conservative and assumes UTF-8. Status: drafted, pending verification against
+official Quickshell documentation or a maintained source reference. Re-run the
+probe and revise this note if Quickshell changes how `write` encodes strings.
+
 ### 2026-11-29, duplicate request ids no longer steal cancellation
 
 Audit finding F2: `serve` keyed its active map only by the client-supplied id.
