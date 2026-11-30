@@ -27,15 +27,24 @@ Item {
     readonly property int labelTop: iconTop + iconSize + Config.viewMetrics.gap
     readonly property int captionTop: labelTop + Config.viewMetrics.labelLine
 
-    // Dolphin draws the icon-view selection over the whole item. The name is
-    // capped at the cell width and elided, so it cannot widen the highlight.
-    CutRect {
-        anchors.fill: parent
-        anchors.margins: Config.viewMetrics.padding
-        cut: Tone.cardCut
-        fill: tile.isSelected ? Tone.select : Tone.hover
-        opacity: tile.isSelected || hover.containsMouse ? 1 : 0
-        Behavior on opacity { NumberAnimation { duration: Tone.quick } }
+    // The state wash spans the tile but ends below the type line. A small size
+    // leaves a tall cell around a short preview, and the empty band below the
+    // text should not be washed.
+    readonly property int washHeight: Math.min(
+        tile.height - Config.viewMetrics.padding * 2,
+        tile.iconSize + Config.viewMetrics.gap + Config.viewMetrics.labelLine
+            + Config.viewMetrics.captionLine + Config.viewMetrics.padding)
+
+    StateWash {
+        anchors.left: tile.left
+        anchors.right: tile.right
+        anchors.leftMargin: Config.viewMetrics.padding
+        anchors.rightMargin: Config.viewMetrics.padding
+        anchors.top: tile.top
+        anchors.topMargin: Config.viewMetrics.padding
+        height: tile.washHeight
+        selected: tile.isSelected
+        hovered: hover.containsMouse
     }
 
     FilePreview {

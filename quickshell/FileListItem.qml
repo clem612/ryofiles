@@ -25,19 +25,17 @@ Item {
     width: GridView.view ? GridView.view.cellWidth : 0
     height: fileRow.rowHeight
 
-    // The wash spans the pane like the nav tree mark, with the same small
-    // inset so it never touches the border. CutRect follows the live design.
-    CutRect {
-        anchors.left: parent.left
-        anchors.right: parent.right
+    // The state wash spans the row edge to edge, the way Dolphin's details
+    // view highlights a whole row.
+    StateWash {
+        anchors.left: fileRow.left
+        anchors.right: fileRow.right
         anchors.leftMargin: Tone.treeInset
         anchors.rightMargin: Tone.treeInset
-        anchors.verticalCenter: parent.verticalCenter
-        height: parent.height - LithicTokens.space.s1
-        cut: Tone.rowCut
-        fill: fileRow.isSelected ? Tone.select : Tone.hover
-        opacity: fileRow.isSelected || rowHover.containsMouse ? 1 : 0
-        Behavior on opacity { NumberAnimation { duration: Tone.quick } }
+        anchors.verticalCenter: fileRow.verticalCenter
+        height: fileRow.height - LithicTokens.space.s1
+        selected: fileRow.isSelected
+        hovered: rowHover.containsMouse
     }
 
     FilePreview {

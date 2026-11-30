@@ -38,11 +38,21 @@ function metrics(mode, base) {
     };
 }
 
+// A cell must hold the shared icon plus its inset on both sides. Give up a
+// column rather than let a preview spill into its neighbour; the icon ladder
+// stays intact either way.
+function fittedColumns(width, wanted, minimumCell, gap) {
+    var usable = Math.max(1, width - gap);
+    return Math.max(1, Math.min(wanted, Math.floor(usable / minimumCell)));
+}
+
 function gridMetrics(width, mode, base) {
     var m = metrics(mode, base);
-    var cellWidth = Math.max(1, (width - base.gap) / m.columns);
+    var minimumCell = m.imageSize + base.padding * 2;
+    var columns = fittedColumns(width, m.columns, minimumCell, base.gap);
+    var cellWidth = Math.max(1, (width - base.gap) / columns);
     return {
-        columns: m.columns,
+        columns: columns,
         cellWidth: cellWidth,
         cellHeight: cellWidth + base.gap + m.labelLine + m.captionLine
     };
@@ -58,7 +68,9 @@ var listMinCell = 240;
 function listMetrics(width, mode, base) {
     var m = metrics(mode, base);
     var usable = Math.max(1, width - base.gap);
+    var minimumCell = m.imageSize + m.padding * 2;
     var columns = usable >= listColumns * listMinCell ? listColumns : 1;
+    columns = Math.min(columns, fittedColumns(width, columns, minimumCell, base.gap));
     return {
         columns: columns,
         cellWidth: usable / columns,

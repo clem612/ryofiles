@@ -1,6 +1,7 @@
 # Changelog: ryoku/apps/
 
 ## Unreleased
+- `ryofiles/`: **The state wash covers the whole row or tile, and previews stay inside it.** The list wash runs edge to edge like Dolphin's details view, the grid wash spans its tile but ends below the type line, and the column count gives way before a preview can spill into its neighbour.
 - `ryofiles/`: **The README shows real screenshots in dark and light palettes.** The list, grid, hidden files and properties have captures, and the light preview shows the whole desktop.
 - `ryofiles/`: **List and grid share one icon size at every view size.** The ladder runs from the compact list icon to the large grid preview, so switching views keeps the same pixel size.
 - `ryofiles/`: **Hidden files look dimmer than normal files.** When Ctrl+H reveals dot-prefixed entries, their icon and text are dimmed while selection and hover stay clear.

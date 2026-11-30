@@ -55,7 +55,7 @@ const base = {
     const small = ViewSize.gridMetrics(pane, "compact", base);
     const large = ViewSize.gridMetrics(pane, "maximum", base);
     assert.equal(small.columns, 9);
-    assert.equal(large.columns, 3);
+    assert.equal(large.columns, 2);
     assert.ok(Math.abs(pane - base.gap - large.columns * large.cellWidth) < 0.001);
     assert.equal(ViewSize.metrics("compact", base).imageSize, 32);
     assert.equal(ViewSize.metrics("maximum", base).imageSize, 288);
@@ -77,12 +77,36 @@ const base = {
     }
     const maximum = ViewSize.listMetrics(pane, "maximum", base);
     const grid = ViewSize.gridMetrics(pane, "maximum", base);
-    assert.ok(Math.abs(maximum.cellHeight - grid.cellWidth) < 2, "largest row matches the tile");
+    assert.ok(grid.cellWidth >= ViewSize.metrics("maximum", base).imageSize + base.padding * 2,
+        "the largest tile still fits its preview and inset");
+    assert.ok(maximum.cellWidth >= ViewSize.metrics("maximum", base).imageSize + base.padding * 2,
+        "the largest row still fits its icon and inset");
 
     const narrow = ViewSize.listMetrics(400, "normal", base);
     assert.equal(narrow.columns, 1, "a narrow pane falls back to one column");
     assert.equal(narrow.cellWidth, 400 - base.gap);
     assert.equal(ViewSize.listMetrics(0, "normal", base).columns, 1);
+}
+
+{
+    // A preview must never be wider than the wash around its own cell.
+    for (const pane of [400, 600, 927, 1200]) {
+        for (const mode of ViewSize.modes) {
+            const m = ViewSize.metrics(mode, base);
+            const grid = ViewSize.gridMetrics(pane, mode, base);
+            const list = ViewSize.listMetrics(pane, mode, base);
+            assert.ok(grid.columns >= 1 && grid.columns <= m.columns, "grid keeps a sane column count");
+            assert.ok(grid.cellWidth + 0.001 >= m.imageSize + base.padding * 2,
+                "grid cell fits the icon and both insets");
+            assert.ok(list.columns >= 1 && list.columns <= 2, "list keeps a sane column count");
+            if (list.columns === 2)
+                assert.ok(list.cellWidth + 0.001 >= m.imageSize + base.padding * 2,
+                    "a two-across row fits its icon and both insets");
+            assert.equal(list.imageSize, m.imageSize, "both views keep one icon size");
+        }
+    }
+    assert.equal(ViewSize.gridMetrics(600, "normal", base).columns, 6,
+        "a narrow pane gives up a column instead of clipping the preview");
 }
 
 console.log("ok viewsize");

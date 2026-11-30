@@ -26,6 +26,10 @@ Singleton {
     readonly property color hover: Lithic.alpha(Lithic.fg, Lithic.dark ? 0.06 : 0.07)
     readonly property color press: Lithic.alpha(Lithic.fg, Lithic.dark ? 0.1 : 0.12)
     readonly property color accent: Lithic.sel
+    // Faint state washes: selection 32%, selected and hovered 40%, hover 6%.
+    readonly property color selectionWash: Lithic.alpha(Lithic.sel, 0.32)
+    readonly property color selectionHoverWash: Lithic.alpha(Lithic.sel, 0.40)
+    readonly property color hoverWash: Lithic.alpha(Lithic.fg, 0.06)
     readonly property color accentInk: Lithic.onSel
     // the open page's wash and the ink on it
     readonly property color select: Lithic.container
