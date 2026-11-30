@@ -1,11 +1,85 @@
-# ryofiles
+<div align="center">
+
+<img src="assets/logo-mark-v2.png" alt="Ryoku" width="140" />
+
+# Ryofiles
+
+**力と美のために** · *For the sake of power and beauty.*
 
 A private-first file manager for Ryoku, drawn in the desktop's live design
-language. It is a Quickshell frontend over a small Go backend. This is a
-standalone, pre-alpha repo; the code is public so it can be security reviewed.
-Nothing is packaged yet.
+language. A Quickshell frontend over a small Go backend. Pre-alpha, public so
+it can be security reviewed, and not packaged yet.
 
-## Install, step by step
+[![Status](https://img.shields.io/badge/status-pre--alpha-E2342A?style=for-the-badge)](#install)
+[![Security](https://img.shields.io/badge/security-review_welcome-E2342A?style=for-the-badge)](SECURITY.md)
+[![Go](https://img.shields.io/badge/backend-Go-00ADD8?style=for-the-badge&logo=go&logoColor=white)](backend/)
+[![Quickshell](https://img.shields.io/badge/frontend-Quickshell-E2342A?style=for-the-badge)](quickshell/)
+[![Arch Linux](https://img.shields.io/badge/Arch_Linux-0d0d0d?style=for-the-badge&logo=archlinux&logoColor=white)](#install)
+[![NixOS](https://img.shields.io/badge/NixOS-0d0d0d?style=for-the-badge&logo=nixos&logoColor=white)](#nixos)
+[![Discord](https://img.shields.io/badge/Discord-join-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/8KjBmUEyKA)
+
+<kbd>[Install](#install)</kbd> · <kbd>[What it is](#what-it-is)</kbd> · <kbd>[Security](#security)</kbd> · <kbd>[Roadmap](ROADMAP.md)</kbd> · <kbd>[Where things are](#where-things-are)</kbd>
+
+</div>
+
+<img src="docs/media/hero.png" alt="Ryofiles open on a folder of wallpapers and notes, with the places rail on the left and files in two columns" width="100%" />
+
+<div align="center"><sub>A real window with real files. The rail, the frame and the type all come from the Ryoku desktop.</sub></div>
+
+## What it is
+
+Ryofiles is the file manager for Ryoku. It is not a theme pasted over someone
+else's app: the window is drawn in the desktop's own design language, with the
+same paper-and-ink feeling as the bar and the Hub, and it reads the same Lithic
+and Ryoku.Ui modules the shell uses. It follows the desktop's light or dark
+palette, so it does not carry a theme of its own.
+
+Underneath, it is deliberately small. The interface is Quickshell over a Go
+backend that speaks line-delimited JSON on stdin and stdout. The backend has no
+network code, every thumbnail decoder runs in a bwrap sandbox with a syscall
+allowlist, and a broken decoder can never replace the directory listing with a
+fallback drawing. Nothing is overwritten by default, Delete goes to Trash, and
+destructive actions ask first.
+
+It is a one-user, local app. The code is public while it is pre-alpha so the
+security design can be reviewed. It is still unreviewed and nothing is packaged
+yet, so treat it as a project to try and to pick apart, not a daily driver.
+
+## The interface
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/media/list.png" alt="The list view" width="100%" /><br /><sub><b>List view.</b> Two files across, each row only as tall as its icon. Compact keeps the smallest shared icon size.</sub></td>
+    <td width="50%"><img src="docs/media/grid.png" alt="The grid view" width="100%" /><br /><sub><b>Grid view.</b> Columns fill the pane and previews grow with the size setting. Switching views keeps the same icon size.</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/media/hidden-files.png" alt="Hidden files revealed and dimmed" width="100%" /><br /><sub><b>Hidden files.</b> Ctrl+H reveals dot-prefixed entries. They stay dimmed so they do not look like ordinary files.</sub></td>
+    <td width="50%"><img src="docs/media/properties.png" alt="The properties popup with identity and ownership rows" width="100%" /><br /><sub><b>Properties.</b> Right-click a file for size, location, type, modified date, owner, group and permissions.</sub></td>
+  </tr>
+</table>
+
+<img src="docs/media/light-theme.png" alt="Ryofiles in the desktop's light palette" width="100%" />
+
+<div align="center"><sub>The whole desktop in the light palette, bar and all. Ryofiles inherits light or dark from the desktop instead of shipping a separate theme.</sub></div>
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/media/properties.png" alt="Properties in the dark palette" width="100%" /><br /><sub><b>Properties in the dark palette.</b></sub></td>
+    <td width="50%"><img src="docs/media/properties-light.png" alt="Properties in the light palette" width="100%" /><br /><sub><b>Properties in the light palette.</b></sub></td>
+  </tr>
+</table>
+
+## Why it is different
+
+| Others | Ryofiles |
+| :--- | :--- |
+| A thumbnail decoder runs with the app's permissions | Every decoder runs in bwrap behind a syscall allowlist, with no unsandboxed fallback |
+| A corrupt image can hang or escape the previewer | Signatures are checked first, output is read without following links, and a failed preview never replaces the listing |
+| The app may have network code you did not notice | The Go backend has no network code at all |
+| Delete is final and overwrites are easy | Trash comes first, overwrite is refused by default, and destructive actions confirm |
+| The window looks like a separate program | It uses Ryoku's own modules and design tokens, so it reads as part of the desktop |
+
+## Install
 
 Open a terminal and run these one at a time:
 
@@ -18,6 +92,19 @@ Open a terminal and run these one at a time:
 
 That is the whole install. The desktop entry points at the folder you cloned.
 
+> [!WARNING]
+> Ryofiles is pre-alpha and has not had a human security review. Try it on a
+> machine you can afford to reinstall, and keep backups of anything important.
+
+### What install.sh does
+
+- checks for Quickshell, Go, `gio` and `flock`, and prints the exact install
+  command if one is missing
+- builds `backend/ryofiles-backend`, so the app never shows the fallback listing
+  (on NixOS it builds the flake package instead)
+- writes a desktop entry with absolute paths to this clone and links the
+  singleton lock helper into `~/.local/bin`
+
 ## NixOS
 
 NixOS has no `/usr/bin`, so there `./install.sh` builds the flake package
@@ -26,6 +113,11 @@ app menu entry at it. Run `./install.sh` again after pulling changes. The
 flake builds the backend with every helper tool pinned to its Nix store path,
 and the launcher uses Ryoku's QML modules (Lithic, Ryoku.Ui) from the Ryoku
 flake.
+
+| Platform | How it runs |
+| :--- | :--- |
+| Arch and CachyOS | `./install.sh` builds the backend from this checkout |
+| NixOS | `./install.sh` builds the flake and links `.nix-ryofiles` |
 
 - Install for the app menu: `./install.sh`
 - Try it once: `nix run .`
@@ -48,19 +140,23 @@ Then add `inputs.ryofiles.packages.x86_64-linux.ryofiles` to
 `environment.systemPackages`, or apply `inputs.ryofiles.overlays.default`.
 Only `x86_64-linux` builds for now.
 
-## Run from the terminal
+## Day to day
 
 `./run.sh` builds the backend and opens the app from this checkout. Use this
 when changing code instead of launching from the app menu.
 
-## What install.sh does
+| Key | What it does |
+| :--- | :--- |
+| Ctrl+L | Jump to a path |
+| Ctrl+F | Search |
+| Alt+Left / Alt+Right | Back and forward through history |
+| F2 | Rename |
+| Delete | Move to Trash |
+| Escape | Dismiss |
+| Ctrl+H | Show or hide dot-prefixed files |
 
-- checks for Quickshell, Go, `gio` and `flock`, and prints the exact install
-  command if one is missing
-- builds `backend/ryofiles-backend`, so the app never shows the fallback listing
-  (on NixOS it builds the flake package instead)
-- writes a desktop entry with absolute paths to this clone and links the
-  singleton lock helper into `~/.local/bin`
+Right-click a file for Open, Rename, Copy, Cut, Properties and Trash. Properties
+also works on a group of selected files and reports the combined size.
 
 ## Checks
 
@@ -69,22 +165,39 @@ when changing code instead of launching from the app menu.
 - `cd quickshell/lib && node *.test.mjs`
 - launch the app and confirm there are no QML errors
 
-## Security review
+## Security
 
-Start with `SECURITY.md`: threat model, hard rules and dated change log.
-`FIXES.md` records each fixed bug, `OPEN-BUGS.md` lists what is still open, and
-the `obNNN_test.go` files in `backend/` prove the individual fixes.
+Start with [`SECURITY.md`](SECURITY.md): threat model, hard rules, research and
+dated change log. [`FIXES.md`](FIXES.md) records each fixed bug,
+[`OPEN-BUGS.md`](OPEN-BUGS.md) lists what is still open, and the `obNNN_test.go`
+files in [`backend/`](backend/) prove the individual fixes. Reports are
+welcome, but there is no disclosure policy beyond the one written in
+`SECURITY.md` yet.
 
-## Layout
+## Where things are
 
-- `quickshell/` - the Quickshell frontend and pure JS helpers
-- `backend/` - the Go backend, line-delimited JSON over stdin and stdout
-- `run.sh`, `install.sh` - private run and launcher install
-- `flake.nix`, `nix/package.nix` - NixOS package, dev shell and checks
-- `SECURITY.md`, `FIXES.md`, `OPEN-BUGS.md` - security record
-- `ROADMAP.md`, `BACKLOG.md`, `CHANGELOG.md` - version plan and history
+| Guide | What it covers |
+| :--- | :--- |
+| [`SECURITY.md`](SECURITY.md) | Threat model, hard rules and the dated security log. |
+| [`ROADMAP.md`](ROADMAP.md) | The version plan, current state and deferred work. |
+| [`BACKLOG.md`](BACKLOG.md) | Every planned feature, grouped by area. |
+| [`CHANGELOG.md`](CHANGELOG.md) | User-visible changes, newest first. |
+| [`FIXES.md`](FIXES.md) | Each closed bug, with the fix and its proof. |
+| [`OPEN-BUGS.md`](OPEN-BUGS.md) | What is still broken or pending. |
+| [`quickshell/`](quickshell/) | The Quickshell frontend and pure JS helpers. |
+| [`backend/`](backend/) | The Go backend, line-delimited JSON over stdin and stdout. |
+| `flake.nix`, `nix/` | NixOS package, dev shell and checks. |
+| `run.sh`, `install.sh` | Private run and launcher install. |
+| [`agents/`](agents/) | The role contracts used while developing the app. |
 
-Shortcuts: Ctrl+L path, Ctrl+F search, Alt+Left/Right history, F2 rename,
-Delete trash, Escape dismiss.
+## Project and support
 
-See `agents/` for the role contracts used while developing the app.
+[**Source**](https://github.com/clem612/ryofiles) · [**Report a bug**](https://github.com/clem612/ryofiles/issues) · [**Ryoku Discord**](https://discord.gg/8KjBmUEyKA)
+
+<div align="center">
+
+---
+
+<sub>**力と美のために · For the sake of power and beauty.**</sub>
+
+</div>
