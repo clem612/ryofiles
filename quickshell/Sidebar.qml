@@ -17,6 +17,8 @@ Rectangle {
     property string currentPath: ""
     property string searchText: ""
     property var devices: []
+    // Exposed so a press outside the field can find and defocus it.
+    property alias searchField: head.searchField
     // Compact hides the toolbar brand, so the drawer head owns it there.
     property bool showBrand: false
     signal navigate(string path)

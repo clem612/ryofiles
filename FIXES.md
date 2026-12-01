@@ -10,6 +10,36 @@ Each ID is used once in a one-line code comment at the line that carries the
 fix. The full story stays here. Line numbers are deliberately not used because
 lines move; file and function names stay useful.
 
+## OB-030 - Clicking empty space kept the path field focused
+
+Source: maintainer report, 2026-11-30.
+
+Symptom: click the path bar or press Ctrl+L, then click an empty part of the
+file pane. The field kept focus with its caret or selection still active. The
+sidebar search field had the same trouble, and once it had been typed into,
+its text stopped following the app's search state.
+
+Cause: the file pane had `focus: true`, but blank pane clicks had no handler
+that moved focus, and the only explicit clear ran after Enter submitted a path.
+Typing in the search field also broke its binding to the shared search text.
+
+Fix: a press outside a text field ends the edit and gives the file pane
+active focus, so the caret does not stay in the toolbar or the sidebar. The
+check covers the path field and the search field of both sidebar copies.
+Leaving the search field also restores its binding to the shared search text,
+and leaving the path field restores its binding to the current path, so an
+abandoned edit cannot leave a half-typed path behind or stop following
+navigation.
+
+Files: `quickshell/MainWindow.qml`, `quickshell/RailHead.qml`,
+`quickshell/Sidebar.qml`.
+
+Proof: QML lint, the node test suite, and a hand check: focus the path field,
+click blank pane space, confirm the caret is gone and the path is current.
+Focus the sidebar search, type a filter, click blank pane space, confirm the
+caret is gone and the filter still applies; navigate, and the field clears.
+Commit: `git log --grep OB-030`.
+
 ## OB-029 - A failed copy left a partial tree behind
 
 Source: 2026-11-29 pentest.

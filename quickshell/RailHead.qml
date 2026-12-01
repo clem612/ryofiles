@@ -11,6 +11,8 @@ Item {
     property bool anyOpen: true
     property string searchText: ""
     property bool showBrand: false
+    // Exposed so a press outside the field can find and defocus it.
+    property alias searchField: searchField
     signal collapseAll()
     signal searchChanged(string text)
 
@@ -58,6 +60,13 @@ Item {
         accessibleName: I18n.tr("Search folders")
         text: head.searchText
         onTextChanged: head.searchChanged(text)
+        // An abandoned edit must not break the binding: once focus leaves,
+        // the field follows the shared search text again, so programmatic
+        // clears reach it.
+        onActiveFocusChanged: {
+            if (!activeFocus)
+                searchField.text = Qt.binding(() => head.searchText);
+        }
     }
 
     Plaque {

@@ -582,6 +582,22 @@ DesignScope {
             if (!insideMenu) {
                 fileMenu.visible = false;
                 window.clearSelection();
+                // OB-030: a press outside a text field ends its edit. The
+                // pane takes focus so a blank click does not leave a caret
+                // behind in the toolbar or the sidebar.
+                const fields = [pathField, placesSidebar.searchField,
+                    drawerSidebar.searchField];
+                for (const field of fields) {
+                    const fieldPos = field.mapToItem(outsideClickArea, 0, 0);
+                    const insideField = mouse.x >= fieldPos.x
+                        && mouse.x <= fieldPos.x + field.width
+                        && mouse.y >= fieldPos.y
+                        && mouse.y <= fieldPos.y + field.height;
+                    if (!insideField && field.activeFocus) {
+                        fileListPane.forceActiveFocus();
+                        break;
+                    }
+                }
             }
             mouse.accepted = false;
         }
@@ -672,10 +688,13 @@ DesignScope {
                         Keys.onReturnPressed: {
                             const typed = pathField.text;
                             window.navigate(typed);
-                            // Editing breaks the binding, so restore it once
-                            // the path is submitted to follow navigation again.
-                            pathField.text = Qt.binding(() => window.currentPath);
                             pathField.focus = false;
+                        }
+                        // An abandoned edit must not break the path binding or
+                        // leave a half-typed path in the bar.
+                        onActiveFocusChanged: {
+                            if (!activeFocus)
+                                pathField.text = Qt.binding(() => window.currentPath);
                         }
                     }
                 }

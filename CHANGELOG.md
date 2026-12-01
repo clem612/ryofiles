@@ -1,6 +1,7 @@
 # Changelog: ryoku/apps/
 
 ## Unreleased
+- `ryofiles/`: **Clicking the blank file pane ends path and search editing.** The path field and the sidebar search drop focus instead of keeping a caret; the path shows the current folder again and the search keeps its filter but follows the app's text again.
 - `ryofiles/`: **A failed copy no longer leaves a half-finished folder behind.** Copying a folder with a read-only subfolder now works, and any failure removes what the copy had written so the destination stays clean.
 - `ryofiles/`: **The state wash covers the whole row or tile, and previews stay inside it.** The list wash runs edge to edge like Dolphin's details view, the grid wash spans its tile but ends below the type line, and the column count gives way before a preview can spill into its neighbour.
 - `ryofiles/`: **The README shows real screenshots in dark and light palettes.** The list, grid, hidden files and properties have captures, and the light preview shows the whole desktop.
