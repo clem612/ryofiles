@@ -10,6 +10,33 @@ Each ID is used once in a one-line code comment at the line that carries the
 fix. The full story stays here. Line numbers are deliberately not used because
 lines move; file and function names stay useful.
 
+## OB-029 - A failed copy left a partial tree behind
+
+Source: 2026-11-29 pentest.
+
+Symptom: copying a folder with a read-only subfolder failed with "Operation
+failed" and left the half-finished copy at the destination, including a
+read-only directory with none of its files.
+
+Cause: `copyPathAt` created each directory with the source's permissions before
+copying its children, so a read-only destination directory could not receive
+its own files. A failed copy also never removed what it had already written.
+
+Fix: directories are created owner-writable while the tree is copied and get
+their source permissions once the whole copy has landed. `copyPathAt` reports
+whether it created the top-level entry, and `copyEntry` removes that entry on
+any failure, so a refused, cancelled or failed copy leaves no partial tree. The
+destination name is checked free before the copy starts, so cleanup only
+touches what this copy created.
+
+Files: `backend/operations.go`, `backend/ob029_test.go`, `backend/ob004_test.go`.
+
+Proof: `go test -count=1 ./...` and `go test -race -count=1 ./...`.
+`TestCopyFillsReadOnlyFolder` copies a folder whose `ro` child is mode 0500,
+checks the file inside it and the final mode. `TestFailedCopyRemovesPartialTree`
+copies a tree with a FIFO and checks that the destination entry is gone.
+Commit: `git log --grep OB-029`.
+
 ## OB-028 - Decoder output was read through symlinks
 
 Source: 2026-11-29 pentest of the `nixos-flake` branch.

@@ -189,7 +189,15 @@ func copyEntry(ctx context.Context, path, target string) (string, *APIError) {
 	defer unix.Close(sourceFd)
 
 	// OB-004: walk by pinned directory fd, never by reopened path strings.
-	if err := copyPathAt(ctx, sourceFd, filepath.Base(clean), root, name); err != nil {
+	dirs := make([]pendingDirMode, 0)
+	created, err := copyPathAt(ctx, sourceFd, filepath.Base(clean), root, name, &dirs)
+	if err != nil {
+		if created {
+			// OB-029: a failed copy must not leave a half-finished tree. The
+			// destination name was free when it was checked, so everything
+			// under it came from this copy.
+			_ = root.RemoveAll(name)
+		}
 		if apiErr, ok := err.(*APIError); ok {
 			return "", apiErr
 		}
@@ -198,6 +206,7 @@ func copyEntry(ctx context.Context, path, target string) (string, *APIError) {
 		}
 		return "", apiError(errOperation, msgOperation)
 	}
+	applyDirModes(root, dirs)
 	return full, nil
 }
 
@@ -238,13 +247,34 @@ func copyWithContext(ctx context.Context, dst io.Writer, src io.Reader) error {
 	}
 }
 
-func copyPathAt(ctx context.Context, dirFd int, name string, root *os.Root, relative string) error {
+// pendingDirMode remembers a copied directory's final permissions until the
+// whole tree has landed. Creating it writable lets the copy fill a read-only
+// source folder, and holding the mode until the end keeps a failed copy
+// removable.
+type pendingDirMode struct {
+	path string
+	perm os.FileMode
+}
+
+// applyDirModes sets the source permissions after the tree is complete. It
+// walks deepest first, so a restrictive parent cannot block a child. A
+// filesystem that cannot store the mode keeps the owner-writable mode from
+// the copy, because a complete copy is better than a failed one.
+func applyDirModes(root *os.Root, dirs []pendingDirMode) {
+	for i := len(dirs) - 1; i >= 0; i-- {
+		_ = root.Chmod(dirs[i].path, dirs[i].perm)
+	}
+}
+
+// copyPathAt copies one entry into root. The boolean reports whether it
+// created the entry, so copyEntry can remove a failed top-level copy.
+func copyPathAt(ctx context.Context, dirFd int, name string, root *os.Root, relative string, dirs *[]pendingDirMode) (bool, error) {
 	if err := ctx.Err(); err != nil {
-		return err
+		return false, err
 	}
 	var stat unix.Stat_t
 	if err := unix.Fstatat(dirFd, name, &stat, unix.AT_SYMLINK_NOFOLLOW); err != nil {
-		return err
+		return false, err
 	}
 	mode := stat.Mode & unix.S_IFMT
 	perm := os.FileMode(stat.Mode & 0777)
@@ -254,65 +284,75 @@ func copyPathAt(ctx context.Context, dirFd int, name string, root *os.Root, rela
 		buf := make([]byte, readlinkBufBytes)
 		n, err := unix.Readlinkat(dirFd, name, buf)
 		if err != nil {
-			return err
+			return false, err
 		}
 		target := string(buf[:n])
 		// OB-005: a copied shortcut must stay inside the chosen destination.
 		if !safeLinkTarget(relative, target) {
-			return apiError(errBadTarget, msgUnsafeLink)
+			return false, apiError(errBadTarget, msgUnsafeLink)
 		}
-		return root.Symlink(target, relative)
+		if err := root.Symlink(target, relative); err != nil {
+			return false, err
+		}
+		return true, nil
 	case unix.S_IFDIR:
-		if err := root.Mkdir(relative, perm); err != nil {
-			return err
+		// OB-029: create the directory writable so its children can land even
+		// when the source is read-only. applyDirModes sets the real mode once
+		// the whole tree is complete.
+		if err := root.Mkdir(relative, perm|0o700); err != nil {
+			return false, err
 		}
+		*dirs = append(*dirs, pendingDirMode{path: relative, perm: perm})
 		childFd, err := unix.Openat2(dirFd, name, &unix.OpenHow{
 			Flags:   uint64(unix.O_RDONLY | unix.O_DIRECTORY | unix.O_CLOEXEC),
 			Resolve: unix.RESOLVE_NO_SYMLINKS,
 		})
 		if err != nil {
-			return err
+			return true, err
 		}
 		dir := os.NewFile(uintptr(childFd), name)
 		entries, err := dir.ReadDir(-1)
 		if err != nil {
 			dir.Close()
-			return err
+			return true, err
 		}
 		for _, entry := range entries {
 			if err := ctx.Err(); err != nil {
 				dir.Close()
-				return err
+				return true, err
 			}
-			if err := copyPathAt(ctx, childFd, entry.Name(), root,
-				filepath.Join(relative, entry.Name())); err != nil {
+			if _, err := copyPathAt(ctx, childFd, entry.Name(), root,
+				filepath.Join(relative, entry.Name()), dirs); err != nil {
 				dir.Close()
-				return err
+				return true, err
 			}
 		}
-		return dir.Close()
+		return true, dir.Close()
 	case unix.S_IFREG:
 		fd, err := unix.Openat2(dirFd, name, &unix.OpenHow{
 			Flags:   uint64(unix.O_RDONLY | unix.O_CLOEXEC),
 			Resolve: unix.RESOLVE_NO_SYMLINKS,
 		})
 		if err != nil {
-			return err
+			return false, err
 		}
 		in := os.NewFile(uintptr(fd), name)
 		defer in.Close()
 		out, err := root.OpenFile(relative,
 			os.O_WRONLY|os.O_CREATE|os.O_EXCL|unix.O_NOFOLLOW, perm)
 		if err != nil {
-			return err
+			return false, err
 		}
 		if err := copyWithContext(ctx, out, in); err != nil {
 			out.Close()
-			return err
+			return true, err
 		}
-		return out.Close()
+		if err := out.Close(); err != nil {
+			return true, err
+		}
+		return true, nil
 	default:
-		return fmt.Errorf("not a regular file")
+		return false, fmt.Errorf("not a regular file")
 	}
 }
 

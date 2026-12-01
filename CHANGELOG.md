@@ -1,6 +1,7 @@
 # Changelog: ryoku/apps/
 
 ## Unreleased
+- `ryofiles/`: **A failed copy no longer leaves a half-finished folder behind.** Copying a folder with a read-only subfolder now works, and any failure removes what the copy had written so the destination stays clean.
 - `ryofiles/`: **The state wash covers the whole row or tile, and previews stay inside it.** The list wash runs edge to edge like Dolphin's details view, the grid wash spans its tile but ends below the type line, and the column count gives way before a preview can spill into its neighbour.
 - `ryofiles/`: **The README shows real screenshots in dark and light palettes.** The list, grid, hidden files and properties have captures, and the light preview shows the whole desktop.
 - `ryofiles/`: **List and grid share one icon size at every view size.** The ladder runs from the compact list icon to the large grid preview, so switching views keeps the same pixel size.
