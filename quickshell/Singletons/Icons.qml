@@ -29,6 +29,20 @@ Singleton {
         ? root._shellDir + "/ipc/ryoku-shell"
         : "ryoku-shell"
 
+    // A tray or plugin may hand over image://icon/x. The index key is just x.
+    readonly property string _iconPrefix: "image://icon/"
+
+    function _name(value) {
+        return (value === undefined || value === null) ? "" : String(value);
+    }
+
+    // The index entry for a name, accepting a plugin icon URL as input.
+    function _indexed(n) {
+        if (n.indexOf(root._iconPrefix) === 0)
+            n = n.substring(root._iconPrefix.length);
+        return root.index[n];
+    }
+
     // path(name, fallback): Quickshell.iconPath's semantics, resolved against the
     // index instead of Qt's icon engine.
     //   - name an absolute path or file:// URL -> returned as a file:// URL
@@ -42,15 +56,13 @@ Singleton {
     }
 
     function _resolve(name, fallback) {
-        var n = (name === undefined || name === null) ? "" : String(name);
+        var n = root._name(name);
         if (n.length > 0) {
             if (n.indexOf("file://") === 0)
                 return n;
             if (n.charAt(0) === "/")
                 return "file://" + n;
-            if (n.indexOf("image://icon/") === 0)
-                n = n.substring(13); // "image://icon/".length
-            var hit = root.index[n];
+            var hit = root._indexed(n);
             if (hit)
                 return "file://" + hit;
         }
@@ -65,14 +77,12 @@ Singleton {
     // file:// URL, or an indexed name). Mirrors Quickshell.hasThemeIcon.
     function has(name) {
         void root.rev;
-        var n = (name === undefined || name === null) ? "" : String(name);
+        var n = root._name(name);
         if (n.length === 0)
             return false;
         if (n.charAt(0) === "/" || n.indexOf("file://") === 0)
             return true;
-        if (n.indexOf("image://icon/") === 0)
-            n = n.substring(13);
-        var hit = root.index[n];
+        var hit = root._indexed(n);
         return hit !== undefined && hit !== "";
     }
 
