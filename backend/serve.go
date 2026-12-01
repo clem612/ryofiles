@@ -12,11 +12,15 @@ import (
 const (
 	requestWorkers = 4
 	requestQueue   = 256
+	// Thumbnail jobs get their own workers so a burst of previews can never
+	// occupy the pool that serves listDir, stat and operations.
+	thumbWorkers = 8
 )
 
 type activeRequest struct {
 	cancel     context.CancelFunc
 	cancelable bool
+	kind       string
 }
 
 // cancelableCommand lists commands whose work checks the request context.
@@ -24,7 +28,7 @@ type activeRequest struct {
 // claim it stopped running work.
 func cancelableCommand(cmd string) bool {
 	switch cmd {
-	case "thumbnail", "trash", "emptyTrash", "deleteTrashItem", "copy", "open":
+	case commandThumbnail, "trash", "emptyTrash", "deleteTrashItem", "copy", "open":
 		return true
 	default:
 		return false
@@ -32,65 +36,155 @@ func cancelableCommand(cmd string) bool {
 }
 
 type requestJob struct {
-	req    Request
-	ctx    context.Context
-	cancel context.CancelFunc
-	active *activeRequest
+	req      Request
+	ctx      context.Context
+	cancel   context.CancelFunc
+	active   *activeRequest
+	priority int
 }
 
-// serve reads requests on one goroutine and handles them on a bounded pool.
-// Cancel is handled on the reader goroutine so it can stop a busy worker
-// without waiting for a free slot. Replies are matched by id in QML.
-func serve(in io.Reader, out io.Writer, handle func(context.Context, Request) (any, *APIError)) {
-	jobs := make(chan requestJob, requestQueue)
-	var active sync.Map // request id -> *activeRequest
-	var workers sync.WaitGroup
-	var output sync.Mutex
+// server is the state the reader goroutine and the workers share: the active
+// request map, the thumbnail queue, the request handler and the reply writer.
+// Keeping it in one place lets serve stay wiring plus the reader loop.
+type server struct {
+	active sync.Map // request id -> *activeRequest
+	thumbs *thumbnailQueue
+	handle func(context.Context, Request) (any, *APIError)
+	reply  func(id int, result any, apiErr *APIError)
+}
 
-	reply := func(id int, result any, apiErr *APIError) {
-		line, err := replyLine(id, result, apiErr)
-		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			return
-		}
-		output.Lock()
-		fmt.Fprintln(out, string(line))
-		output.Unlock()
+// dropCancelled forgets a cancelled job's active entry, releases its context
+// and answers cancelled. A job that never ran must still answer its request.
+func (s *server) dropCancelled(job requestJob) {
+	if job.active != nil {
+		s.active.CompareAndDelete(job.req.ID, job.active)
 	}
+	if job.cancel != nil {
+		job.cancel()
+	}
+	s.reply(job.req.ID, nil, apiError(errCancelled, msgCancelled))
+}
 
+func (s *server) runJob(job requestJob) {
+	req := job.req
+	ctx := job.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	// A queued request may have been cancelled while it waited. Do not
+	// start a decoder for it.
+	if ctx.Err() != nil {
+		s.dropCancelled(job)
+		return
+	}
+	result, apiErr := s.handle(ctx, req)
+	if job.active != nil {
+		s.active.CompareAndDelete(req.ID, job.active)
+	}
+	if job.cancel != nil {
+		job.cancel()
+	}
+	s.reply(req.ID, result, apiErr)
+}
+
+// refuseBusy answers busy and releases a request that could not be queued, so
+// a later request with the same id can register its own cancel.
+func (s *server) refuseBusy(req Request, entry *activeRequest, cancel context.CancelFunc) {
+	if cancel != nil {
+		s.active.CompareAndDelete(req.ID, entry)
+		cancel()
+	}
+	s.reply(req.ID, nil, apiError(errBusy, msgBusy))
+}
+
+// handleCancel answers one cancel request. A bulk thumbnail cancel stops every
+// thumbnail at once, replacing one cancel line per tile when the user leaves a
+// folder. A single cancel reports whether work was actually stopped.
+func (s *server) handleCancel(req Request) {
+	if req.CancelKind == commandThumbnail {
+		stopped := false
+		s.active.Range(func(_, value any) bool {
+			entry, ok := value.(*activeRequest)
+			if ok && entry.kind == commandThumbnail {
+				stopped = true
+				if entry.cancel != nil {
+					entry.cancel()
+				}
+			}
+			return true
+		})
+		for _, job := range s.thumbs.drain() {
+			s.dropCancelled(job)
+			stopped = true
+		}
+		s.reply(req.ID, CancelResult{Stopped: stopped}, nil)
+		return
+	}
+	stopped := false
+	if value, ok := s.active.Load(req.CancelID); ok {
+		if entry, ok := value.(*activeRequest); ok {
+			stopped = entry.cancelable
+			if entry.cancel != nil {
+				entry.cancel()
+			}
+		}
+	}
+	// OB-011: a cancel reply states whether work was actually stopped.
+	s.reply(req.ID, CancelResult{Stopped: stopped}, nil)
+}
+
+// startWorkers starts both bounded pools. The general pool serves every
+// command except thumbnails; the thumbnail pool drains its own visible-first
+// queue.
+func (s *server) startWorkers(jobs <-chan requestJob, workers, thumbWorkersWG *sync.WaitGroup) {
 	for i := 0; i < requestWorkers; i++ {
 		workers.Add(1)
 		go func() {
 			defer workers.Done()
 			for job := range jobs {
-				req := job.req
-				ctx := job.ctx
-				if ctx == nil {
-					ctx = context.Background()
-				}
-				// A queued request may have been cancelled while it waited.
-				// Do not start a decoder for it.
-				if ctx.Err() != nil {
-					if job.active != nil {
-						active.CompareAndDelete(req.ID, job.active)
-					}
-					if job.cancel != nil {
-						job.cancel()
-					}
-					reply(req.ID, nil, apiError(errCancelled, msgCancelled))
-					continue
-				}
-				result, apiErr := handle(ctx, req)
-				if job.active != nil {
-					active.CompareAndDelete(req.ID, job.active)
-				}
-				if job.cancel != nil {
-					job.cancel()
-				}
-				reply(req.ID, result, apiErr)
+				s.runJob(job)
 			}
 		}()
 	}
+	for i := 0; i < thumbWorkers; i++ {
+		thumbWorkersWG.Add(1)
+		go func() {
+			defer thumbWorkersWG.Done()
+			for {
+				job, ok := s.thumbs.pop()
+				if !ok {
+					return
+				}
+				s.runJob(job)
+			}
+		}()
+	}
+}
+
+// serve reads requests on one goroutine and handles them on two bounded pools.
+// Thumbnail jobs go to a visible-first queue with their own workers; everything
+// else uses the general pool. Cancel is handled on the reader goroutine so it
+// can stop a busy worker without waiting for a free slot. Replies are matched
+// by id in QML.
+func serve(in io.Reader, out io.Writer, handle func(context.Context, Request) (any, *APIError)) {
+	jobs := make(chan requestJob, requestQueue)
+	var output sync.Mutex
+	s := &server{
+		thumbs: newThumbnailQueue(thumbnailQueueLimit),
+		handle: handle,
+		reply: func(id int, result any, apiErr *APIError) {
+			line, err := replyLine(id, result, apiErr)
+			if err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				return
+			}
+			output.Lock()
+			fmt.Fprintln(out, string(line))
+			output.Unlock()
+		},
+	}
+	var workers, thumbWorkersWG sync.WaitGroup
+	s.startWorkers(jobs, &workers, &thumbWorkersWG)
 
 	reader := bufio.NewReader(in)
 	for {
@@ -100,50 +194,49 @@ func serve(in io.Reader, out io.Writer, handle func(context.Context, Request) (a
 		}
 		req, parseErr := parseRequest(line)
 		if parseErr != nil {
-			reply(req.ID, nil, parseErr)
+			s.reply(req.ID, nil, parseErr)
 			continue
 		}
-		if req.Cmd == "cancel" {
-			stopped := false
-			if value, ok := active.Load(req.CancelID); ok {
-				if entry, ok := value.(*activeRequest); ok {
-					stopped = entry.cancelable
-					if entry.cancel != nil {
-						entry.cancel()
-					}
-				}
-			}
-			// OB-011: a cancel reply states whether work was actually stopped.
-			reply(req.ID, CancelResult{Stopped: stopped}, nil)
+		if req.Cmd == commandCancel {
+			s.handleCancel(req)
 			continue
 		}
 		// Register cancel before queueing, so a request waiting in the
-		// queue can be stopped too, not only the four running ones.
+		// queue can be stopped too, not only the running ones.
 		jobCtx := context.Background()
 		var cancel context.CancelFunc
 		var entry *activeRequest
 		if req.ID > 0 {
 			jobCtx, cancel = context.WithCancel(context.Background())
-			entry = &activeRequest{cancel: cancel, cancelable: cancelableCommand(req.Cmd)}
+			entry = &activeRequest{cancel: cancel, cancelable: cancelableCommand(req.Cmd), kind: req.Cmd}
 			// F2: a reused id must not overwrite a running request's cancel
 			// function. Refuse it instead of losing access to the first job.
-			if _, loaded := active.LoadOrStore(req.ID, entry); loaded {
+			if _, loaded := s.active.LoadOrStore(req.ID, entry); loaded {
 				cancel()
-				reply(req.ID, nil, apiError(errBadRequest, msgInvalidRequest))
+				s.reply(req.ID, nil, apiError(errBadRequest, msgInvalidRequest))
 				continue
 			}
 		}
-		job := requestJob{req: req, ctx: jobCtx, cancel: cancel, active: entry}
+		job := requestJob{req: req, ctx: jobCtx, cancel: cancel, active: entry, priority: req.Priority}
+		if req.Cmd == commandThumbnail {
+			// A visible request upgrades any queued prefetch for the same
+			// tile, so it never waits behind work that was warming ahead.
+			if req.Priority <= 0 {
+				s.thumbs.promote(req.Path, req.Size)
+			}
+			if !s.thumbs.push(job) {
+				s.refuseBusy(req, entry, cancel)
+			}
+			continue
+		}
 		select {
 		case jobs <- job:
 		default:
-			if cancel != nil {
-				active.CompareAndDelete(req.ID, entry)
-				cancel()
-			}
-			reply(req.ID, nil, apiError(errBusy, msgBusy))
+			s.refuseBusy(req, entry, cancel)
 		}
 	}
 	close(jobs)
+	s.thumbs.close()
 	workers.Wait()
+	thumbWorkersWG.Wait()
 }

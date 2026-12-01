@@ -16,6 +16,9 @@ Singleton {
     readonly property bool ready: _started && process.running
 
     property var _pending: ({})
+    // Request id per thumbnail key, so a tile that scrolls away can cancel
+    // its own queued work without touching the rest.
+    property var _thumbIds: ({})
     // Shared for the whole session, so a tile that is destroyed by scrolling
     // cannot take the decoded thumbnail with it.
     property var thumbnails: ({})
@@ -69,6 +72,7 @@ Singleton {
             backend._started = false;
             backend._consumed = 0;
             backend._buffer = "";
+            backend._thumbIds = ({});
             const stranded = backend._pending;
             backend._pending = ({});
             for (const key in stranded) {
@@ -111,6 +115,7 @@ Singleton {
         const request = Object.assign({ id: id, cmd: kind }, fields);
         backend._pending[id] = Object.assign({ kind: kind }, pending);
         backend._submit(id, kind, request);
+        return id;
     }
 
     function listDir(path) {
@@ -142,39 +147,85 @@ Singleton {
     }
 
     // On-demand thumbnail. The cache lives in the backend; this QML map only
-    // avoids asking twice for the same path in one session.
-    function thumbnail(path, callback) {
-        const cached = backend.thumbnails[path];
+    // avoids asking twice for the same path and size in one session.
+    function thumbnailKey(path, size) {
+        return path + "|" + size;
+    }
+
+    // A prefetch pass asks these before it queues work, so a row that is
+    // already rendered or already on its way is not requested again.
+    function thumbnailReady(path, size) {
+        return !!backend.thumbnails[backend.thumbnailKey(path, size)];
+    }
+
+    function thumbnailPending(path, size) {
+        return !!backend._thumbIds[backend.thumbnailKey(path, size)];
+    }
+
+    // Returns true only when a new request was sent, so a delegate that
+    // merely joined a view-driven prefetch does not cancel it later.
+    function thumbnail(path, size, priority, callback) {
+        const key = backend.thumbnailKey(path, size);
+        const cached = backend.thumbnails[key];
         if (cached) {
             if (callback) callback(cached);
-            return;
+            return false;
         }
-        backend._send(Protocol.kinds.thumbnail,
-            { path: path, size: 128 },
-            { path: path, callback: callback });
+        // A visible request may promote a queued prefetch job. Any other
+        // request for a key that is already pending is a duplicate: its
+        // callback joins the entry so every waiter hears the same reply.
+        const existingId = backend._thumbIds[key];
+        if (existingId) {
+            const existing = backend._pending[existingId];
+            if (existing && (existing.priority || 0) <= (priority || 0)) {
+                if (callback) {
+                    if (!existing.callbacks) existing.callbacks = [];
+                    existing.callbacks.push(callback);
+                }
+                return false;
+            }
+        }
+        const callbacks = callback ? [callback] : [];
+        const id = backend._send(Protocol.kinds.thumbnail,
+            { path: path, size: size, priority: priority || 0 },
+            { path: key, callbacks: callbacks, priority: priority || 0 });
+        if (backend._pending[id]) backend._thumbIds[key] = id;
+        return true;
+    }
+
+    // Cancel one preview when its tile scrolls out of range. The backend may
+    // have already answered; the pending check keeps that harmless.
+    function cancelThumbnail(path, size) {
+        const key = backend.thumbnailKey(path, size);
+        const id = backend._thumbIds[key];
+        if (!id) return;
+        delete backend._thumbIds[key];
+        if (backend._pending[id]) {
+            delete backend._pending[id];
+            backend._send(Protocol.kinds.cancel, { cancelId: id });
+        }
     }
 
     // A cached file can be pruned while the app is open. Drop the stale path
     // so the next request goes to the backend and gets a fresh render.
-    function forgetThumbnail(path) {
-        if (!path || !backend.thumbnails[path]) return;
-        var thumbnails = Object.assign({}, backend.thumbnails);
-        delete thumbnails[path];
-        backend.thumbnails = thumbnails;
+    function forgetThumbnail(path, size) {
+        const key = backend.thumbnailKey(path, size);
+        if (!path || !backend.thumbnails[key]) return;
+        delete backend.thumbnails[key];
     }
 
-    // Leaving a folder kills decoders that are still running for it. The
-    // backend answers with an error for the old id; since we drop the pending
-    // entry here, that error is ignored instead of showing a notice.
+    // Leaving a folder kills decoders that are still running for it. One bulk
+    // request replaces one cancel line per tile, and the backend drains its
+    // queue as well as cancelling the active jobs.
     function cancelThumbnails() {
         const ids = [];
         for (const key in backend._pending) {
             if (backend._pending[key].kind === Protocol.kinds.thumbnail) ids.push(Number(key));
         }
-        for (const id of ids) {
-            delete backend._pending[id];
-            backend._send(Protocol.kinds.cancel, { cancelId: id });
-        }
+        if (ids.length === 0) return;
+        for (const id of ids) delete backend._pending[id];
+        backend._thumbIds = ({});
+        backend._send(Protocol.kinds.cancel, { cancelKind: "thumbnail" });
     }
 
     // A write operation. The callback receives (ok, code, message) so the
@@ -201,6 +252,12 @@ Singleton {
         }
     }
 
+    // Only the request that still owns the key may clear it.
+    function _clearThumbId(pending, id) {
+        if (pending && backend._thumbIds[pending.path] === id)
+            delete backend._thumbIds[pending.path];
+    }
+
     function _dispatch(line) {
         const reply = Protocol.parseLine(line);
         if (!reply) return;
@@ -217,6 +274,8 @@ Singleton {
 
         if (!reply.ok) {
             if (pendingKind === Protocol.kinds.cancel) return;
+            if (pendingKind === Protocol.kinds.thumbnail)
+                backend._clearThumbId(pending, reply.id);
             if (pending && pendingKind === Protocol.kinds.operation) {
                 if (pending.callback) pending.callback(false, reply.code, reply.error);
                 return;
@@ -250,12 +309,15 @@ Singleton {
             return;
         }
 
-        if (pendingKind === Protocol.kinds.cancel) return;
         if (pendingKind === Protocol.kinds.thumbnail) {
-            var thumbnails = Object.assign({}, backend.thumbnails);
-            thumbnails[pending.path] = result.file;
-            backend.thumbnails = thumbnails;
-            if (pending.callback) pending.callback(result.file);
+            // An older prefetch reply may arrive after a visible request has
+            // replaced the key. Only the owner clears the map entry.
+            backend._clearThumbId(pending, reply.id);
+            backend.thumbnails[pending.path] = result.file;
+            const callbacks = pending.callbacks;
+            if (callbacks) {
+                for (const callback of callbacks) callback(result.file);
+            }
             return;
         }
         if (pendingKind === Protocol.kinds.stat) {

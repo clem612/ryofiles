@@ -157,6 +157,23 @@ Order of work, each its own change with a measurement:
    security sensitive redesign, so it needs its own review
 6. put the requested size in the cache key and request the real grid size
 
+Done 2026-12-01: the cache is capped by bytes (512 MB) with an 8192 entry
+backstop and prunes on a write budget instead of every render, a cache hit
+answers without a decoder slot, tiles ask for the visible area plus one row,
+and the request size is the real grid size with the size in the cache key.
+Small stills now decode in process under fixed caps, thumbnails have their own
+visible-first queue with six Go and six sandbox slots, and a cache hit streams
+the PNG metadata instead of reading the whole file. Measured cold at 128 px:
+the first 60 wallpapers in 1.3 to 1.8 s, 1456 wallpapers in 44 to 52 s, 1833
+small pins in 18 to 21 s, and warm hits at 0.06 ms. At 288 px the first 60 take
+1.1 to 1.4 s for wallpapers and 0.55 to 0.6 s for pins. Dolphin's Qt path is
+still faster per large image at 3.1 ms per file.
+
+Still open:
+
+- persistent sandboxed decoder worker (item 5), the remaining gap for large
+  images
+
 Reading the shared KDE cache is not on this list. It would look instant, but it
 means trusting pixels decoded by another process, which contradicts the rule
 that Qt only loads PNGs Ryofiles generated. Revisit only with an explicit

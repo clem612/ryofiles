@@ -9,17 +9,26 @@ import (
 // being buffered without limit from a pipe we do not control.
 const maxRequestBytes = 64 * 1024
 
+// Command names used in more than one place. A typo in one of these would
+// silently route a request to the wrong pool or cancel kind.
+const (
+	commandThumbnail = "thumbnail"
+	commandCancel    = "cancel"
+)
+
 // Request is one line in. Every request carries an id so replies can be
 // matched up when several are in flight.
 type Request struct {
-	ID       int      `json:"id"`
-	Cmd      string   `json:"cmd"`
-	Path     string   `json:"path,omitempty"`
-	Paths    []string `json:"paths,omitempty"`
-	Name     string   `json:"name,omitempty"`
-	Target   string   `json:"target,omitempty"`
-	Size     int      `json:"size,omitempty"`
-	CancelID int      `json:"cancelId,omitempty"`
+	ID         int      `json:"id"`
+	Cmd        string   `json:"cmd"`
+	Path       string   `json:"path,omitempty"`
+	Paths      []string `json:"paths,omitempty"`
+	Name       string   `json:"name,omitempty"`
+	Target     string   `json:"target,omitempty"`
+	Size       int      `json:"size,omitempty"`
+	Priority   int      `json:"priority,omitempty"`
+	CancelID   int      `json:"cancelId,omitempty"`
+	CancelKind string   `json:"cancelKind,omitempty"`
 }
 
 // Response is one line out. Result stays raw so a new command never has to

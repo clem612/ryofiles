@@ -16,6 +16,7 @@ import "lib/operations.js" as Operations
 import "lib/progress.js" as Progress
 import "lib/properties.js" as Properties
 import "lib/protocol.js" as Protocol
+import "lib/prefetch.js" as Prefetch
 
 DesignScope {
     id: window
@@ -876,6 +877,7 @@ DesignScope {
                         // viewport, so scrolling back does not rebuild every
                         // delegate and re-request every preview.
                         component FileListing: GridView {
+                            id: listing
                             required property var sizing
                             anchors.fill: parent
                             clip: true
@@ -886,6 +888,126 @@ DesignScope {
                             cellWidth: sizing.cellWidth
                             cellHeight: sizing.cellHeight
                             model: window.shownFiles
+
+                            // View-driven prefetch. The delegate asks only for
+                            // what it renders; this warms the rows a fast
+                            // scroll is about to reach so the user never
+                            // catches up with an empty tile.
+                            property int prefetchDirection: 1
+                            property real prefetchLastY: 0
+                            property bool prefetchDirty: true
+                            // Change triggers only: runPrefetch does not read
+                            // these; the handlers below react to them.
+                            property string prefetchFolder: window.currentPath
+                            property string prefetchSize: Config.viewSize
+                            property bool prefetchActive: window.usingBackend
+
+                            readonly property int prefetchColumns: {
+                                const cell = Number(cellWidth);
+                                if (!(cell > 0)) return 1;
+                                return Math.max(1,
+                                    Math.floor((width - leftMargin - rightMargin) / cell));
+                            }
+
+                            function schedulePrefetch(immediate) {
+                                if (immediate) {
+                                    prefetchDirty = false;
+                                    runPrefetch();
+                                } else {
+                                    prefetchDirty = true;
+                                }
+                            }
+
+                            // Let the view settle its contentY and count before
+                            // the window is measured. A folder change resets
+                            // the scroll position in the same turn.
+                            function schedulePrefetchSoon() {
+                                Qt.callLater(function () {
+                                    prefetchLastY = contentY;
+                                    schedulePrefetch(true);
+                                });
+                            }
+
+                            function resetPrefetch() {
+                                prefetchDirection = 1;
+                                schedulePrefetchSoon();
+                            }
+
+                            function warmRow(row, range, files, size) {
+                                const columns = prefetchColumns;
+                                const first = Math.max(range.start, row * columns);
+                                const last = Math.min(range.end, files.length - 1,
+                                    (row + 1) * columns - 1);
+                                for (let i = first; i <= last; i++) {
+                                    const entry = files[i];
+                                    if (!entry || !Prefetch.eligible(entry.kind)) continue;
+                                    if (Backend.thumbnailReady(entry.path, size)
+                                        || Backend.thumbnailPending(entry.path, size)) continue;
+                                    const onScreen = row >= range.firstVisible
+                                        && row <= range.lastVisible;
+                                    Backend.thumbnail(entry.path, size, onScreen ? 0 : 1, null);
+                                }
+                            }
+
+                            function runPrefetch() {
+                                if (!visible || !window.usingBackend) return;
+                                const files = window.shownFiles;
+                                if (!files || files.length === 0) return;
+                                const range = Prefetch.rowWindow({
+                                    count: files.length,
+                                    columns: prefetchColumns,
+                                    cellHeight: cellHeight,
+                                    contentY: contentY,
+                                    viewHeight: height,
+                                    direction: prefetchDirection
+                                });
+                                if (range.end < range.start) return;
+                                const size = sizing.imageSize;
+                                // Nearest rows first: the row just past the
+                                // viewport, then the rows just above it, so a
+                                // fast scroll finds its next tiles already warm.
+                                for (let row = range.lastVisible + 1; row <= range.lastRow; row++)
+                                    warmRow(row, range, files, size);
+                                for (let row = range.firstVisible - 1; row >= range.firstRow; row--)
+                                    warmRow(row, range, files, size);
+                            }
+
+                            // A short throttle, not a debounce: a flick keeps
+                            // warming rows while it moves instead of waiting
+                            // for the scroll to stop.
+                            Timer {
+                                interval: 100
+                                repeat: true
+                                running: listing.visible
+                                onTriggered: {
+                                    if (!listing.prefetchDirty) return;
+                                    listing.prefetchDirty = false;
+                                    listing.runPrefetch();
+                                }
+                            }
+
+                            onContentYChanged: {
+                                prefetchDirection = Prefetch.direction(
+                                    prefetchLastY, contentY, prefetchDirection);
+                                prefetchLastY = contentY;
+                                prefetchDirty = true;
+                            }
+                            onVisibleChanged: {
+                                if (visible) schedulePrefetchSoon();
+                            }
+                            onCountChanged: schedulePrefetchSoon()
+                            onModelChanged: schedulePrefetchSoon()
+                            onWidthChanged: schedulePrefetchSoon()
+                            onHeightChanged: schedulePrefetchSoon()
+                            onPrefetchFolderChanged: resetPrefetch()
+                            onPrefetchSizeChanged: resetPrefetch()
+                            onPrefetchActiveChanged: {
+                                if (prefetchActive) schedulePrefetchSoon();
+                            }
+                            Component.onCompleted: {
+                                prefetchLastY = contentY;
+                                prefetchDirection = 1;
+                            }
                         }
 
                         FileListing {

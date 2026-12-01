@@ -6,11 +6,10 @@ import (
 	"encoding/binary"
 	"errors"
 	"hash/crc32"
+	"io"
 	"sort"
 	"strings"
 )
-
-var pngSignature = []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}
 
 // tinyPNG is the failure marker from the freedesktop spec: a valid but empty
 // looking one-pixel PNG. It lets other readers recognise a failed thumbnail.
@@ -23,8 +22,9 @@ var tinyPNG = func() []byte {
 }()
 
 const (
-	maxPNGChunk = 64 * 1024
-	maxPNGText  = 16 * 1024
+	maxPNGChunk  = 64 * 1024
+	maxPNGText   = 16 * 1024
+	maxPNGChunks = 4096
 )
 
 // pngChunkLength reads and bounds checks the chunk header at offset, which
@@ -57,10 +57,7 @@ func readPNGMetadata(data []byte) (map[string]string, error) {
 		}
 		kind := string(data[offset+4 : offset+8])
 		if kind == "tEXt" && length <= maxPNGText {
-			part := bytes.SplitN(data[offset+8:offset+8+length], []byte{0}, 2)
-			if len(part) == 2 {
-				meta[string(part[0])] = string(part[1])
-			}
+			parsePNGText(data[offset+8:offset+8+length], meta)
 		}
 		if kind == "IEND" {
 			return meta, nil
@@ -68,6 +65,75 @@ func readPNGMetadata(data []byte) (map[string]string, error) {
 		offset += 12 + length
 	}
 	return nil, errors.New("PNG has no end")
+}
+
+// parsePNGText splits one tEXt payload into its keyword and value. A payload
+// without a separator is ignored, as the spec allows.
+func parsePNGText(payload []byte, meta map[string]string) {
+	part := bytes.SplitN(payload, []byte{0}, 2)
+	if len(part) == 2 {
+		meta[string(part[0])] = string(part[1])
+	}
+}
+
+// readPNGMetadataAt reads the tEXt chunks of a PNG through a ReaderAt. It
+// reads the signature, one header per chunk and the payload of tEXt chunks
+// only, so a cache hit does not read the image data. The tEXt checksums are
+// verified; skipped chunks are never decoded here. The work is bounded by the
+// file size, the chunk size and the chunk count.
+func readPNGMetadataAt(r io.ReaderAt, size int64) (map[string]string, error) {
+	if size < int64(len(pngSignature)) || size > maxCachedPNG {
+		return nil, errors.New("bad PNG size")
+	}
+	header := make([]byte, len(pngSignature))
+	if _, err := r.ReadAt(header, 0); err != nil || !bytes.Equal(header, pngSignature) {
+		return nil, errors.New("not a PNG")
+	}
+	meta := make(map[string]string)
+	offset := int64(len(pngSignature))
+	for count := 0; count < maxPNGChunks; count++ {
+		if offset+12 > size {
+			return nil, errors.New("bad PNG chunk")
+		}
+		var head [8]byte
+		if _, err := r.ReadAt(head[:], offset); err != nil {
+			return nil, errors.New("bad PNG chunk")
+		}
+		length := int64(binary.BigEndian.Uint32(head[:4]))
+		if length > maxPNGChunk || offset+12+length > size {
+			return nil, errors.New("bad PNG chunk")
+		}
+		kind := string(head[4:8])
+		if kind == "tEXt" {
+			if length > maxPNGText {
+				return nil, errors.New("bad PNG chunk")
+			}
+			payload := make([]byte, length+4)
+			if _, err := r.ReadAt(payload, offset+8); err != nil {
+				return nil, errors.New("bad PNG chunk")
+			}
+			if !pngTextChecksum(head[4:8], payload) {
+				return nil, errors.New("bad PNG checksum")
+			}
+			parsePNGText(payload[:length], meta)
+		}
+		if kind == "IEND" {
+			return meta, nil
+		}
+		offset += 12 + length
+	}
+	return nil, errors.New("too many PNG chunks")
+}
+
+// pngTextChecksum checks the CRC of one tEXt chunk. The four checksum bytes
+// ride at the end of payload because the reader fetched them in the same read,
+// so verifying costs no second seek.
+func pngTextChecksum(kind, payload []byte) bool {
+	want := binary.BigEndian.Uint32(payload[len(payload)-4:])
+	checksum := crc32.NewIEEE()
+	checksum.Write(kind)
+	checksum.Write(payload[:len(payload)-4])
+	return checksum.Sum32() == want
 }
 
 // writePNGMetadata inserts tEXt chunks just before IEND and leaves the image

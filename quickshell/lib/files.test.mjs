@@ -2,13 +2,19 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
-const { iconFor, detailFor, decorate, basename, formatSize, formatDate, contentOpacity } = require("./files.js");
+const { iconFor, detailFor, fileName, fileType, iconName, decorate, basename, formatSize, formatDate, contentOpacity } = require("./files.js");
 
 assert.equal(iconFor("dir"), "folder");
 assert.equal(iconFor("image"), "image-x-generic");
 assert.equal(iconFor("unknown"), "text-x-generic");
 assert.equal(detailFor("dir"), "Folder");
 assert.equal(detailFor("video"), "Video");
+assert.equal(fileName({ name: "Notes" }), "Notes");
+assert.equal(fileName({}), "");
+assert.equal(fileType({ detail: "Video" }), "Video");
+assert.equal(fileType({}), "");
+assert.equal(iconName({ icon: "folder" }), "folder");
+assert.equal(iconName({}), "folder");
 
 const rows = decorate([
     { name: "Notes", path: "/home/clem/Notes", kind: "dir" },

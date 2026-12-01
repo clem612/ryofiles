@@ -40,7 +40,7 @@ func HandleContext(ctx context.Context, req Request) (any, *APIError) {
 	case "open":
 		apiErr := openEntry(ctx, req.Path)
 		return struct{}{}, apiErr
-	case "thumbnail":
+	case commandThumbnail:
 		return thumbnailForContext(ctx, req.Path, req.Size)
 	default:
 		return nil, apiError(errUnknownCommand, msgUnknownCommand)

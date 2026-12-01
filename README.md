@@ -73,7 +73,7 @@ yet, so treat it as a project to try and to pick apart, not a daily driver.
 
 | Others | Ryofiles |
 | :--- | :--- |
-| A thumbnail decoder runs with the app's permissions | Every decoder runs in bwrap behind a syscall allowlist, with no unsandboxed fallback |
+| A thumbnail decoder runs with the app's permissions | Every C decoder runs in bwrap behind a syscall allowlist; small stills use Go's memory-safe decoders under fixed caps, with no unsandboxed fallback |
 | A corrupt image can hang or escape the previewer | Signatures are checked first, output is read without following links, and a failed preview never replaces the listing |
 | The app may have network code you did not notice | The Go backend has no network code at all |
 | Delete is final and overwrites are easy | Trash comes first, overwrite is refused by default, and destructive actions confirm |

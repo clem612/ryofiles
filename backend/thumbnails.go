@@ -5,7 +5,9 @@ import (
 	"context"
 	"crypto/md5"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"image"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -19,20 +21,26 @@ import (
 )
 
 const (
-	thumbnailSize      = 128
-	thumbnailMaxSize   = 256
-	thumbnailMax       = 1024
-	thumbnailTimeout   = 8 * time.Second
-	failRecordTTL      = 7 * 24 * time.Hour
-	maxCachedPNG       = 4 << 20
-	maxConcurrentThumb = 2
-	failurePruneEvery  = uint64(64)
+	thumbnailSize        = 128
+	thumbnailMaxSize     = 512
+	thumbnailEntriesMax  = 8192      // entry backstop for the normal cache
+	thumbnailBytesMax    = 512 << 20 // total bytes for the normal cache
+	failMax              = 1024      // entry backstop for failure markers
+	thumbnailTimeout     = 8 * time.Second
+	failRecordTTL        = 7 * 24 * time.Hour
+	maxCachedPNG         = 4 << 20
+	maxConcurrentSandbox = 6
+	maxConcurrentGo      = 6
+	failurePruneEvery    = uint64(64)
 )
 
-// One render per key at a time, and a hard ceiling on decoders in flight. A
-// folder with 1000 files must not start 1000 ffmpeg processes.
+// One render per key at a time, and hard ceilings on decoders in flight. A
+// folder with 1000 files must not start 1000 ffmpeg processes, and the Go
+// decoders get their own slots so a burst of large PNGs cannot crowd out the
+// sandbox or the reverse.
 var (
-	thumbnailSlots   = make(chan struct{}, maxConcurrentThumb)
+	sandboxSlots     = make(chan struct{}, maxConcurrentSandbox)
+	goSlots          = make(chan struct{}, maxConcurrentGo)
 	failureWrites    atomic.Uint64
 	thumbnailFlights = struct {
 		sync.Mutex
@@ -103,11 +111,16 @@ func removeLegacyCache(root string) {
 	}
 }
 
-// thumbnailKey is the MD5 of the canonical file URI, as the freedesktop
-// thumbnail standard specifies. Validity is checked through PNG metadata.
-func thumbnailKey(path string) string {
+// thumbnailKey is the cache key for one render size. The default size keeps
+// the plain URI hash, so entries written before size-aware keys stay valid.
+// Other sizes add a suffix, so a 288 px tile never reuses a 128 px PNG.
+func thumbnailKey(path string, size int) string {
 	sum := md5.Sum([]byte(fileURI(path)))
-	return hex.EncodeToString(sum[:])
+	key := hex.EncodeToString(sum[:])
+	if size == thumbnailSize {
+		return key
+	}
+	return key + "-" + strconv.Itoa(size)
 }
 
 // cachePath keeps a cache key a single path element, so a join cannot escape
@@ -127,43 +140,58 @@ func cachePath(root, key string) (string, bool) {
 // decoderFor refuses extensions we do not handle, and keeps the decoder
 // choice outside the parsed file name.
 func decoderFor(path string) string {
-	switch strings.ToLower(filepath.Ext(path)) {
+	ext := strings.ToLower(filepath.Ext(path))
+	switch ext {
 	case ".pdf":
 		return "pdftoppm"
 	case ".mp4", ".mkv", ".webm", ".avi", ".mov":
 		return "ffmpeg"
-	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".avif":
-		// Even still images are decoded in the sandbox. QML never loads
-		// bytes from the original file into an image decoder.
+	}
+	if stillExt(ext) || ext == ".avif" {
+		// Common still formats are decoded in process when they fit the Go
+		// caps. ffmpeg stays the sandbox fallback for large or animated
+		// stills and for AVIF. QML never loads the original file.
 		return "ffmpeg"
 	}
 	return ""
 }
 
 // sourceMatchesDecoder checks the leading bytes for the families whose format
-// signatures are documented and short. Every render still runs in the sandbox;
-// this refuses an obvious mismatch before a decoder is chosen by filename.
-// F10: JPEG, AVIF and video containers remain pending because their checks
-// need deeper parsing that has not been verified from primary sources.
+// signatures are documented and short. A mismatch is refused before a decoder
+// is chosen by filename. F10: AVIF and video containers remain pending because
+// their checks need deeper parsing that has not been verified from primary
+// sources.
 func sourceMatchesDecoder(path string, signature []byte, n int) bool {
 	ext := strings.ToLower(filepath.Ext(path))
-	has := func(prefix string) bool {
-		return n >= len(prefix) && bytes.Equal(signature[:len(prefix)], []byte(prefix))
+	if stillExt(ext) {
+		_, ok := stillFormatFor(path, signature, n)
+		return ok
 	}
-	switch ext {
-	case ".pdf":
-		return has("%PDF-")
-	case ".png":
-		return n >= 8 && bytes.Equal(signature[:8], []byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a})
-	case ".webp":
-		return n >= 12 && has("RIFF") && bytes.Equal(signature[8:12], []byte("WEBP"))
-	case ".gif":
-		return has("GIF87a") || has("GIF89a")
-	case ".bmp":
-		return has("BM")
-	default:
-		return true
+	if ext == ".pdf" {
+		return n >= len(pdfMagic) && bytes.Equal(signature[:len(pdfMagic)], pdfMagic)
 	}
+	return true
+}
+
+// errNotRegular refuses a source that is not a regular file after the open.
+// The check is on the opened handle because a path swapped for a FIFO or a
+// device between listing and open must not reach a decoder.
+var errNotRegular = errors.New("source is not a regular file")
+
+// openSource opens a source for reading without blocking on a FIFO and checks
+// the opened handle, not the path. A file swapped for a special file between
+// the directory listing and the open cannot stall a worker.
+func openSource(path string) (*os.File, os.FileInfo, error) {
+	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, nil, err
+	}
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		file.Close()
+		return nil, nil, errNotRegular
+	}
+	return file, info, nil
 }
 
 func thumbnailFor(path string, size int) (ThumbnailResult, *APIError) {
@@ -190,7 +218,9 @@ func thumbnailForContext(ctx context.Context, path string, size int) (ThumbnailR
 	}
 	// Check the source is readable before touching the cache at all, or a
 	// permission change would be hidden by an old success or failure marker.
-	file, err := os.Open(clean)
+	// O_NONBLOCK keeps a path swapped for a FIFO from stalling the worker,
+	// and the handle is checked again after the open.
+	file, info, err := openSource(clean)
 	if err != nil {
 		return ThumbnailResult{}, apiError(errBadSource, msgBadSource)
 	}
@@ -215,7 +245,7 @@ func thumbnailForContext(ctx context.Context, path string, size int) (ThumbnailR
 	if dirErr != nil {
 		return ThumbnailResult{}, dirErr
 	}
-	key := thumbnailKey(clean)
+	key := thumbnailKey(clean, size)
 	uri := fileURI(clean)
 
 	// Single flight: every tile asking for the same file waits on one render.
@@ -244,50 +274,73 @@ func thumbnailForContext(ctx context.Context, path string, size int) (ThumbnailR
 		flight.err = apiError(errCancelled, msgCancelled)
 		return ThumbnailResult{}, flight.err
 	}
-	thumbnailSlots <- struct{}{}
-	if hit, ok := cachedThumbnail(normal, key, uri, info); ok {
-		flight.result = ThumbnailResult{Path: clean, File: hit}
-	} else if failRecorded(failed, key, uri, info) {
-		flight.err = apiError(errThumbnail, msgNoPreview)
-	} else {
-		flight.result, flight.err = renderThumbnail(ctx, clean, info, decoder, normal, failed, key, uri, size)
+	// A cache hit or a recorded failure is a read of our own PNG, not a
+	// decode, so it must not wait behind decoder slots.
+	if result, apiErr, ok := cachedResult(clean, normal, failed, key, uri, info); ok {
+		flight.result, flight.err = result, apiErr
+		return flight.result, flight.err
 	}
-	<-thumbnailSlots
+	still, config, inProcess := probeStill(clean, info, signature, n)
+	route := chooseRoute(decoder, still, config, inProcess)
+	flight.result, flight.err = renderThumbnail(ctx, clean, info, route, normal, failed, key, uri, size)
 
 	return flight.result, flight.err
 }
 
-// cacheEntryInfo returns the cache path and its metadata after the checks
-// shared by hits and failure markers: a regular private file owned by this
-// user. Each caller applies its own lifetime policy before reading.
-func cacheEntryInfo(root, key string) (string, os.FileInfo, bool) {
-	path, ok := cachePath(root, key)
-	if !ok {
-		return "", nil, false
+// cachedResult answers from the cache when it can. ok is true for a valid hit
+// or a recorded failure, so the caller skips the decoder entirely.
+func cachedResult(path, normal, failed, key, uri string, info os.FileInfo) (ThumbnailResult, *APIError, bool) {
+	if hit, ok := cachedThumbnail(normal, key, uri, info); ok {
+		return ThumbnailResult{Path: path, File: hit}, nil, true
 	}
-	stat, err := os.Lstat(path)
-	if err != nil || !stat.Mode().IsRegular() || stat.Mode().Perm() != 0o600 {
-		return "", nil, false
+	if failRecorded(failed, key, uri, info) {
+		return ThumbnailResult{}, apiError(errThumbnail, msgNoPreview), true
 	}
-	if raw, ok := stat.Sys().(*syscall.Stat_t); ok && raw.Uid != uint32(os.Getuid()) {
-		return "", nil, false
-	}
-	return path, stat, true
+	return ThumbnailResult{}, nil, false
 }
 
-// cacheMetadataMatches reads the generated PNG and checks the metadata that
-// ties it to the source file. Seconds are in the spec, but two same-size edits
-// in one second would otherwise keep showing the old pixels. New entries also
-// carry the nanosecond value; older entries without it are still accepted.
-func cacheMetadataMatches(path, uri string, info os.FileInfo) bool {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return false
+// chooseRoute picks the in-process decoder when the still fits its caps, and
+// otherwise the sandbox decoder, adding a DCT downscale for a large JPEG.
+func chooseRoute(decoder string, still stillFormat, config image.Config, inProcess bool) thumbRoute {
+	route := thumbRoute{decoder: decoder}
+	if inProcess {
+		return thumbRoute{inProcess: true, format: still}
 	}
-	meta, err := readPNGMetadata(data)
-	if err != nil {
-		return false
+	if still == stillJPEG {
+		route.lowres = jpegLowres(config)
 	}
+	return route
+}
+
+// openCacheEntry opens a cache file without following symlinks and checks the
+// opened handle, not the path, so a symlink planted in the cache is a miss and
+// a swap between check and read cannot redirect us. The caller closes it.
+func openCacheEntry(root, key string) (*os.File, os.FileInfo, bool) {
+	path, ok := cachePath(root, key)
+	if !ok {
+		return nil, nil, false
+	}
+	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, nil, false
+	}
+	stat, err := file.Stat()
+	if err != nil || !stat.Mode().IsRegular() || stat.Mode().Perm() != 0o600 {
+		file.Close()
+		return nil, nil, false
+	}
+	if raw, ok := stat.Sys().(*syscall.Stat_t); ok && raw.Uid != uint32(os.Getuid()) {
+		file.Close()
+		return nil, nil, false
+	}
+	return file, stat, true
+}
+
+// cacheMetadataMatches checks the metadata that ties a cached PNG to the
+// source file. Seconds are in the spec, but two same-size edits in one second
+// would otherwise keep showing the old pixels. New entries also carry the
+// nanosecond value; older entries without it are still accepted.
+func cacheMetadataMatches(meta map[string]string, uri string, info os.FileInfo) bool {
 	mtime := strconv.FormatInt(info.ModTime().Unix(), 10)
 	size := strconv.FormatInt(info.Size(), 10)
 	if !metadataMatches(meta, uri, mtime, size) {
@@ -299,23 +352,76 @@ func cacheMetadataMatches(path, uri string, info os.FileInfo) bool {
 	return true
 }
 
+// cacheEntry is one opened cache PNG: its path, the stat from the opened
+// handle and the tEXt metadata read from it.
+type cacheEntry struct {
+	path string
+	stat os.FileInfo
+	meta map[string]string
+}
+
+// readCacheEntry opens one cache entry and reads its metadata through the
+// opened handle. ok is false when the metadata cannot be read, but the entry
+// still describes the open handle so a caller can apply an age policy before
+// rejecting it. Judging the metadata is left to the caller, because that check
+// must run in a fixed order relative to the entry's age.
+func readCacheEntry(root, key string) (cacheEntry, bool) {
+	file, stat, opened := openCacheEntry(root, key)
+	if !opened {
+		return cacheEntry{}, false
+	}
+	defer file.Close()
+	meta, err := readPNGMetadataAt(file, stat.Size())
+	if err != nil {
+		return cacheEntry{path: file.Name(), stat: stat}, false
+	}
+	return cacheEntry{path: file.Name(), stat: stat, meta: meta}, true
+}
+
 // cachedThumbnail accepts a cache file only when it is a regular, private,
-// owned file with metadata that still matches the source.
+// owned file with metadata that still matches the source. Only the chunk
+// headers and the tEXt payloads are read, never the image data.
 func cachedThumbnail(normal, key, uri string, info os.FileInfo) (string, bool) {
-	path, stat, ok := cacheEntryInfo(normal, key)
+	entry, ok := readCacheEntry(normal, key)
 	if !ok {
 		return "", false
 	}
-	if stat.Size() == 0 || stat.Size() > maxCachedPNG {
+	if entry.stat.Size() == 0 || entry.stat.Size() > maxCachedPNG {
 		return "", false
 	}
-	if !cacheMetadataMatches(path, uri, info) {
+	if !cacheMetadataMatches(entry.meta, uri, info) {
 		return "", false
 	}
-	return path, true
+	cacheIndexFor(normal, thumbnailLimits).touch(key, entry.stat.Size())
+	return entry.path, true
 }
 
-func renderThumbnail(parent context.Context, source string, info os.FileInfo, decoder, normal, failed, key, uri string, size int) (ThumbnailResult, *APIError) {
+// thumbRoute is the decoder decision for one file. A route is either an
+// in-process Go decode or one of the two pinned sandbox decoders.
+type thumbRoute struct {
+	inProcess bool
+	format    stillFormat
+	decoder   string
+	lowres    int
+}
+
+// jpegLowres picks ffmpeg's DCT downscale for JPEGs too large for the Go
+// decoder. The value is log2 of the reduction: 1 halves each side, 2 quarters.
+func jpegLowres(config image.Config) int {
+	if config.Width <= 0 || config.Height <= 0 {
+		return 0
+	}
+	pixels := int64(config.Width) * int64(config.Height)
+	switch {
+	case pixels > 4_000_000:
+		return 2
+	case pixels > 1_000_000:
+		return 1
+	}
+	return 0
+}
+
+func renderThumbnail(parent context.Context, source string, info os.FileInfo, route thumbRoute, normal, failed, key, uri string, size int) (ThumbnailResult, *APIError) {
 	ctx, cancel := context.WithTimeout(parent, thumbnailTimeout)
 	defer cancel()
 	// A cancelled or timed-out render is not a broken file. Only record a
@@ -325,25 +431,91 @@ func renderThumbnail(parent context.Context, source string, info os.FileInfo, de
 			writeFailRecord(failed, key, uri, info)
 		}
 	}
+	if route.inProcess {
+		return renderStill(ctx, source, info, route.format, normal, key, uri, size, fail)
+	}
+	return renderSandbox(ctx, source, info, route.decoder, route.lowres, normal, key, uri, size, fail)
+}
 
+// acquireSlot takes one decoder slot, or reports false when the request is
+// cancelled while it waits. The caller releases the slot.
+func acquireSlot(ctx context.Context, slots chan struct{}) bool {
+	select {
+	case slots <- struct{}{}:
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}
+
+// renderStill decodes a still image in process. It never starts a process,
+// which is the point of the Go route.
+func renderStill(ctx context.Context, source string, info os.FileInfo, format stillFormat, normal, key, uri string, size int, fail func()) (ThumbnailResult, *APIError) {
+	if !acquireSlot(ctx, goSlots) {
+		return ThumbnailResult{}, apiError(errCancelled, msgCancelled)
+	}
+	defer func() { <-goSlots }()
+	data, err := decodeStill(ctx, source, info, size, format)
+	if err != nil {
+		if ctx.Err() != nil {
+			return ThumbnailResult{}, apiError(errCancelled, msgCancelled)
+		}
+		// A file that grew past the cap between the route and the decode is
+		// not broken. Skip the failure marker so the next request can send it
+		// to the sandbox.
+		if errors.Is(err, errStillTooLarge) {
+			return ThumbnailResult{}, apiError(errThumbnail, msgCouldNotRead)
+		}
+		fail()
+		return ThumbnailResult{}, apiError(errThumbnail, msgCouldNotRead)
+	}
+	if ctx.Err() != nil {
+		return ThumbnailResult{}, apiError(errCancelled, msgCancelled)
+	}
+	config, err := png.DecodeConfig(bytes.NewReader(data))
+	if err != nil || config.Width > thumbnailMaxSize || config.Height > thumbnailMaxSize {
+		fail()
+		return ThumbnailResult{}, apiError(errThumbnail, msgInvalidPreview)
+	}
+	target, apiErr := writeThumbnail(data, normal, key, uri, info)
+	if apiErr != nil {
+		return ThumbnailResult{}, apiErr
+	}
+	return ThumbnailResult{Path: source, File: target}, nil
+}
+
+// sandboxArgs builds one decoder's argument list and the file it will write.
+func sandboxArgs(decoder string, size, lowres int) (args []string, produced string) {
+	if decoder == "pdftoppm" {
+		return []string{"-f", "1", "-l", "1", "-singlefile", "-png", "-scale-to", fmt.Sprint(size), "/in", "/out/page"}, "page.png"
+	}
+	// One thread keeps the 1 GiB address-space cap usable. Larger ffmpeg
+	// thread pools reserve a stack per thread and hit EAGAIN. -lowres is an
+	// input option, so it must come before -i.
+	args = []string{"-nostdin", "-v", "error", "-y"}
+	if lowres > 0 {
+		args = append(args, "-lowres", strconv.Itoa(lowres))
+	}
+	args = append(args, "-i", "/in", "-threads", "1", "-filter_threads", "1",
+		"-frames:v", "1", "-vf", fmt.Sprintf("scale=%d:%d:force_original_aspect_ratio=decrease", size, size),
+		"-update", "1", "-f", "image2", "/out/thumb.png")
+	return args, "thumb.png"
+}
+
+// renderSandbox is the C decoder path. The output directory is treated as
+// hostile, as before.
+func renderSandbox(ctx context.Context, source string, info os.FileInfo, decoder string, lowres int, normal, key, uri string, size int, fail func()) (ThumbnailResult, *APIError) {
+	if !acquireSlot(ctx, sandboxSlots) {
+		return ThumbnailResult{}, apiError(errCancelled, msgCancelled)
+	}
+	defer func() { <-sandboxSlots }()
 	out, err := os.MkdirTemp(normal, ".render-")
 	if err != nil {
 		return ThumbnailResult{}, apiError(errCache, msgCacheFailed)
 	}
 	defer os.RemoveAll(out)
 
-	var args []string
-	produced := "thumb.png"
-	if decoder == "pdftoppm" {
-		args = []string{"-f", "1", "-l", "1", "-singlefile", "-png", "-scale-to", fmt.Sprint(size), "/in", "/out/page"}
-		produced = "page.png"
-	} else {
-		// One thread keeps the 1 GiB address-space cap usable. Larger ffmpeg
-		// thread pools reserve a stack per thread and hit EAGAIN.
-		args = []string{"-nostdin", "-v", "error", "-y", "-i", "/in", "-threads", "1", "-filter_threads", "1",
-			"-frames:v", "1", "-vf", fmt.Sprintf("scale=%d:%d:force_original_aspect_ratio=decrease", size, size),
-			"-update", "1", "-f", "image2", "/out/thumb.png"}
-	}
+	args, produced := sandboxArgs(decoder, size, lowres)
 
 	command, cmdErr := sandboxCommand(ctx, decoder, args, source, out)
 	if cmdErr != nil {
@@ -364,7 +536,7 @@ func renderThumbnail(parent context.Context, source string, info os.FileInfo, de
 	// is memory safe and checks every chunk, so Qt only ever sees a PNG we
 	// have already validated.
 	config, err := png.DecodeConfig(bytes.NewReader(image))
-	if err != nil || config.Width > 512 || config.Height > 512 {
+	if err != nil || config.Width > thumbnailMaxSize || config.Height > thumbnailMaxSize {
 		fail()
 		return ThumbnailResult{}, apiError(errThumbnail, msgInvalidPreview)
 	}
@@ -372,28 +544,43 @@ func renderThumbnail(parent context.Context, source string, info os.FileInfo, de
 		fail()
 		return ThumbnailResult{}, apiError(errThumbnail, msgInvalidPreview)
 	}
-	image, err = writePNGMetadata(image, map[string]string{
+	target, apiErr := writeThumbnail(image, normal, key, uri, info)
+	if apiErr != nil {
+		return ThumbnailResult{}, apiErr
+	}
+	return ThumbnailResult{Path: source, File: target}, nil
+}
+
+// sourceMetadata is the spec metadata that ties a cache entry to its source.
+func sourceMetadata(uri string, info os.FileInfo) map[string]string {
+	return map[string]string{
 		"Thumb::URI":            uri,
 		"Thumb::MTime":          strconv.FormatInt(info.ModTime().Unix(), 10),
 		"Thumb::Size":           strconv.FormatInt(info.Size(), 10),
 		"X-Ryofiles::MTimeNano": strconv.FormatInt(info.ModTime().UnixNano(), 10),
-		"Software":              "ryofiles 1.0",
-	})
-	if err != nil || len(image) > maxCachedPNG {
-		fail()
-		return ThumbnailResult{}, apiError(errThumbnail, msgNoRender)
 	}
+}
 
+// writeThumbnail stores the PNG atomically, so a cache entry is always
+// complete or absent, never half written.
+func writeThumbnail(data []byte, normal, key, uri string, info os.FileInfo) (string, *APIError) {
+	meta := sourceMetadata(uri, info)
+	meta["Software"] = "ryofiles 1.0"
+	image, err := writePNGMetadata(data, meta)
+	if err != nil || len(image) > maxCachedPNG {
+		return "", apiError(errThumbnail, msgNoRender)
+	}
 	target, ok := cachePath(normal, key)
 	if !ok {
-		return ThumbnailResult{}, apiError(errThumbnail, msgNoRender)
+		return "", apiError(errThumbnail, msgNoRender)
 	}
 	if err := writePrivateFile(target, image); err != nil {
-		return ThumbnailResult{}, apiError(errCache, msgCacheFailed)
+		return "", apiError(errCache, msgCacheFailed)
 	}
-	pruneThumbnails(normal)
-	pruneThumbnails(failed)
-	return ThumbnailResult{Path: source, File: target}, nil
+	// The index evicts by least recent use once a cap is passed, so a cold
+	// render never scans the directory.
+	cacheIndexFor(normal, thumbnailLimits).record(key, int64(len(image)))
+	return target, nil
 }
 
 // writePrivateFile writes to a temp file in the same directory and renames it,
@@ -421,12 +608,7 @@ func writePrivateFile(target string, data []byte) error {
 // writeFailRecord stores why a file failed, not just its key. A stale or
 // swapped marker must never suppress previews for a different file.
 func writeFailRecord(failed, key, uri string, info os.FileInfo) {
-	data, err := writePNGMetadata(tinyPNG, map[string]string{
-		"Thumb::URI":            uri,
-		"Thumb::MTime":          strconv.FormatInt(info.ModTime().Unix(), 10),
-		"Thumb::Size":           strconv.FormatInt(info.Size(), 10),
-		"X-Ryofiles::MTimeNano": strconv.FormatInt(info.ModTime().UnixNano(), 10),
-	})
+	data, err := writePNGMetadata(tinyPNG, sourceMetadata(uri, info))
 	if err != nil {
 		return
 	}
@@ -440,50 +622,59 @@ func writeFailRecord(failed, key, uri string, info os.FileInfo) {
 	// OB-013: prune amortized, never on every failure, so a burst of bad
 	// files cannot make one worker scan the cache for each request.
 	if failureWrites.Add(1)%failurePruneEvery == 0 {
-		pruneThumbnails(failed)
+		pruneThumbnails(failed, failLimits)
 	}
 }
 
 func failRecorded(failed, key, uri string, info os.FileInfo) bool {
-	path, stat, ok := cacheEntryInfo(failed, key)
-	if !ok {
+	entry, ok := readCacheEntry(failed, key)
+	if entry.path == "" {
 		return false
 	}
-	if time.Since(stat.ModTime()) >= failRecordTTL {
-		os.Remove(path)
+	if time.Since(entry.stat.ModTime()) >= failRecordTTL {
+		os.Remove(entry.path)
 		return false
 	}
-	return cacheMetadataMatches(path, uri, info)
+	return ok && cacheMetadataMatches(entry.meta, uri, info)
 }
 
-// pruneThumbnails keeps both cache areas bounded. Hidden temporary files are
-// left alone because a render may still be using them.
-func pruneThumbnails(dir string) {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
+// cacheLimits bounds one cache area. A zero byte limit means entries only.
+type cacheLimits struct {
+	entries int
+	bytes   int64
+}
+
+// within reports whether an area at these counts is inside both caps.
+func (limits cacheLimits) within(entries int, total int64) bool {
+	return entries <= limits.entries && (limits.bytes <= 0 || total <= limits.bytes)
+}
+
+var (
+	thumbnailLimits = cacheLimits{entries: thumbnailEntriesMax, bytes: thumbnailBytesMax}
+	failLimits      = cacheLimits{entries: failMax}
+)
+
+// pruneThumbnails keeps one cache area bounded by entry count and total bytes,
+// removing the oldest entries first. Hidden temporary files are left alone
+// because a render may still be using them.
+func pruneThumbnails(dir string, limits cacheLimits) {
+	files := scanCacheDir(dir)
+	var total int64
+	for _, file := range files {
+		total += file.size
+	}
+	if limits.within(len(files), total) {
 		return
 	}
-	type cached struct {
-		path string
-		time time.Time
-	}
-	files := make([]cached, 0, len(entries))
-	for _, entry := range entries {
-		name := entry.Name()
-		if entry.IsDir() || strings.HasPrefix(name, ".") || !strings.HasSuffix(name, ".png") {
-			continue
+	sort.Slice(files, func(i, j int) bool { return files[i].mtime.Before(files[j].mtime) })
+	count := len(files)
+	for _, file := range files {
+		if limits.within(count, total) {
+			break
 		}
-		info, err := entry.Info()
-		if err != nil {
-			continue
+		if os.Remove(file.path) == nil {
+			count--
+			total -= file.size
 		}
-		files = append(files, cached{path: filepath.Join(dir, name), time: info.ModTime()})
-	}
-	if len(files) <= thumbnailMax {
-		return
-	}
-	sort.Slice(files, func(i, j int) bool { return files[i].time.Before(files[j].time) })
-	for _, file := range files[:len(files)-thumbnailMax] {
-		os.Remove(file.path)
 	}
 }

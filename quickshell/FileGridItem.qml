@@ -4,6 +4,7 @@ import Lithic
 import Ryoku.Ui.Singletons
 import "Singletons"
 import "lib/files.js" as Files
+import "lib/viewport.js" as Viewport
 
 Item {
     id: tile
@@ -14,13 +15,22 @@ Item {
     signal picked(string path, int modifiers)
     signal contextRequested(string path, var source, real x, real y)
 
-    readonly property string fileName: modelData.name || ""
-    readonly property string fileType: modelData.detail || ""
-    readonly property string iconName: modelData.icon || "folder"
+    readonly property string fileName: Files.fileName(modelData)
+    readonly property string fileType: Files.fileType(modelData)
+    readonly property string iconName: Files.iconName(modelData)
     readonly property real contentOpacity: Files.contentOpacity(modelData.hidden)
 
     width: GridView.view ? GridView.view.cellWidth : 0
     height: GridView.view ? GridView.view.cellHeight : 0
+
+    // Thumbnails are requested for the visible area plus one row, not the
+    // whole cacheBuffer; scrolling pulls the rest.
+    readonly property var attachedView: GridView.view
+    readonly property bool nearViewport: Viewport.nearViewport(
+        tile.attachedView, tile.y, tile.height)
+    // On screen without the margin. The backend serves these before prefetch.
+    readonly property bool onScreen: Viewport.onScreen(
+        tile.attachedView, tile.y, tile.height)
 
     readonly property int iconTop: Config.viewMetrics.inset
     readonly property int iconSize: Config.viewMetrics.imageSize
@@ -53,6 +63,8 @@ Item {
         modelData: tile.modelData
         iconName: tile.iconName
         imageSize: iconSize
+        nearViewport: tile.nearViewport
+        priority: tile.onScreen ? 0 : 1
         opacity: tile.contentOpacity
     }
 

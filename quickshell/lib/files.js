@@ -45,6 +45,19 @@ function detailFor(kind) {
     return own(detailByKind, kind) || detailByKind.file;
 }
 
+// The delegate fields both the grid tile and the list row show.
+function fileName(data) {
+    return data.name || "";
+}
+
+function fileType(data) {
+    return data.detail || "";
+}
+
+function iconName(data) {
+    return data.icon || "folder";
+}
+
 // QML hands signals back as QVariantList, not a JS Array, so use length and
 // indexing rather than Array.isArray or map.
 function decorate(entries) {
@@ -98,6 +111,9 @@ if (typeof module !== "undefined" && module.exports) {
     module.exports = {
         iconFor: iconFor,
         detailFor: detailFor,
+        fileName: fileName,
+        fileType: fileType,
+        iconName: iconName,
         decorate: decorate,
         contentOpacity: contentOpacity,
         basename: basename,

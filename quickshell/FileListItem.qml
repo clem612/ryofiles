@@ -6,6 +6,7 @@ import Lithic
 import Ryoku.Ui.Singletons
 import "Singletons"
 import "lib/files.js" as Files
+import "lib/viewport.js" as Viewport
 
 Item {
     id: fileRow
@@ -17,13 +18,22 @@ Item {
     signal opened(string path)
     signal picked(string path, int modifiers)
     signal contextRequested(string path, var source, real x, real y)
-    readonly property string fileName: modelData.name || ""
-    readonly property string fileType: modelData.detail || ""
-    readonly property string iconName: modelData.icon || "folder"
+    readonly property string fileName: Files.fileName(modelData)
+    readonly property string fileType: Files.fileType(modelData)
+    readonly property string iconName: Files.iconName(modelData)
     readonly property real contentOpacity: Files.contentOpacity(modelData.hidden)
 
     width: GridView.view ? GridView.view.cellWidth : 0
     height: fileRow.rowHeight
+
+    // Thumbnails are requested for the visible area plus one row, not the
+    // whole cacheBuffer; scrolling pulls the rest.
+    readonly property var attachedView: GridView.view
+    readonly property bool nearViewport: Viewport.nearViewport(
+        fileRow.attachedView, fileRow.y, fileRow.height)
+    // On screen without the margin. The backend serves these before prefetch.
+    readonly property bool onScreen: Viewport.onScreen(
+        fileRow.attachedView, fileRow.y, fileRow.height)
 
     // The state wash spans the row edge to edge, the way Dolphin's details
     // view highlights a whole row.
@@ -46,6 +56,8 @@ Item {
         modelData: fileRow.modelData
         iconName: fileRow.iconName
         imageSize: fileRow.imageSize
+        nearViewport: fileRow.nearViewport
+        priority: fileRow.onScreen ? 0 : 1
         opacity: fileRow.contentOpacity
     }
 

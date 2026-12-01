@@ -110,7 +110,7 @@ buildGoModule {
     ];
   };
   modRoot = "backend";
-  vendorHash = "sha256-86S0gZ4p4VTZhqwWq0XaCjCBqvsEbdXMIBxsxA86woQ=";
+  vendorHash = "sha256-PICHf10q3skhK8i6R1InLKqBJpCPcHbE44m7xslYXXM=";
 
   env.CGO_ENABLED = 0;
   ldflags = [

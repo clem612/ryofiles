@@ -10,9 +10,41 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
+
+// testThumbMetadata is the source metadata a fresh cache entry carries.
+func testThumbMetadata(uri string, info os.FileInfo) map[string]string {
+	return map[string]string{
+		"Thumb::URI":            uri,
+		"Thumb::MTime":          strconv.FormatInt(info.ModTime().Unix(), 10),
+		"Thumb::Size":           strconv.FormatInt(info.Size(), 10),
+		"X-Ryofiles::MTimeNano": strconv.FormatInt(info.ModTime().UnixNano(), 10),
+	}
+}
+
+// holdSlots takes every slot in one decoder pool and releases them when the
+// test ends, so a test can prove a path does not need that pool.
+func holdSlots(t *testing.T, slots chan struct{}, count int) {
+	t.Helper()
+	for i := 0; i < count; i++ {
+		slots <- struct{}{}
+	}
+	t.Cleanup(func() {
+		for i := 0; i < count; i++ {
+			<-slots
+		}
+	})
+}
+
+// holdAllSlots fills both decoder pools.
+func holdAllSlots(t *testing.T) {
+	t.Helper()
+	holdSlots(t, sandboxSlots, maxConcurrentSandbox)
+	holdSlots(t, goSlots, maxConcurrentGo)
+}
 
 func TestFileURI(t *testing.T) {
 	for _, test := range []struct{ in, want string }{
@@ -30,11 +62,17 @@ func TestFileURI(t *testing.T) {
 
 func TestThumbnailKeyIsStable(t *testing.T) {
 	path := "/home/clem/photo.png"
-	if thumbnailKey(path) != thumbnailKey(path) {
+	if thumbnailKey(path, thumbnailSize) != thumbnailKey(path, thumbnailSize) {
 		t.Fatal("key is not stable")
 	}
-	if thumbnailKey(path) == thumbnailKey("/home/clem/other.png") {
+	if thumbnailKey(path, thumbnailSize) == thumbnailKey("/home/clem/other.png", thumbnailSize) {
 		t.Fatal("two files share a key")
+	}
+	if thumbnailKey(path, thumbnailSize) == thumbnailKey(path, 288) {
+		t.Fatal("two sizes share a key")
+	}
+	if thumbnailKey(path, 288) != thumbnailKey(path, 288) {
+		t.Fatal("sized key is not stable")
 	}
 }
 
@@ -165,7 +203,7 @@ func TestCachedThumbnailRejectsStaleAndForeignEntries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	key := thumbnailKey(source)
+	key := thumbnailKey(source, thumbnailSize)
 	uri := fileURI(source)
 	meta := map[string]string{
 		"Thumb::URI":   uri,
@@ -255,19 +293,109 @@ func TestFailRecordExpires(t *testing.T) {
 
 func TestPruneThumbnailsKeepsNewest(t *testing.T) {
 	cache := t.TempDir()
-	for i := 0; i < thumbnailMax+5; i++ {
+	limits := cacheLimits{entries: 20}
+	for i := 0; i < 25; i++ {
 		path := filepath.Join(cache, string(rune('a'+i%26))+string(rune('a'+i/26))+".png")
 		writeTestFile(t, path, "x")
-		older := time.Now().Add(-time.Duration(thumbnailMax+5-i) * time.Hour)
+		older := time.Now().Add(-time.Duration(25-i) * time.Hour)
 		os.Chtimes(path, older, older)
 	}
-	pruneThumbnails(cache)
+	pruneThumbnails(cache, limits)
 	entries, err := os.ReadDir(cache)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != thumbnailMax {
-		t.Fatalf("cache holds %d, want %d", len(entries), thumbnailMax)
+	if len(entries) != limits.entries {
+		t.Fatalf("cache holds %d, want %d", len(entries), limits.entries)
+	}
+}
+
+func TestPruneThumbnailsEnforcesByteCap(t *testing.T) {
+	cache := t.TempDir()
+	// Four 100 byte entries under a 250 byte cap: the two oldest go.
+	for i := 0; i < 4; i++ {
+		path := filepath.Join(cache, string(rune('a'+i))+".png")
+		writeTestFile(t, path, strings.Repeat("x", 100))
+		older := time.Now().Add(-time.Duration(4-i) * time.Hour)
+		os.Chtimes(path, older, older)
+	}
+	pruneThumbnails(cache, cacheLimits{entries: 100, bytes: 250})
+	entries, err := os.ReadDir(cache)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 2 {
+		t.Fatalf("cache holds %d entries, want 2", len(entries))
+	}
+}
+
+func TestCacheHitDoesNotWaitForDecoderSlots(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(dir, "cache"))
+	source := filepath.Join(dir, "photo.png")
+	file, err := os.Create(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := png.Encode(file, image.NewRGBA(image.Rect(0, 0, 1, 1))); err != nil {
+		t.Fatal(err)
+	}
+	file.Close()
+	info, err := os.Stat(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	normal, _, dirErr := thumbnailDirs()
+	if dirErr != nil {
+		t.Fatal(dirErr)
+	}
+	key := thumbnailKey(source, thumbnailSize)
+	data, err := writePNGMetadata(tinyPNG, testThumbMetadata(fileURI(source), info))
+	if err != nil {
+		t.Fatal(err)
+	}
+	path, ok := cachePath(normal, key)
+	if !ok {
+		t.Fatal("cache path rejected")
+	}
+	if err := writePrivateFile(path, data); err != nil {
+		t.Fatal(err)
+	}
+
+	// Fill every decoder slot: a cache hit is a read and must still answer.
+	holdAllSlots(t)
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if _, apiErr := thumbnailForContext(context.Background(), source, thumbnailSize); apiErr != nil {
+			t.Errorf("cache hit failed: %v", apiErr)
+		}
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("cache hit waited for a decoder slot")
+	}
+}
+
+func TestOpenSourceRejectsFifo(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "pipe")
+	if err := syscall.Mkfifo(path, 0o600); err != nil {
+		t.Skipf("mkfifo: %v", err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, _, err := openSource(path)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("FIFO accepted as a source")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("openSource blocked on a FIFO")
 	}
 }
 
@@ -314,7 +442,7 @@ func TestCancelledLeaderDoesNotWedgeThumbnailKey(t *testing.T) {
 	}
 
 	thumbnailFlights.Lock()
-	_, stuck := thumbnailFlights.byKey[thumbnailKey(source)]
+	_, stuck := thumbnailFlights.byKey[thumbnailKey(source, 64)]
 	thumbnailFlights.Unlock()
 	if stuck {
 		t.Fatal("cancelled leader left a flight behind")
@@ -419,8 +547,7 @@ func TestThumbnailGeneratesFromVideoAndCaches(t *testing.T) {
 	}
 }
 
-func TestImageGoesThroughSandbox(t *testing.T) {
-	requireSandbox(t)
+func TestImageDecodesWithoutSandboxSlots(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("XDG_CACHE_HOME", filepath.Join(dir, "cache"))
 	source := filepath.Join(dir, "photo.png")
@@ -439,16 +566,33 @@ func TestImageGoesThroughSandbox(t *testing.T) {
 	}
 	file.Close()
 
-	result, apiErr := thumbnailFor(source, 64)
-	if apiErr != nil {
-		t.Fatal(apiErr)
+	// Hold every sandbox slot. A PNG must not need one: it is decoded in
+	// process by the Go route.
+	holdSlots(t, sandboxSlots, maxConcurrentSandbox)
+
+	type outcome struct {
+		result ThumbnailResult
+		err    *APIError
 	}
-	if result.File == "" || !strings.HasPrefix(result.File, filepath.Join(dir, "cache")) {
-		t.Fatalf("image was not served from cache: %+v", result)
-	}
-	info, err := os.Stat(result.File)
-	if err != nil || info.Mode().Perm() != 0o600 {
-		t.Fatalf("bad cache file: %v %v", info, err)
+	done := make(chan outcome, 1)
+	go func() {
+		result, apiErr := thumbnailFor(source, 64)
+		done <- outcome{result: result, err: apiErr}
+	}()
+	select {
+	case got := <-done:
+		if got.err != nil {
+			t.Fatal(got.err)
+		}
+		if got.result.File == "" || !strings.HasPrefix(got.result.File, filepath.Join(dir, "cache")) {
+			t.Fatalf("image was not served from cache: %+v", got.result)
+		}
+		info, err := os.Stat(got.result.File)
+		if err != nil || info.Mode().Perm() != 0o600 {
+			t.Fatalf("bad cache file: %v %v", info, err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("PNG thumbnail waited for a sandbox slot")
 	}
 }
 
@@ -470,7 +614,7 @@ func TestBrokenVideoIsRecordedAsFailure(t *testing.T) {
 	if statErr != nil {
 		t.Fatal(statErr)
 	}
-	if !failRecorded(failed, thumbnailKey(source), fileURI(source), info) {
+	if !failRecorded(failed, thumbnailKey(source, 64), fileURI(source), info) {
 		t.Fatal("failure was not recorded")
 	}
 }

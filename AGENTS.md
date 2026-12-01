@@ -37,8 +37,11 @@ requirement, not a final pass.
   good. Prepare changes, leave them uncommitted, and report what you did. An
   explicit push request overrides this only for that push.
 - No network code in the backend. No shell built from a path or name.
-- Every decoder runs in the bwrap sandbox. Never fall back to an unsandboxed
-  decoder. `go test -count=1 ./...` must pass, including the isolation test.
+- Untrusted C decoders never run in the backend process; they run in the
+  bwrap sandbox. The only in-process decoders are the fixed Go still decoders
+  under their caps (64 MiB, 2 MP, 1 MP for JPEG). Never fall back to an
+  unsandboxed C decoder. `go test -count=1 ./...` must pass, including the
+  isolation test.
 - Never overwrite by default. Trash before delete. Confirm destructive
   actions. A thumbnail failure must never replace the directory listing.
 - One concern per file. Small files with tests. A reviewer must be able to
@@ -115,6 +118,26 @@ and `GridView` keeps one screen of tiles cached above and below the viewport.
 This stops scrolling from re-requesting previews and stops tiles that flash
 past from losing their thumbnail. Verified with a probe that a rendered path
 survives toggling grid view off and on.
+
+Thumbnail performance, 2026-12-01, uncommitted until hand-tested: small stills
+(PNG, JPEG, GIF, BMP, static WebP) decode in process with Go's `image`
+packages under fixed caps (64 MiB, 2 MP, JPEG 1 MP), while AVIF, video, PDF,
+animated WebP and oversized stills stay in the sandbox with no fallback.
+Thumbnails have their own visible-first queue (1024 jobs, 8 workers, 6 Go and
+6 sandbox slots) and a bulk cancel. Cache hits stream the PNG metadata with
+`O_NOFOLLOW`, and eviction uses an in-memory LRU and byte index instead of
+scanning the directory. Measured cold at 128 px: 1456 wallpapers in 44 to 52 s,
+1833 small pins in 18 to 21 s, first 60 wallpapers in 1.3 to 1.8 s, warm
+protocol hits 0.06 ms. Dolphin's Qt decoder path is still faster per large
+image; the persistent decoder worker remains the next step. See the 2026-12-01
+entry in `SECURITY.md`.
+
+Predictive prefetch, 2026-12-01, uncommitted until hand-tested: the listing
+warms a view-driven window three screens ahead and one behind the viewport on
+a 100 ms throttle, nearest rows first, and a visible request promotes a queued
+prefetch job for the same path. Prefetch skips a file that is already ready or
+pending. Scheduling hardening (stale generation, reserved slots, preemption,
+busy retry) and larger in-process still caps stay deferred in `ROADMAP.md`.
 
 Backend correctness pass, 2026-11-29: the seed audit set in `OPEN-BUGS.md` is
 clear, with OB-001 through OB-020 and OB-021 through OB-025 recorded in

@@ -96,10 +96,10 @@ func TestSpecialFilesAreNotCopied(t *testing.T) {
 	}
 }
 
-func TestImageDecodersUseSandbox(t *testing.T) {
-	for _, name := range []string{"a.png", "a.jpg", "a.gif", "a.webp"} {
+func TestImageFormatsHaveSandboxFallback(t *testing.T) {
+	for _, name := range []string{"a.png", "a.jpg", "a.gif", "a.webp", "a.bmp", "a.avif"} {
 		if decoderFor(filepath.Join("/tmp", name)) != "ffmpeg" {
-			t.Errorf("image %s is not sandboxed", name)
+			t.Errorf("image %s has no sandbox fallback", name)
 		}
 	}
 	for _, name := range []string{"a.svg", "a.html", "a.desktop"} {

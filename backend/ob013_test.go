@@ -19,7 +19,7 @@ func TestFailureRecordsStayBounded(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	writes := thumbnailMax + failurePruneEvery + 1
+	writes := failMax + failurePruneEvery + 1
 	for i := 0; i < int(writes); i++ {
 		key := fmt.Sprintf("key%04d", i)
 		writeFailRecord(failed, key, "file:///"+key, info)
@@ -35,7 +35,7 @@ func TestFailureRecordsStayBounded(t *testing.T) {
 			count++
 		}
 	}
-	if count > int(thumbnailMax+failurePruneEvery-1) {
+	if count > int(failMax+failurePruneEvery-1) {
 		t.Fatalf("failure cache grew to %d entries", count)
 	}
 }

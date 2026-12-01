@@ -71,8 +71,18 @@ Deferred, deliberately, with a reason:
 - **Symlink display and link target**: v0.17.0. The backend already handles
   links defensively, but the UI still shows them as plain files.
 - **Filesystem change events (inotify) and a persistent decoder worker**:
-  backlog, because refresh on navigation and one sandboxed process per decode
-  are currently adequate.
+  backlog. Refresh on navigation is adequate; the persistent decoder worker is
+  the large-image fix, where a sandbox process per file still costs about
+  30 ms.
+- **Prefetch scheduling hardening**: backlog. A stale prefetch generation,
+  reserved slots for visible work, optional preemption and a busy retry would
+  keep the queue fair while a fast scroll competes with on-screen tiles.
+  Deferred because each one changes queue or concurrency behaviour and needs
+  its own tests.
+- **Larger in-process still caps**: backlog. Raising the in-process still caps
+  to 4 to 8 MP would cover more photos, but it needs a memory budget and a
+  security review of the decoder path. Deferred because it changes security
+  behaviour.
 - **Tabs, split view, drag and drop, recursive search, trash restore, icon
   theme and daily-driver features**: backlog, promoted only after beta.
 - **LocalSend integration**: backlog, after v1.0.0. Share selected files with

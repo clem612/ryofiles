@@ -82,8 +82,50 @@ func TestServeRepliesToBadJSON(t *testing.T) {
 	}
 }
 
-func TestCancelStopsRunningRequest(t *testing.T) {
+type lockedBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (l *lockedBuffer) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *lockedBuffer) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
+}
+
+// startServe runs serve on a pipe so a test can stream requests and read
+// replies while it runs. The caller closes the writer to end the loop.
+func startServe(t *testing.T, handle func(context.Context, Request) (any, *APIError)) (*io.PipeWriter, *lockedBuffer, <-chan struct{}) {
+	t.Helper()
 	reader, writer := io.Pipe()
+	out := &lockedBuffer{}
+	done := make(chan struct{})
+	go func() {
+		serve(reader, out, handle)
+		close(done)
+	}()
+	return writer, out, done
+}
+
+// waitFor polls cond until it holds or the deadline passes.
+func waitFor(t *testing.T, cond func() bool, msg string) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatal(msg)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func TestCancelStopsRunningRequest(t *testing.T) {
 	started := make(chan struct{})
 	handle := func(ctx context.Context, req Request) (any, *APIError) {
 		if req.Cmd == "slow" {
@@ -93,12 +135,7 @@ func TestCancelStopsRunningRequest(t *testing.T) {
 		}
 		return struct{}{}, nil
 	}
-	var out bytes.Buffer
-	done := make(chan struct{})
-	go func() {
-		serve(reader, &out, handle)
-		close(done)
-	}()
+	writer, out, done := startServe(t, handle)
 
 	fmt.Fprintln(writer, `{"id":1,"cmd":"slow"}`)
 	select {
@@ -123,25 +160,7 @@ func TestCancelStopsRunningRequest(t *testing.T) {
 	}
 }
 
-type lockedBuffer struct {
-	mu sync.Mutex
-	b  bytes.Buffer
-}
-
-func (l *lockedBuffer) Write(p []byte) (int, error) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.b.Write(p)
-}
-
-func (l *lockedBuffer) String() string {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.b.String()
-}
-
 func TestCancelStopsQueuedRequest(t *testing.T) {
-	reader, writer := io.Pipe()
 	started := make(chan int, 16)
 	release := make(chan struct{})
 	handle := func(ctx context.Context, req Request) (any, *APIError) {
@@ -151,12 +170,7 @@ func TestCancelStopsQueuedRequest(t *testing.T) {
 		}
 		return struct{}{}, nil
 	}
-	out := &lockedBuffer{}
-	done := make(chan struct{})
-	go func() {
-		serve(reader, out, handle)
-		close(done)
-	}()
+	writer, out, done := startServe(t, handle)
 
 	for i := 1; i <= 20; i++ {
 		fmt.Fprintln(writer, `{"id":`+strconv.Itoa(i)+`,"cmd":"slow"}`)
@@ -171,13 +185,7 @@ func TestCancelStopsQueuedRequest(t *testing.T) {
 		}
 	}
 	fmt.Fprintln(writer, `{"id":99,"cmd":"cancel","cancelId":20}`)
-	deadline := time.Now().Add(3 * time.Second)
-	for !strings.Contains(out.String(), `"id":99`) {
-		if time.Now().After(deadline) {
-			t.Fatal("cancel reply was not written")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	waitFor(t, func() bool { return strings.Contains(out.String(), `"id":99`) }, "cancel reply was not written")
 	close(release)
 	writer.Close()
 	select {
@@ -219,5 +227,99 @@ func TestServeNoDataRaceOnOutput(t *testing.T) {
 	wg.Wait()
 	if len(replyIDs(out.String())) != 20 {
 		t.Fatalf("lost replies: %d", len(replyIDs(out.String())))
+	}
+}
+
+func replyByID(output string, id int) (Response, bool) {
+	scanner := bufio.NewScanner(strings.NewReader(output))
+	for scanner.Scan() {
+		var reply Response
+		if err := json.Unmarshal(scanner.Bytes(), &reply); err == nil && reply.ID == id {
+			return reply, true
+		}
+	}
+	return Response{}, false
+}
+
+func TestThumbnailsDoNotStarveListDir(t *testing.T) {
+	started := make(chan struct{}, 32)
+	release := make(chan struct{})
+	handle := func(ctx context.Context, req Request) (any, *APIError) {
+		if req.Cmd == "thumbnail" {
+			started <- struct{}{}
+			<-release
+		}
+		return struct{}{}, nil
+	}
+	writer, out, done := startServe(t, handle)
+
+	for i := 1; i <= 20; i++ {
+		fmt.Fprintf(writer, `{"id":%d,"cmd":"thumbnail"}`+"\n", i)
+	}
+	select {
+	case <-started:
+	case <-time.After(3 * time.Second):
+		t.Fatal("no thumbnail started")
+	}
+	fmt.Fprintln(writer, `{"id":99,"cmd":"listDir"}`)
+	waitFor(t, func() bool { return replyIDs(out.String())[99] }, "listDir waited behind thumbnails")
+	close(release)
+	writer.Close()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("serve did not finish")
+	}
+}
+
+func TestBulkCancelDrainsThumbnails(t *testing.T) {
+	started := make(chan struct{}, 32)
+	handle := func(ctx context.Context, req Request) (any, *APIError) {
+		if req.Cmd == "thumbnail" {
+			started <- struct{}{}
+			<-ctx.Done()
+			return nil, apiError(errCancelled, msgCancelled)
+		}
+		return struct{}{}, nil
+	}
+	writer, out, done := startServe(t, handle)
+
+	for i := 1; i <= 20; i++ {
+		fmt.Fprintf(writer, `{"id":%d,"cmd":"thumbnail"}`+"\n", i)
+	}
+	select {
+	case <-started:
+	case <-time.After(3 * time.Second):
+		t.Fatal("no thumbnail started")
+	}
+	fmt.Fprintln(writer, `{"id":99,"cmd":"cancel","cancelKind":"thumbnail"}`)
+	waitFor(t, func() bool { return len(replyIDs(out.String())) >= 21 }, "bulk cancel did not answer every request")
+	reply, ok := replyByID(out.String(), 99)
+	if !ok {
+		t.Fatal("no bulk cancel reply")
+	}
+	var result CancelResult
+	if err := json.Unmarshal(reply.Result, &result); err != nil || !result.Stopped {
+		t.Fatalf("bulk cancel result = %s (%v), want stopped", reply.Result, err)
+	}
+	writer.Close()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("serve did not finish")
+	}
+}
+
+func TestServeDrainsThumbnailsOnEOF(t *testing.T) {
+	var input strings.Builder
+	for i := 1; i <= 10; i++ {
+		fmt.Fprintf(&input, `{"id":%d,"cmd":"thumbnail"}`+"\n", i)
+	}
+	var out bytes.Buffer
+	serve(strings.NewReader(input.String()), &out, func(ctx context.Context, req Request) (any, *APIError) {
+		return struct{}{}, nil
+	})
+	if ids := replyIDs(out.String()); len(ids) != 10 {
+		t.Fatalf("got %d replies, want 10: %v", len(ids), ids)
 	}
 }

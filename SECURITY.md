@@ -68,10 +68,14 @@ What we assume:
    array, with `--` before user data where the tool supports it.
 3. Every path from QML is expanded and cleaned in one place before any disk
    access. Names are validated before use.
-4. Never parse a file's contents in the backend process. Image, video and PDF
-   decoders run in a sandbox with no network, a read-only view of the system,
-   one input file, one output directory, a cleared environment, a memory cap,
-   a CPU cap, a file-size cap and a wall-clock timeout.
+4. Untrusted C decoders never run in the backend process. Image, video and PDF
+   decoders that parse hostile bytes in C run in a sandbox with no network, a
+   read-only view of the system, one input file, one output directory, a
+   cleared environment, a memory cap, a CPU cap, a file-size cap and a
+   wall-clock timeout. The one exception is a still image that fits the fixed
+   caps (64 MiB, 2 MP, 1 MP for JPEG), decoded in process with Go's
+   memory-safe `image` packages. AVIF, video, PDF, animated WebP and oversized
+   stills still use the sandbox.
 5. If the sandbox cannot start, return an error and show the generic icon. Do
    not retry unsandboxed.
 6. Cache files live under `~/.cache`, never beside user files. Directories are
@@ -259,8 +263,10 @@ https://kde.org/announcements/frameworks/6/6.30.0
 
 1. QML sends a small JSON request. No filesystem work happens in a delegate.
 2. The Go backend validates and expands the request in one place.
-3. Thumbnails are generated in a bwrap sandbox with cleared environment and
-   hard resource limits, at most two at a time, with in-flight deduplication.
+3. Thumbnails are decoded in one of two bounded pools: small stills in process
+   with Go's `image` packages, and C decoders in a bwrap sandbox with a cleared
+   environment and hard resource limits. Both have six slots, a separate
+   visible-first queue and an 8 second deadline.
 4. Results go into a private 0700/0600 cache with metadata checks and failure
    markers.
 5. Operations refuse overwrite, use argv arrays, and prefer trash.
@@ -273,6 +279,63 @@ else's cache. We still use the spec's filename, metadata and permissions so
 the format stays familiar and auditable.
 
 ## Change log
+
+### 2026-12-01, small stills decode in process under fixed caps
+
+PNG, JPEG, GIF, BMP and static WebP that fit the caps now decode in the
+backend process with Go's memory-safe `image` packages instead of starting a
+sandboxed ffmpeg for every file. This is a deliberate, bounded exception to
+hard rule 4, not a fallback: AVIF, video, PDF, animated WebP and any file over
+the caps still go to the sandbox, and no C decoder ever runs unsandboxed.
+
+The caps are 64 MiB per file, 2 MP decoded for PNG/GIF/BMP/WebP and 1 MP for
+JPEG, where Go's decoder loses to ffmpeg. `DecodeConfig` runs before a pixel is
+allocated, `safeDecode` turns a decoder panic into a normal failure, and a
+context-aware reader stops a cancelled decode at its next read. The result is
+re-encoded to a PNG no larger than 4 MiB before it is cached. The route needs
+the extension and the leading bytes to agree, so a renamed file is refused.
+
+Why: process startup dominated small files. On the 12 core dev box a 128 px
+PNG took 1.1 to 1.5 ms in Go against 52 to 60 ms through the sandbox, and a
+0.7 MP JPEG took 63 ms against 181 ms. Above the caps ffmpeg wins, so large
+JPEGs get `-lowres 1` above 1 MP and `-lowres 2` above 4 MP, before `-i`.
+
+Thumbnails now have their own queue and workers, so a burst of previews can
+never occupy the pool that serves listings and operations. The queue is
+visible-first and bounded at 1024 jobs, with one render per key, 8 thumbnail
+workers, 6 in-process slots and 6 sandbox slots. A bulk
+`cancelKind: "thumbnail"` stops queued and running work; a cancelled Go decode
+stops at its next read instead of finishing the file.
+
+A cache hit no longer reads the whole PNG. The entry is opened with
+`O_NOFOLLOW`, checked by fstat on the handle, and only chunk headers and tEXt
+payloads are read, with the tEXt CRC verified and IDAT skipped. Eviction uses
+an in-memory index of size and last use, loaded once, so a cold folder does
+not rescan the directory every 64 writes. The index is an optimization only: a
+missing entry is added on the next hit or write, and a file that is already
+gone frees its entry when eviction reaches it.
+
+A source is opened with `O_NONBLOCK` and checked by fstat, so a path swapped
+for a FIFO between the directory listing and the open cannot stall a worker.
+
+Tests: `decode_test.go` covers the format table, magic mismatches, the pixel
+and file caps, animated WebP, CMYK and 16 bit, animated GIF, EXIF orientation
+1 to 8, cancel, panic recovery and fuzzing. `exif_test.go` covers both byte
+orders, malformed TIFF and fuzzing. `cacheindex_test.go` covers LRU, the byte
+cap, drift and the first load. `pngmeta_test.go` proves the streaming reader
+agrees with the in-memory reader, skips IDAT, and rejects a bad tEXt CRC or a
+truncated file. `thumbnailqueue_test.go` covers the two lanes, bounds, close
+and drain. Serve tests cover starvation, bulk cancel and EOF. The full suite
+and `-race` pass.
+
+Measured cold at 128 px on the 12 core dev box: 1456 wallpapers in 44 to 52 s
+at 6 sandbox slots (about 33 ms per file), 1833 small pins in 18 to 21 s at 6
+Go slots (about 10 ms per file), the first 60 wallpapers in 1.3 to 1.8 s, and
+the first 60 pins in 0.45 to 0.66 s. Warm protocol hits average 0.06 ms. Peak
+tree RSS was about 650 MB for the wallpaper folder and 270 MB for the pins.
+Dolphin's Qt decoder path measured 3.1 ms per wallpaper at 8 threads on the
+same 100 copied files. The remaining gap is the sandboxed process per large
+image, which the deferred persistent decoder worker would remove.
 
 ### 2026-11-29, decoder output is read without following links (OB-028)
 
@@ -387,13 +450,16 @@ byte PNG signature, Google's WebP container specification for `RIFF` plus
 BITMAPFILEHEADER documentation for `BM` (`0x4d42`), and the existing `%PDF-`
 check. The five families are PNG, WebP, GIF, BMP and PDF.
 
-PENDING, retry later: JPEG, AVIF and the video containers (MP4/MOV, MKV/WebM,
-AVI). Their signatures need deeper parsing, such as ISO-BMFF brands or EBML
-DocType, that was not verified from primary sources here. Those extensions
-keep the old extension-only behavior. `TestSourceMatchesDecoder` pins verified
-families and the pending passthrough; `TestThumbnailRefusesMismatchedContent`
-proves a fake `.png` is refused early. Against the previous code that file
-reached the decoder. `go test -count=1 ./...` passes.
+JPEG joined the checked families on 2026-12-01: a JPEG starts with the SOI
+marker `ff d8`, followed by another marker that starts with `ff`, so
+`ff d8 ff` is the documented prefix. AVIF and the video containers
+(MP4/MOV, MKV/WebM, AVI) are still pending. Their signatures need deeper
+parsing, such as ISO-BMFF brands or EBML DocType, that was not verified from
+primary sources here. Those extensions keep the old extension-only behavior.
+`TestSourceMatchesDecoder` pins verified families and the pending
+passthrough; `TestThumbnailRefusesMismatchedContent` proves a fake `.png` is
+refused early. Against the previous code that file reached the decoder.
+`go test -count=1 ./...` passes.
 
 ### 2026-11-29, process-count cap is pending (F8)
 
