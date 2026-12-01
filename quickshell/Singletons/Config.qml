@@ -4,7 +4,6 @@ import Lithic
 import "../lib/viewsize.js" as ViewSize
 
 QtObject {
-    readonly property string appName: "ryofiles"
     readonly property string version: "0.13.0"
 
     property string viewSize: "normal"

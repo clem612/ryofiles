@@ -28,10 +28,6 @@ function advance(tasks, id, amount) {
     });
 }
 
-function setTotal(tasks, id, total) {
-    return update(tasks, id, task => Object.assign({}, task, { total: total || 0 }));
-}
-
 function finish(tasks, id, ok, now) {
     return update(tasks, id, task => Object.assign({}, task, {
         done: ok && task.total > 0 ? task.total : task.done,
@@ -94,19 +90,12 @@ function tracked(command) {
     return command === "copy" || command === "move" || command === "trash";
 }
 
-function summary(tasks) {
-    return {
-        active: tasks.filter(task => !task.finished).length,
-        failed: tasks.filter(task => task.failed).length
-    };
-}
-
 if (typeof module !== "undefined" && module.exports) {
     module.exports = {
-        start: start, advance: advance, setTotal: setTotal, finish: finish,
+        start: start, advance: advance, finish: finish,
         remove: remove, clearCompleted: clearCompleted, prune: prune,
         partition: partition, ratio: ratio, count: count, elapsed: elapsed,
-        tracked: tracked, summary: summary, collapsedLimit: collapsedLimit,
+        tracked: tracked, collapsedLimit: collapsedLimit,
         rowHeight: rowHeight
     };
 }
