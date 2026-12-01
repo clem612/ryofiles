@@ -743,22 +743,31 @@ DesignScope {
             height: Math.max(0, parent.height - window.fieldHeight - window.toolbarGap)
             spacing: window.sidebarGap
 
+            // One place for the rail bindings, so the inline and drawer
+            // copies cannot drift apart.
+            component PlacesRail: Sidebar {
+                property bool closeOnNavigate: false
+                currentPath: window.currentPath
+                searchText: window.searchText
+                devices: window.devices
+                tasks: window.tasks
+                onNavigate: path => {
+                    window.navigate(path);
+                    if (closeOnNavigate) nav.drawerOpen = false;
+                }
+                onSearchChanged: text => window.searchText = text
+                onDismissTask: id => window.dismissTask(id)
+                onClearCompleted: window.clearCompletedTasks()
+            }
+
             Item {
                 width: nav.width
                 height: parent.height
                 clip: true
 
-                Sidebar {
+                PlacesRail {
                     id: placesSidebar
                     anchors.fill: parent
-                    currentPath: window.currentPath
-                    searchText: window.searchText
-                    devices: window.devices
-                    tasks: window.tasks
-                    onNavigate: path => window.navigate(path)
-                    onSearchChanged: text => window.searchText = text
-                    onDismissTask: id => window.dismissTask(id)
-                    onClearCompleted: window.clearCompletedTasks()
                 }
             }
 
@@ -841,19 +850,29 @@ DesignScope {
                         // The list: rows laid out two across, each sized to
                         // the size ladder's icon plus a fixed inset, so wide
                         // panes no longer leave a tall half-empty row.
-                        GridView {
-                            id: fileList
-                            visible: !window.gridView
-                            readonly property var sizing: Config.listMetrics(width)
+                        //
+                        // Both views share their frame and model here, so a
+                        // metric change cannot leave one behind. cacheBuffer
+                        // keeps one screen of tiles alive above and below the
+                        // viewport, so scrolling back does not rebuild every
+                        // delegate and re-request every preview.
+                        component FileListing: GridView {
+                            required property var sizing
                             anchors.fill: parent
                             clip: true
                             leftMargin: Config.viewMetrics.gap
                             rightMargin: 0
                             topMargin: 4
                             cacheBuffer: Math.max(0, height * 2)
-                            cellWidth: fileList.sizing.cellWidth
-                            cellHeight: fileList.sizing.cellHeight
+                            cellWidth: sizing.cellWidth
+                            cellHeight: sizing.cellHeight
                             model: window.shownFiles
+                        }
+
+                        FileListing {
+                            id: fileList
+                            visible: !window.gridView
+                            sizing: Config.listMetrics(width)
                             delegate: FileListItem {
                                 width: fileList.cellWidth
                                 rowHeight: fileList.cellHeight
@@ -865,25 +884,13 @@ DesignScope {
                             }
                         }
 
-                        GridView {
+                        FileListing {
                             id: fileGrid
                             visible: window.gridView
-                            readonly property var sizing: Config.gridMetrics(width)
-                            anchors.fill: parent
-                            clip: true
-                            leftMargin: Config.viewMetrics.gap
-                            rightMargin: 0
-                            topMargin: 4
-                            // Keep one screen of tiles alive above and below
-                            // the viewport, so scrolling back does not rebuild
-                            // every delegate and re-request every preview.
-                            cacheBuffer: Math.max(0, height * 2)
+                            sizing: Config.gridMetrics(width)
                             // Dolphin's grid rule: pick a column count, then
                             // spread the leftover width over the columns so
                             // no size leaves a half-empty last column.
-                            cellWidth: fileGrid.sizing.cellWidth
-                            cellHeight: fileGrid.sizing.cellHeight
-                            model: window.shownFiles
                             delegate: FileGridItem {
                                 isSelected: window.isSelectedPath(modelData.path)
                                 onPicked: (path, modifiers) => window.pickFile(path, modifiers)
@@ -976,21 +983,11 @@ DesignScope {
                     easing.type: Easing.OutCubic
                 }
             }
-            Sidebar {
+            PlacesRail {
                 id: drawerSidebar
                 anchors.fill: parent
                 showBrand: true
-                currentPath: window.currentPath
-                searchText: window.searchText
-                devices: window.devices
-                tasks: window.tasks
-                onNavigate: path => {
-                    window.navigate(path);
-                    nav.drawerOpen = false;
-                }
-                onSearchChanged: text => window.searchText = text
-                onDismissTask: id => window.dismissTask(id)
-                onClearCompleted: window.clearCompletedTasks()
+                closeOnNavigate: true
             }
         }
 
