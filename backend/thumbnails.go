@@ -257,40 +257,59 @@ func thumbnailForContext(ctx context.Context, path string, size int) (ThumbnailR
 	return flight.result, flight.err
 }
 
-// cachedThumbnail accepts a cache file only when it is a regular, private,
-// owned file with metadata that still matches the source.
-func cachedThumbnail(normal, key, uri string, info os.FileInfo) (string, bool) {
-	path, ok := cachePath(normal, key)
+// cacheEntryInfo returns the cache path and its metadata after the checks
+// shared by hits and failure markers: a regular private file owned by this
+// user. Each caller applies its own lifetime policy before reading.
+func cacheEntryInfo(root, key string) (string, os.FileInfo, bool) {
+	path, ok := cachePath(root, key)
 	if !ok {
-		return "", false
+		return "", nil, false
 	}
 	stat, err := os.Lstat(path)
 	if err != nil || !stat.Mode().IsRegular() || stat.Mode().Perm() != 0o600 {
-		return "", false
+		return "", nil, false
 	}
 	if raw, ok := stat.Sys().(*syscall.Stat_t); ok && raw.Uid != uint32(os.Getuid()) {
+		return "", nil, false
+	}
+	return path, stat, true
+}
+
+// cacheMetadataMatches reads the generated PNG and checks the metadata that
+// ties it to the source file. Seconds are in the spec, but two same-size edits
+// in one second would otherwise keep showing the old pixels. New entries also
+// carry the nanosecond value; older entries without it are still accepted.
+func cacheMetadataMatches(path, uri string, info os.FileInfo) bool {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	meta, err := readPNGMetadata(data)
+	if err != nil {
+		return false
+	}
+	mtime := strconv.FormatInt(info.ModTime().Unix(), 10)
+	size := strconv.FormatInt(info.Size(), 10)
+	if !metadataMatches(meta, uri, mtime, size) {
+		return false
+	}
+	if nano, ok := meta["X-Ryofiles::MTimeNano"]; ok && nano != strconv.FormatInt(info.ModTime().UnixNano(), 10) {
+		return false
+	}
+	return true
+}
+
+// cachedThumbnail accepts a cache file only when it is a regular, private,
+// owned file with metadata that still matches the source.
+func cachedThumbnail(normal, key, uri string, info os.FileInfo) (string, bool) {
+	path, stat, ok := cacheEntryInfo(normal, key)
+	if !ok {
 		return "", false
 	}
 	if stat.Size() == 0 || stat.Size() > maxCachedPNG {
 		return "", false
 	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return "", false
-	}
-	meta, err := readPNGMetadata(data)
-	if err != nil {
-		return "", false
-	}
-	mtime := strconv.FormatInt(info.ModTime().Unix(), 10)
-	size := strconv.FormatInt(info.Size(), 10)
-	if !metadataMatches(meta, uri, mtime, size) {
-		return "", false
-	}
-	// Seconds are in the spec, but two same-size edits in one second would
-	// otherwise keep showing the old pixels. New entries also carry the
-	// nanosecond value; older entries without it are still accepted.
-	if nano, ok := meta["X-Ryofiles::MTimeNano"]; ok && nano != strconv.FormatInt(info.ModTime().UnixNano(), 10) {
+	if !cacheMetadataMatches(path, uri, info) {
 		return "", false
 	}
 	return path, true
@@ -426,38 +445,15 @@ func writeFailRecord(failed, key, uri string, info os.FileInfo) {
 }
 
 func failRecorded(failed, key, uri string, info os.FileInfo) bool {
-	path, ok := cachePath(failed, key)
+	path, stat, ok := cacheEntryInfo(failed, key)
 	if !ok {
-		return false
-	}
-	stat, err := os.Lstat(path)
-	if err != nil || !stat.Mode().IsRegular() || stat.Mode().Perm() != 0o600 {
-		return false
-	}
-	if raw, ok := stat.Sys().(*syscall.Stat_t); ok && raw.Uid != uint32(os.Getuid()) {
 		return false
 	}
 	if time.Since(stat.ModTime()) >= failRecordTTL {
 		os.Remove(path)
 		return false
 	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return false
-	}
-	meta, err := readPNGMetadata(data)
-	if err != nil {
-		return false
-	}
-	mtime := strconv.FormatInt(info.ModTime().Unix(), 10)
-	size := strconv.FormatInt(info.Size(), 10)
-	if !metadataMatches(meta, uri, mtime, size) {
-		return false
-	}
-	if nano, ok := meta["X-Ryofiles::MTimeNano"]; ok && nano != strconv.FormatInt(info.ModTime().UnixNano(), 10) {
-		return false
-	}
-	return true
+	return cacheMetadataMatches(path, uri, info)
 }
 
 // pruneThumbnails keeps both cache areas bounded. Hidden temporary files are
