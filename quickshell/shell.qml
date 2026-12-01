@@ -14,35 +14,23 @@ import Lithic
 import Ryoku.Ui.Singletons
 
 ShellRoot {
+    id: root
+
     readonly property string configHome: Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")
     readonly property string cacheHome: Quickshell.env("XDG_CACHE_HOME") || (Quickshell.env("HOME") + "/.cache")
 
     // The look follows the files Lithic resolves it from, the way the Hub does:
     // style, palette, light/dark, contrast, tint and design are the desktop's.
-    FileView {
-        path: configHome + "/ryoku/shell.json"
+    component PaletteFile: FileView {
         watchChanges: true
         printErrors: false
         onFileChanged: Lithic.reload()
     }
-    FileView {
-        path: configHome + "/ryoku/theme.json"
-        watchChanges: true
-        printErrors: false
-        onFileChanged: Lithic.reload()
-    }
-    FileView {
-        path: cacheHome + "/ryoku/colors.json"
-        watchChanges: true
-        printErrors: false
-        onFileChanged: Lithic.reload()
-    }
-    FileView {
-        path: configHome + "/ryoku/matugen.json"
-        watchChanges: true
-        printErrors: false
-        onFileChanged: Lithic.reload()
-    }
+
+    PaletteFile { path: root.configHome + "/ryoku/shell.json" }
+    PaletteFile { path: root.configHome + "/ryoku/theme.json" }
+    PaletteFile { path: root.cacheHome + "/ryoku/colors.json" }
+    PaletteFile { path: root.configHome + "/ryoku/matugen.json" }
 
     Component.onCompleted: Quickshell.watchFiles = !Quickshell.shellDir.startsWith(
         (Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME") + "/.config") + "/quickshell/")
