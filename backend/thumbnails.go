@@ -83,10 +83,10 @@ func thumbnailDirs() (string, string, *APIError) {
 	return normal, failed, nil
 }
 
-// thumbnailKey is the MD5 of the canonical file URI, as the freedesktop
-// thumbnail standard specifies. Validity is checked through PNG metadata.
 // removeLegacyCache drops flat PNGs from the old unsandboxed cache layout.
-// They are 32 hex characters plus .png and live at the old cache root.
+// They are 32 hex characters plus .png and live at the old cache root. The
+// current layout never reads them, and the old decoder was not sandboxed, so
+// they are removed instead of migrated.
 func removeLegacyCache(root string) {
 	entries, err := os.ReadDir(root)
 	if err != nil {
@@ -103,6 +103,8 @@ func removeLegacyCache(root string) {
 	}
 }
 
+// thumbnailKey is the MD5 of the canonical file URI, as the freedesktop
+// thumbnail standard specifies. Validity is checked through PNG metadata.
 func thumbnailKey(path string) string {
 	sum := md5.Sum([]byte(fileURI(path)))
 	return hex.EncodeToString(sum[:])
