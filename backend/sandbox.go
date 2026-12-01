@@ -14,6 +14,9 @@ const (
 	sandboxMemory = "1073741824"
 	sandboxFiles  = "8388608"
 	sandboxCPU    = "10"
+	// Each tmpfs mount is capped separately; bwrap's default /dev/shm is
+	// several GiB.
+	sandboxTmpfsBytes = "67108864"
 )
 
 // sandboxReady reports whether a decoder can run inside a sandbox. We never
@@ -102,9 +105,9 @@ func sandboxProcess(ctx context.Context, program string, args []string, source, 
 		// so cap it at 64 MiB with a size-limited tmpfs on top.
 		// OB-019: --size is consumed by one --tmpfs, so /tmp needs its own.
 		"--dev", "/dev",
-		"--size", "67108864",
+		"--size", sandboxTmpfsBytes,
 		"--tmpfs", "/dev/shm",
-		"--size", "67108864",
+		"--size", sandboxTmpfsBytes,
 		"--tmpfs", "/tmp",
 		"--setenv", "PATH", sandboxPATH,
 		"--setenv", "HOME", "/out",

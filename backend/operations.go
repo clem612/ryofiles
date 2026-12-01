@@ -11,12 +11,19 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+const (
+	maxNameBytes     = 255
+	copyBufferBytes  = 32 * 1024
+	readlinkBufBytes = 4096
+	headerProbeBytes = 512
+)
+
 // validNewName rejects names that could escape the parent directory.
 func validNewName(name string) *APIError {
 	if strings.TrimSpace(name) == "" {
 		return apiError(errBadName, msgEnterName)
 	}
-	if name == "." || name == ".." || strings.ContainsAny(name, "/\\\x00") || len(name) > 255 {
+	if name == "." || name == ".." || strings.ContainsAny(name, "/\\\x00") || len(name) > maxNameBytes {
 		return apiError(errBadName, msgBadName)
 	}
 	return nil
@@ -211,7 +218,7 @@ func safeLinkTarget(relative, target string) bool {
 // copyWithContext checks cancellation between reads so a long file copy can
 // stop at a bounded granularity without wrapping the reader.
 func copyWithContext(ctx context.Context, dst io.Writer, src io.Reader) error {
-	buf := make([]byte, 32*1024)
+	buf := make([]byte, copyBufferBytes)
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -244,7 +251,7 @@ func copyPathAt(ctx context.Context, dirFd int, name string, root *os.Root, rela
 
 	switch mode {
 	case unix.S_IFLNK:
-		buf := make([]byte, 4096)
+		buf := make([]byte, readlinkBufBytes)
 		n, err := unix.Readlinkat(dirFd, name, buf)
 		if err != nil {
 			return err
@@ -406,7 +413,7 @@ func unsafeToOpen(ctx context.Context, path string) (string, *APIError) {
 		return refuse()
 	}
 	defer file.Close()
-	buf := make([]byte, 512)
+	buf := make([]byte, headerProbeBytes)
 	n, err := file.Read(buf)
 	if err != nil && n == 0 {
 		return refuse()
