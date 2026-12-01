@@ -27,6 +27,17 @@ const (
 	maxPNGText  = 16 * 1024
 )
 
+// pngChunkLength reads and bounds checks the chunk header at offset, which
+// must have room for the 12 byte header. The reader and the writer must agree
+// on what a chunk may claim before either touches its payload.
+func pngChunkLength(data []byte, offset int) (int, bool) {
+	length := int(binary.BigEndian.Uint32(data[offset : offset+4]))
+	if length < 0 || length > maxPNGChunk || offset+12+length > len(data) {
+		return 0, false
+	}
+	return length, true
+}
+
 // readPNGMetadata reads tEXt chunks only. It does not decode pixels, so a
 // hostile PNG cannot reach an image decoder here. Lengths are checked before
 // every slice, and the work is bounded.
@@ -36,8 +47,8 @@ func readPNGMetadata(data []byte) (map[string]string, error) {
 	}
 	meta := make(map[string]string)
 	for offset := len(pngSignature); offset+12 <= len(data); {
-		length := int(binary.BigEndian.Uint32(data[offset : offset+4]))
-		if length < 0 || length > maxPNGChunk || offset+12+length > len(data) {
+		length, ok := pngChunkLength(data, offset)
+		if !ok {
 			return nil, errors.New("bad PNG chunk")
 		}
 		want := binary.BigEndian.Uint32(data[offset+8+length : offset+12+length])
@@ -94,8 +105,8 @@ func writePNGMetadata(data []byte, values map[string]string) ([]byte, error) {
 
 	iend := -1
 	for offset := len(pngSignature); offset+12 <= len(data); {
-		length := int(binary.BigEndian.Uint32(data[offset : offset+4]))
-		if length > maxPNGChunk || offset+12+length > len(data) {
+		length, ok := pngChunkLength(data, offset)
+		if !ok {
 			return nil, errors.New("bad PNG chunk")
 		}
 		if string(data[offset+4:offset+8]) == "IEND" {
