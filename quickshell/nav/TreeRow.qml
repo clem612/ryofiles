@@ -1,6 +1,5 @@
 // One row in the Places sidebar tree: a group header ("Places") or a place
-// row ("Home"). It stays here because the Hub row lacks this tree's full-width
-// RTL washes. Called by Sidebar.qml.
+// row ("Home"). Called by Sidebar.qml.
 
 import QtQuick
 import QtQuick.Templates as T

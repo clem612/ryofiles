@@ -28,7 +28,6 @@ DesignScope {
     LayoutMirroring.childrenInherit: true
 
     // ── SPACING: change these numbers to change the gaps ───────────────
-    // (a "gap" here is the empty space between two things)
     readonly property real windowPadding: FrameMetrics.windowPadding
     readonly property real toolbarGap: FrameMetrics.toolbarGap
     readonly property real sidebarGap: FrameMetrics.sidebarGap
