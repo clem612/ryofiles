@@ -76,3 +76,12 @@ func okResponse(id int, result any) ([]byte, error) {
 func errorResponse(id int, err *APIError) ([]byte, error) {
 	return encodeResponse(Response{ID: id, OK: false, Code: err.Code, Error: err.Message})
 }
+
+// replyLine is the one place that decides between the ok and error envelope.
+// Callers own the output writer, its lock and stderr routing.
+func replyLine(id int, result any, apiErr *APIError) ([]byte, error) {
+	if apiErr != nil {
+		return errorResponse(id, apiErr)
+	}
+	return okResponse(id, result)
+}

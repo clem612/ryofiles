@@ -48,13 +48,7 @@ func serve(in io.Reader, out io.Writer, handle func(context.Context, Request) (a
 	var output sync.Mutex
 
 	reply := func(id int, result any, apiErr *APIError) {
-		var line []byte
-		var err error
-		if apiErr != nil {
-			line, err = errorResponse(id, apiErr)
-		} else {
-			line, err = okResponse(id, result)
-		}
+		line, err := replyLine(id, result, apiErr)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			return

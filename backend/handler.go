@@ -52,12 +52,9 @@ func HandleContext(ctx context.Context, req Request) (any, *APIError) {
 func HandleLine(line string) ([]byte, error) {
 	req, parseErr := parseRequest(line)
 	if parseErr != nil {
-		return errorResponse(req.ID, parseErr)
+		return replyLine(req.ID, nil, parseErr)
 	}
 
 	result, apiErr := Handle(req)
-	if apiErr != nil {
-		return errorResponse(req.ID, apiErr)
-	}
-	return okResponse(req.ID, result)
+	return replyLine(req.ID, result, apiErr)
 }
