@@ -97,10 +97,7 @@ func deviceKind(item lsblkDevice) string {
 	if item.Tran == "nvme" || !item.Rota {
 		return "ssd"
 	}
-	if item.Rota {
-		return "hdd"
-	}
-	return "drive"
+	return "hdd"
 }
 
 // devicesFromJSON turns lsblk's tree into a flat list. It is separate so the
