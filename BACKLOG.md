@@ -128,6 +128,40 @@ The rule still applies: a feature lands with a test or a measurement, not a wish
 - accessible names, keyboard focus and screen-reader labels
 - design-preview parity checks
 
+## Thumbnail performance
+
+Measured 2026-12-01 on the 12 core dev box, cold cache unless stated. Warm is
+always about 2 ms. Dolphin feels instant mostly because it reads the shared
+freedesktop cache, which already had 3179 entries and covered 20 of 20 sample
+wallpapers. Ryofiles keeps its own cache on purpose, so it does that work
+again.
+
+- 8 webp wallpapers: 70 ms/file with 2 decoders, 33 ms/file with 4
+- 8 large jpg photos: 149 ms/file with 2 decoders, 111 ms/file with 4
+- 8 tiny 16 px icons: 31 ms/file, so the floor is process startup, not pixels
+- one 1080p HEVC video: 126 to 321 ms per file
+- cache is capped at 1024 entries and prunes the oldest on every render. The
+  wallpaper folder alone has 1447 files, so a revisit is cold again
+- grid modes can show 288 px previews but `Backend.qml` always requests 128,
+  and the cache key ignores size
+
+Order of work, each its own change with a measurement:
+
+1. raise the cache cap and prune by total bytes (about 512 MB) instead of entry
+   count
+2. raise concurrent decoders from 2 to 4
+3. let a cache hit answer without taking a decoder slot
+4. request previews for visible tiles plus a small margin instead of the whole
+   `cacheBuffer`
+5. persistent sandboxed decoder worker, which removes the startup floor. A
+   security sensitive redesign, so it needs its own review
+6. put the requested size in the cache key and request the real grid size
+
+Reading the shared KDE cache is not on this list. It would look instant, but it
+means trusting pixels decoded by another process, which contradicts the rule
+that Qt only loads PNGs Ryofiles generated. Revisit only with an explicit
+decision and a full decode and re-encode in Go.
+
 ## Packaging
 
 - network shares such as SMB and NFS
