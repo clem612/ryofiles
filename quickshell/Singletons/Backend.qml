@@ -103,41 +103,42 @@ Singleton {
         return true;
     }
 
-    function listDir(path) {
+    // One place for the id, the pending entry and the submit, in that order.
+    // Cancel and its reply rely on the entry existing before the request is
+    // written, so every command goes through here.
+    function _send(kind, fields, pending) {
         const id = backend._nextId++;
-        backend._pending[id] = { kind: Protocol.kinds.listDir, path: path || "" };
-        backend._submit(id, Protocol.kinds.listDir, { id: id, cmd: Protocol.kinds.listDir, path: path || "" });
+        const request = Object.assign({ id: id, cmd: kind }, fields);
+        backend._pending[id] = Object.assign({ kind: kind }, pending);
+        backend._submit(id, kind, request);
+    }
+
+    function listDir(path) {
+        const clean = path || "";
+        backend._send(Protocol.kinds.listDir, { path: clean }, { path: clean });
     }
 
     // Whole disks and partitions are the only rows the sidebar can act on;
     // the backend drops loop and RAM devices before replying.
     function devices(callback) {
-        const id = backend._nextId++;
-        backend._pending[id] = { kind: Protocol.kinds.devices, callback: callback };
-        backend._submit(id, Protocol.kinds.devices, { id: id, cmd: Protocol.kinds.devices });
+        backend._send(Protocol.kinds.devices, {}, { callback: callback });
     }
 
     // One request for many paths, so a folder of 5000 files costs one batch.
     function stat(paths, callback) {
-        const id = backend._nextId++;
-        backend._pending[id] = { kind: Protocol.kinds.stat, callback: callback };
-        backend._submit(id, Protocol.kinds.stat, { id: id, cmd: Protocol.kinds.stat, paths: paths });
+        backend._send(Protocol.kinds.stat, { paths: paths }, { callback: callback });
     }
 
     // The desktop Trash directory is owned by the backend, which also uses it
     // to confine permanent deletes.
     function trashPath(callback) {
-        const id = backend._nextId++;
-        backend._pending[id] = { kind: Protocol.kinds.trashPath, callback: callback };
-        backend._submit(id, Protocol.kinds.trashPath, { id: id, cmd: Protocol.kinds.trashPath });
+        backend._send(Protocol.kinds.trashPath, {}, { callback: callback });
     }
 
     // Recursive sizes for folders, batched like stat. The backend walks the
     // tree and honours cancellation, so this never blocks the request queue.
     function folderSize(paths, callback) {
-        const id = backend._nextId++;
-        backend._pending[id] = { kind: Protocol.kinds.folderSize, callback: callback };
-        backend._submit(id, Protocol.kinds.folderSize, { id: id, cmd: Protocol.kinds.folderSize, paths: paths });
+        backend._send(Protocol.kinds.folderSize, { paths: paths }, { callback: callback });
     }
 
     // On-demand thumbnail. The cache lives in the backend; this QML map only
@@ -148,9 +149,9 @@ Singleton {
             if (callback) callback(cached);
             return;
         }
-        const id = backend._nextId++;
-        backend._pending[id] = { kind: Protocol.kinds.thumbnail, path: path, callback: callback };
-        backend._submit(id, Protocol.kinds.thumbnail, { id: id, cmd: Protocol.kinds.thumbnail, path: path, size: 128 });
+        backend._send(Protocol.kinds.thumbnail,
+            { path: path, size: 128 },
+            { path: path, callback: callback });
     }
 
     // A cached file can be pruned while the app is open. Drop the stale path
@@ -172,26 +173,19 @@ Singleton {
         }
         for (const id of ids) {
             delete backend._pending[id];
-            const replyId = backend._nextId++;
-            backend._pending[replyId] = { kind: Protocol.kinds.cancel };
-            backend._submit(replyId, Protocol.kinds.cancel, { id: replyId, cmd: Protocol.kinds.cancel, cancelId: id });
+            backend._send(Protocol.kinds.cancel, { cancelId: id });
         }
     }
 
     // A write operation. The callback receives (ok, code, message) so the
     // caller can close a dialog or show the failure.
     function operation(cmd, fields, callback) {
-        const id = backend._nextId++;
-        backend._pending[id] = { kind: Protocol.kinds.operation, callback: callback };
-        const request = { id: id, cmd: cmd };
-        for (const key in fields) request[key] = fields[key];
-        backend._submit(id, Protocol.kinds.operation, request);
+        const request = Object.assign({ cmd: cmd }, fields);
+        backend._send(Protocol.kinds.operation, request, { callback: callback });
     }
 
     function ping() {
-        const id = backend._nextId++;
-        backend._pending[id] = { kind: Protocol.kinds.ping };
-        backend._submit(id, Protocol.kinds.ping, { id: id, cmd: Protocol.kinds.ping });
+        backend._send(Protocol.kinds.ping, {});
     }
 
     // StdioCollector keeps the whole stream, so consume only the new slice.
