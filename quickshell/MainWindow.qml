@@ -42,12 +42,12 @@ DesignScope {
 
     readonly property real sidebarExpandedWidth: FrameMetrics.sidebarTreeWidth
     readonly property int headInset: LithicTokens.size.headerSide
-    // One text style for every piece of text in the file header — the Hub
+    // One text style for every piece of text in the file header, the Hub
     // masthead's role: small mono, uppercase, tracked.
     readonly property string headerTextRole: "monoSm"
     readonly property real headerTextTracking: 1.4
     readonly property int headerTextLine: LithicTokens.type.monoSm.line
-    // Title line, an 8px gap, then the ruler — the Hub's tick-ruler spacing.
+    // Title line, an 8px gap, then the ruler: the Hub's tick-ruler spacing.
     readonly property real fileHeaderHeight: LithicTokens.size.headerTop
         + headerTextLine + LithicTokens.space.s2 + 7 + 2
 
@@ -615,7 +615,7 @@ DesignScope {
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 0
 
-                // Nav group — the toggle is always present: it opens the
+                // Nav group: the toggle is always present. It opens the
                 // Compact drawer and closes the tree in Wide and Medium.
                 // The hairline after it belongs to Expanded only.
                 Row {
@@ -683,7 +683,7 @@ DesignScope {
 
                 Item { width: window.toolbarGroupGap; height: 1 }
 
-                // Action group — sort, view layout, menu.
+                // Action group: sort, view layout, menu.
                 Row {
                     id: actionGroup
                     anchors.verticalCenter: parent.verticalCenter
