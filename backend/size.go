@@ -4,9 +4,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
-	"os"
 	"path/filepath"
-	"strings"
 )
 
 // folderSizes sums the contents of directories in one batched request. A
@@ -14,27 +12,15 @@ import (
 // data is in here". The walk does not follow symlinks and is cancellable, so a
 // large folder never blocks the request queue.
 func folderSizes(ctx context.Context, paths []string) (FolderSizeResult, *APIError) {
-	if len(paths) == 0 {
-		return FolderSizeResult{}, apiError(errBadRequest, msgNoPaths)
-	}
-	if len(paths) > maxStatPaths {
-		return FolderSizeResult{}, apiError(errBadRequest, msgTooManyPaths)
+	if err := checkBatch(paths); err != nil {
+		return FolderSizeResult{}, err
 	}
 
 	result := FolderSizeResult{Sizes: make([]FolderSize, 0, len(paths))}
 	for _, path := range paths {
-		if strings.Contains(path, "\x00") {
-			result.Sizes = append(result.Sizes, FolderSize{Path: path, Error: msgBadPath})
-			continue
-		}
-		clean, pathErr := expandPath(path)
-		if pathErr != nil {
-			result.Sizes = append(result.Sizes, FolderSize{Path: path, Error: pathErr.Message})
-			continue
-		}
-		info, err := os.Stat(clean)
-		if err != nil {
-			result.Sizes = append(result.Sizes, FolderSize{Path: clean, Error: msgCouldNotRead})
+		clean, info, rowErr := resolveBatchPath(path)
+		if rowErr != "" {
+			result.Sizes = append(result.Sizes, FolderSize{Path: clean, Error: rowErr})
 			continue
 		}
 		if !info.IsDir() {
@@ -43,7 +29,7 @@ func folderSizes(ctx context.Context, paths []string) (FolderSizeResult, *APIErr
 		}
 
 		size, files, folders := int64(0), 0, 0
-		err = filepath.WalkDir(clean, func(path string, entry fs.DirEntry, walkErr error) error {
+		err := filepath.WalkDir(clean, func(path string, entry fs.DirEntry, walkErr error) error {
 			if walkErr != nil {
 				return walkErr
 			}

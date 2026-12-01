@@ -11,30 +11,48 @@ import (
 // A batch is bounded so one request cannot make us stat an unbounded list.
 const maxStatPaths = 2048
 
+// checkBatch rejects an empty or oversized path batch. The two batch handlers
+// return different result types, so the caller supplies its own empty value.
+func checkBatch(paths []string) *APIError {
+	if len(paths) == 0 {
+		return apiError(errBadRequest, msgNoPaths)
+	}
+	if len(paths) > maxStatPaths {
+		return apiError(errBadRequest, msgTooManyPaths)
+	}
+	return nil
+}
+
+// resolveBatchPath expands and stats one path in a batch. It returns the path
+// and error message a result entry records; info is nil when rowErr is set. A
+// bad entry is reported on its own row and never fails the batch.
+func resolveBatchPath(path string) (string, os.FileInfo, string) {
+	if strings.Contains(path, "\x00") {
+		return path, nil, msgBadPath
+	}
+	clean, err := expandPath(path)
+	if err != nil {
+		return path, nil, err.Message
+	}
+	info, statErr := os.Stat(clean)
+	if statErr != nil {
+		return clean, nil, msgCouldNotRead
+	}
+	return clean, info, ""
+}
+
 // statPaths reads metadata for a batch of paths in one request. One bad path
 // is reported on that entry alone; it never fails the whole batch.
 func statPaths(paths []string) (StatResult, *APIError) {
-	if len(paths) == 0 {
-		return StatResult{}, apiError(errBadRequest, msgNoPaths)
-	}
-	if len(paths) > maxStatPaths {
-		return StatResult{}, apiError(errBadRequest, msgTooManyPaths)
+	if err := checkBatch(paths); err != nil {
+		return StatResult{}, err
 	}
 
 	result := StatResult{Stats: make([]FileStat, 0, len(paths))}
 	for _, path := range paths {
-		if strings.Contains(path, "\x00") {
-			result.Stats = append(result.Stats, FileStat{Path: path, Error: msgBadPath})
-			continue
-		}
-		clean, pathErr := expandPath(path)
-		if pathErr != nil {
-			result.Stats = append(result.Stats, FileStat{Path: path, Error: pathErr.Message})
-			continue
-		}
-		info, err := os.Stat(clean)
-		if err != nil {
-			result.Stats = append(result.Stats, FileStat{Path: clean, Error: msgCouldNotRead})
+		clean, info, rowErr := resolveBatchPath(path)
+		if rowErr != "" {
+			result.Stats = append(result.Stats, FileStat{Path: clean, Error: rowErr})
 			continue
 		}
 
