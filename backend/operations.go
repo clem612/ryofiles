@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -98,10 +99,44 @@ func renameNoReplaceAt(oldDirFd int, oldName string, newDirFd int, newName strin
 }
 
 func renameError(err error) *APIError {
-	if err == unix.EEXIST {
+	if errors.Is(err, unix.EEXIST) {
 		return apiError(errExists, msgExists)
 	}
+	return classifyOpError(err)
+}
+
+// classifyOpError maps a filesystem failure from a copy, move or rename to
+// one distinct pinned message per cause, so the notice explains itself
+// instead of collapsing everything into "Operation failed". Messages carry
+// no paths (OB-009); an unrecognized cause stays the generic failure.
+func classifyOpError(err error) *APIError {
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, unix.EACCES), errors.Is(err, unix.EPERM):
+		return apiError(errOperation, msgWriteDenied)
+	case errors.Is(err, unix.ENOSPC), errors.Is(err, unix.EDQUOT):
+		return apiError(errOperation, msgNoSpace)
+	case errors.Is(err, unix.ENOENT):
+		return apiError(errBadSource, msgSourceGone)
+	}
+	if apiErr, ok := err.(*APIError); ok {
+		return apiErr
+	}
 	return apiError(errOperation, msgOperation)
+}
+
+// checkSourceExists reports a vanished source before any guard that would
+// mask it with a destination-worded message. The checks below re-validate
+// through pinned descriptors, so this is an honest message, not a trust.
+func checkSourceExists(clean string) *APIError {
+	if _, err := os.Lstat(clean); err != nil {
+		if errors.Is(err, unix.ENOENT) {
+			return apiError(errBadSource, msgSourceGone)
+		}
+		return apiError(errBadSource, msgBadSource)
+	}
+	return nil
 }
 
 // renameEntry renames within the same folder. It never overwrites.
@@ -166,6 +201,9 @@ func copyEntry(ctx context.Context, path, target string) (string, *APIError) {
 	if targetErr != nil {
 		return "", targetErr
 	}
+	if apiErr := checkSourceExists(clean); apiErr != nil {
+		return "", apiErr
+	}
 	if targetInsideSource(clean, cleanTarget) {
 		return "", apiError(errBadTarget, msgOutsideSource)
 	}
@@ -204,7 +242,7 @@ func copyEntry(ctx context.Context, path, target string) (string, *APIError) {
 		if ctx.Err() != nil || err == context.Canceled || err == context.DeadlineExceeded {
 			return "", apiError(errCancelled, msgCancelled)
 		}
-		return "", apiError(errOperation, msgOperation)
+		return "", classifyOpError(err)
 	}
 	applyDirModes(root, dirs)
 	return full, nil
@@ -366,6 +404,9 @@ func moveEntry(path, target string) (string, *APIError) {
 	cleanTarget, targetErr := expandTargetPath(target)
 	if targetErr != nil {
 		return "", targetErr
+	}
+	if apiErr := checkSourceExists(clean); apiErr != nil {
+		return "", apiErr
 	}
 	if targetInsideSource(clean, cleanTarget) {
 		return "", apiError(errBadTarget, msgOutsideSource)

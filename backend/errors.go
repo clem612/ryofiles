@@ -48,6 +48,12 @@ const (
 	msgBadFormat      = "file does not match its type"
 	msgCacheSource    = "cannot thumbnail a cache file"
 	msgOperation      = "Operation failed"
+	// Distinct failure classes for copies and moves, so a notice explains
+	// the cause instead of one vague line for everything. Like every wire
+	// message, these carry no paths (OB-009).
+	msgWriteDenied    = "You do not have permission to write there"
+	msgNoSpace        = "Not enough space on the destination"
+	msgSourceGone     = "That item no longer exists"
 	msgDevices        = "cannot read devices"
 	msgSandbox        = "thumbnail sandbox is not installed"
 	msgSeccomp        = "no seccomp table for this architecture"
