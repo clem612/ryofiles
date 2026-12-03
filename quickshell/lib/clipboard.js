@@ -17,6 +17,26 @@ function commandFor(state) {
     return state && state.mode === "cut" ? "move" : "copy";
 }
 
+// After a successful trash, delete or rename the old paths are gone, so the
+// clipboard must not keep offering them. Length-and-index walking matches
+// decorate's rule: values crossing the QML boundary are not always JS
+// arrays. Returns the state unchanged when nothing matched, null when the
+// clipboard is now empty.
+function prune(state, paths) {
+    if (!state || !state.paths || typeof state.paths.length !== "number") return state;
+    var gone = {};
+    if (paths && typeof paths.length === "number") {
+        for (var i = 0; i < paths.length; i++) gone[paths[i]] = true;
+    }
+    var kept = [];
+    for (var j = 0; j < state.paths.length; j++) {
+        if (!gone[state.paths[j]]) kept.push(state.paths[j]);
+    }
+    if (kept.length === state.paths.length) return state;
+    if (!kept.length) return null;
+    return { mode: state.mode, paths: kept };
+}
+
 if (typeof module !== "undefined" && module.exports) {
-    module.exports = { make: make, commandFor: commandFor };
+    module.exports = { make: make, commandFor: commandFor, prune: prune };
 }

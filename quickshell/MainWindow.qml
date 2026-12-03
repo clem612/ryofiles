@@ -269,10 +269,27 @@ DesignScope {
             window.setNotice(I18n.tr("Nothing to paste"), true);
             return;
         }
+        // Pasting into the Trash would place items there with no trash
+        // record, showing up as entries that cannot be trashed or restored.
+        if (window.atTrash) {
+            window.setNotice(I18n.tr("You cannot paste into the Trash"), true);
+            return;
+        }
         const command = Clipboard.commandFor(item);
         const wasCut = item.mode === "cut";
         const target = window.currentPath;
-        const fieldsList = window.pathFields(item.paths, { target: target });
+        // Cutting into the folder the items already live in is a no-op that
+        // the destination's exists-check would report as a name clash. Say
+        // the real thing instead.
+        let paths = item.paths;
+        if (wasCut) {
+            paths = paths.filter(path => Files.dirname(path) !== target);
+            if (!paths.length) {
+                window.setNotice(I18n.tr("Those items are already in this folder"), true);
+                return;
+            }
+        }
+        const fieldsList = window.pathFields(paths, { target: target });
         const success = I18n.tr(command === "copy" ? "Copied %1 items" : "Moved %1 items")
             .arg(fieldsList.length);
         window.runOperations(command, fieldsList, success, () => {
@@ -451,7 +468,15 @@ DesignScope {
             return;
         }
         if (!result.fieldsList.length) return;
-        window.runOperations(command, result.fieldsList, result.success);
+        const consumed = window.pendingPaths.slice();
+        window.runOperations(command, result.fieldsList, result.success, () => {
+            // Trashed, deleted and renamed items are gone from their old
+            // paths, so the clipboard must stop offering them to paste.
+            if (command === "emptyTrash")
+                window.clipboard = null;
+            else if (command === "trash" || command === "deleteTrashItem" || command === "rename")
+                window.clipboard = Clipboard.prune(window.clipboard, consumed);
+        });
     }
 
     function showContextMenu(path, source, x, y) {
@@ -462,7 +487,7 @@ DesignScope {
         const point = source.mapToItem(fileListPane, x, y);
         fileMenu.filePath = path;
         fileMenu.selectionCount = window.selectedPaths.length;
-        fileMenu.canPaste = window.hasClipboard();
+        fileMenu.canPaste = window.hasClipboard() && !window.atTrash;
         fileMenu.atTrash = window.atTrash;
         fileMenu.x = Math.max(0, Math.min(point.x, fileListPane.width - fileMenu.implicitWidth));
         fileMenu.y = Math.max(0, Math.min(point.y, fileListPane.height - fileMenu.implicitHeight));

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
-const { iconFor, detailFor, fileName, fileType, iconName, decorate, basename, formatSize, formatDate, contentOpacity } = require("./files.js");
+const { iconFor, detailFor, fileName, fileType, iconName, decorate, basename, dirname, formatSize, formatDate, contentOpacity } = require("./files.js");
 
 assert.equal(iconFor("dir"), "folder");
 assert.equal(iconFor("image"), "image-x-generic");
@@ -26,6 +26,10 @@ assert.equal(rows[1].detail, "Video");
 assert.deepEqual(decorate(null), []);
 assert.equal(basename("/home/clem/Notes"), "Notes");
 assert.equal(basename("/home/clem/Notes/"), "");
+assert.equal(dirname("/home/clem/Notes"), "/home/clem");
+assert.equal(dirname("/Notes"), "/");
+assert.equal(dirname("/"), "/");
+assert.equal(dirname(""), "/");
 assert.equal(formatSize(512), "512 B");
 assert.equal(formatSize(2048), "2.0 KB");
 assert.equal(formatSize(5 * 1024 * 1024), "5.0 MB");

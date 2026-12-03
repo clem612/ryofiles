@@ -107,6 +107,15 @@ function basename(path) {
     return String(path).split("/").pop();
 }
 
+// The folder part of an absolute path. Anything at or above the root
+// answers "/", so a cut item in "/" is recognized as being in "/".
+function dirname(path) {
+    var text = String(path);
+    var cut = text.lastIndexOf("/");
+    if (cut <= 0) return "/";
+    return text.slice(0, cut);
+}
+
 if (typeof module !== "undefined" && module.exports) {
     module.exports = {
         iconFor: iconFor,
@@ -117,6 +126,7 @@ if (typeof module !== "undefined" && module.exports) {
         decorate: decorate,
         contentOpacity: contentOpacity,
         basename: basename,
+        dirname: dirname,
         formatSize: formatSize,
         formatDate: formatDate
     };
