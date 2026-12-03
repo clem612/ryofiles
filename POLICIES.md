@@ -88,3 +88,27 @@ moment in the app's day, so it gets the strictest rules.
 
 Enforcement: `movedev_test.go`, `ob029_test.go`, the sandbox isolation
 test, and the race suite.
+
+## P5 Updates are transactional or they do not happen
+
+The auto-updater combines network access with code execution, so it gets
+the strictest failure posture in the app (founding precedent: the
+2026-12-04 updater).
+
+- Everything that can fail happens before the live checkout moves: gates,
+  fetch, a build in a scratch worktree and staged binary swaps with
+  rollback copies. The fast-forward is the last step.
+- A running executable is replaced by a rename inside its own directory,
+  never written in place and never across filesystems.
+- The update channel never weakens a component rule: the network stays out
+  of the backend (hard rule 1).
+- Every skip and failure carries its own code, and the UI names the cause
+  (P1). An update that cannot proceed says so instead of retrying
+  silently forever.
+- A detached update reports through state, and the frontend acknowledges
+  it; no handshake may depend on the survival of the process that started
+  it.
+
+Enforcement: `updater/updater_test.go` (gates and both rollback
+promises), an end-to-end probe against a local bare origin, and
+`update.test.mjs`.

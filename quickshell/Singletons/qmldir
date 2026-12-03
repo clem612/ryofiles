@@ -1,5 +1,6 @@
 module Singletons
 singleton Backend Backend.qml
+singleton Updater Updater.qml
 singleton Config Config.qml
 singleton Tone Tone.qml
 singleton Icons Icons.qml

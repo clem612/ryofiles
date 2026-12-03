@@ -1037,6 +1037,47 @@ still run on every hit; entries orphaned by the key change age out under
 the existing LRU and byte caps. `TestEditedSourceGetsNewCacheEntry` was
 demonstrated red against a key with the mtime neutered before it passed.
 
+### 2026-12-04, the auto-update channel
+
+The app now updates itself from its own GitHub origin. This is the first
+component that combines network access with code execution, so the trust
+model is stated outright: whoever can push to the origin's main branch can
+run code as the user on every auto-updating machine. The channel accepts
+the same trust a manual `git pull` and rebuild always had, and bounds it.
+
+Hard rule 1 is preserved: the backend gained no network. The updater is
+its own module (`updater/`, its own main), started by the frontend as a
+separate process, with git and go pinned by absolute path and overridable
+at link time like the backend's tools.
+
+An apply is one transaction: https-only remote, clean working tree,
+fast-forward-only history, NixOS refused (the flake owns updates there),
+one apply at a time behind a lock in the per-user runtime directory. The
+fetched commit is built in a scratch `git worktree`, never in the live
+checkout, and both binaries are swapped by rename in their own directory
+with rollback copies kept until the fast-forward has landed. A failed
+build or merge restores the previous binaries and leaves the tree
+untouched; unit tests pin both promises and an end-to-end probe against a
+local bare origin ran the real path, including a swapped backend
+answering a protocol request.
+
+Apply runs detached from the shell, because the fast-forward live-reloads
+the QML that started it (documented Quickshell behavior: configs reload on
+file changes by default, and a tracked Process child is killed on reload
+unless launched with `startDetached`). The detached run reports through a
+0600 state file in `$XDG_RUNTIME_DIR`; whichever frontend instance
+survives the reload reads it and acknowledges it. The missing-helper case
+is a local probe, not documentation: Quickshell 0.3.2 logs a warning and
+fires neither `started` nor `exited` for an absent binary, so a watchdog
+counts unanswered polls and the frontend disables the channel after
+three.
+
+Commit signature verification (`git verify-commit` for every incoming
+commit, `RYOFILES_UPDATER_REQUIRE_SIGNATURES=1`) is implemented and ships
+off while the project's own commits are unsigned. Residuals: trust in the
+origin's TLS and the GitHub account, no reproducible-build or artifact
+pinning, and the signature gate has no GPG fixture test.
+
 ## Still open after the 2026-11-29 pass
 
 - inotify change events, so a cache entry is invalidated as soon as a file is
@@ -1055,6 +1096,10 @@ demonstrated red against a key with the mtime neutered before it passed.
 - `gio trash --empty` was not exercised against a removable volume's
   `.Trash-uid` holding a symlink, the CVE-2026-111802 class, because the test
   would empty the real Trash. How GLib treats such a link is UNVERIFIED.
+- the auto-updater trusts the origin's `main` over TLS and the GitHub
+  account behind it; the implemented commit-signature gate is off by
+  default while project commits are unsigned, and it has no GPG fixture
+  test.
 - the seccomp allowlist does not compile for arm64, because its shared list
   names x86_64-only syscalls. The flake builds only `x86_64-linux` until the
   arch split is fixed.

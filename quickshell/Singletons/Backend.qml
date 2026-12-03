@@ -252,6 +252,15 @@ Singleton {
         backend._send(Protocol.kinds.operation, request, { callback: callback });
     }
 
+    // A deliberate restart after an update swapped the binary. The exit
+    // handler's own restart brings the process back on the new file; the
+    // crash counter is reset first so a planned restart is not counted
+    // against the restart budget.
+    function restart() {
+        backend._restarts = 0;
+        process.running = false;
+    }
+
     function ping() {
         backend._send(Protocol.kinds.ping, {});
     }

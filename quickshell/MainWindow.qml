@@ -111,6 +111,10 @@ DesignScope {
     property string notice: ""
     property bool noticeIsError: false
     property var tasks: []
+    // An update waits for running operations to finish before applying, so
+    // the shell reload it triggers never interrupts a copy in flight.
+    property bool updatePending: false
+    readonly property bool updateBusy: window.tasks.some(task => !task.finished)
     property int nextTaskId: 1
     property int nowMs: Date.now()
     property string operationKind: ""
@@ -571,7 +575,53 @@ DesignScope {
         onTriggered: {
             window.nowMs = Date.now();
             window.tasks = Progress.prune(window.tasks, window.nowMs, 3000);
+            if (window.updatePending && !window.updateBusy) {
+                window.updatePending = false;
+                Updater.apply();
+            }
         }
+    }
+
+    Connections {
+        target: Updater
+        function onUpdateReady(remote) {
+            if (window.updateBusy) {
+                window.updatePending = true;
+                window.setNotice(I18n.tr("Update ready. It applies when the running operations finish"), false);
+                return;
+            }
+            Updater.apply();
+        }
+        function onSettled(state, code, to) {
+            if (state === "done") {
+                // An update that touched no QML did not reload the shell, so
+                // the backend child may still be the pre-update process.
+                // Bounce it once onto the swapped binary either way.
+                Backend.restart();
+                window.setNotice(to !== ""
+                    ? I18n.tr("Updated to %1").arg(to)
+                    : I18n.tr("Already up to date"), false);
+                return;
+            }
+            window.setNotice(window.updateNotice(code), true);
+        }
+        function onUnavailable(code) {
+            console.warn("ryofiles auto-update unavailable:", code);
+        }
+    }
+
+    // POLICIES.md P1: every skipped or failed update names its cause.
+    function updateNotice(code) {
+        if (code === "dirty_tree") return I18n.tr("Update skipped: the checkout has uncommitted changes");
+        if (code === "diverged") return I18n.tr("Update skipped: the checkout has diverged from the repository");
+        if (code === "build_failed") return I18n.tr("Update failed: the new version did not build. Nothing was changed");
+        if (code === "merge_failed") return I18n.tr("Update failed: the new version did not land. Nothing was changed");
+        if (code === "network") return I18n.tr("The update check could not reach the repository");
+        if (code === "nixos") return I18n.tr("Auto-update is unavailable on NixOS. Rebuild the flake to update");
+        if (code === "unsigned_commits") return I18n.tr("Update skipped: the new commits are not signed");
+        if (code === "busy") return I18n.tr("An update is already running");
+        if (code === "apply_timeout") return I18n.tr("The update did not report back in time");
+        return I18n.tr("The update failed");
     }
 
     // The backend owns the start folder pick, so the hardcoded currentPath

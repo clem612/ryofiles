@@ -165,6 +165,19 @@ folder the items already live in says so. The Trash view is a merged
 `trashPath` command was removed with its only consumer. See the 2026-12-03
 entries in `SECURITY.md`.
 
+Auto-update, 2026-12-04, awaiting the maintainer's hand-test: the app
+watches the origin's `main` once a minute and updates itself
+transactionally. `updater/` is its own Go module and the only component
+that talks to the network, so the backend keeps hard rule 1. An apply
+gates (https-only remote, clean tree, fast-forward only, NixOS refused,
+runtime lock), builds both binaries in a scratch worktree, swaps them
+atomically with rollback copies, and only then fast-forwards; the shell
+live-reloads the QML, and the detached apply reports through a 0600 state
+file that whichever frontend instance survives reads and acknowledges.
+`Updater.qml` polls, applies only while idle, and maps every failure code
+to a notice that names the cause (POLICIES.md P5). The commit-signature
+gate exists and ships off. See the 2026-12-04 entry in `SECURITY.md`.
+
 Thumbnail performance, 2026-12-01, uncommitted until hand-tested: small stills
 (PNG, JPEG, GIF, BMP, static WebP) decode in process with Go's `image`
 packages under fixed caps (64 MiB, 2 MP, JPEG 1 MP), while AVIF, video, PDF,

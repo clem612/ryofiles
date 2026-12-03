@@ -160,6 +160,24 @@ when changing code instead of launching from the app menu.
 Right-click a file for Open, Rename, Copy, Cut, Properties and Trash. Properties
 also works on a group of selected files and reports the combined size.
 
+## Auto-update
+
+While the app runs it watches the checkout's GitHub origin about once a
+minute. When a new commit lands on `main`, the checkout is clean and the
+history can fast-forward, the app builds the new version in a scratch
+worktree, swaps both binaries atomically, fast-forwards, live-reloads the
+window and restarts the backend. Any failure changes nothing, and the
+notice names the cause. Updates wait for a running copy or move to finish.
+
+- Turn it off for one run: `RYOFILES_AUTOUPDATE=0 ./run.sh`
+- Require a good signature on every incoming commit:
+  `RYOFILES_UPDATER_REQUIRE_SIGNATURES=1` (git must trust the signing key)
+- The updater refuses non-https remotes, dirty or diverged checkouts, and
+  NixOS installs, where the flake owns updates
+- The menu launcher needs no extra step after an auto-update: it runs this
+  same checkout. Re-run `./install.sh` only when `run.sh` or `install.sh`
+  themselves changed.
+
 ## Checks
 
 - `cd backend && go test ./...` (on NixOS, `nix build` runs the suite with
