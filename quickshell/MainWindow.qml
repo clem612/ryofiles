@@ -479,6 +479,7 @@ DesignScope {
         window.searchText = "";
         nav.drawerOpen = false;
         Backend.cancelThumbnails();
+        Backend.resetThumbnails();
         window.history = window.history.slice(0, window.historyIndex + 1);
         window.history.push(path);
         window.historyIndex = window.history.length - 1;
@@ -488,6 +489,7 @@ DesignScope {
     function goBack() {
         if (window.historyIndex <= 0) return;
         Backend.cancelThumbnails();
+        Backend.resetThumbnails();
         window.historyIndex--;
         window.searchText = "";
         window.refreshListing(window.history[window.historyIndex]);
@@ -496,6 +498,7 @@ DesignScope {
     function goForward() {
         if (window.historyIndex >= window.history.length - 1) return;
         Backend.cancelThumbnails();
+        Backend.resetThumbnails();
         window.historyIndex++;
         window.searchText = "";
         window.refreshListing(window.history[window.historyIndex]);

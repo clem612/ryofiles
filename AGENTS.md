@@ -128,12 +128,23 @@ time, which is why the README tells testers to re-run `./install.sh` after
 updating. The `staticFiles` block stays only as the sentinel-path fixture the
 backend test guards.
 
-Thumbnail lifetime: decoded paths now live in `Backend.thumbnails`, a session
-wide map, instead of in each grid delegate. `FileGridItem` reads from that map
-and `GridView` keeps one screen of tiles cached above and below the viewport.
-This stops scrolling from re-requesting previews and stops tiles that flash
-past from losing their thumbnail. Verified with a probe that a rendered path
-survives toggling grid view off and on.
+Thumbnail lifetime: decoded paths now live in `Backend.thumbnails`, a map
+that lasts until the folder changes, instead of in each grid delegate.
+`FileGridItem` reads from that map and `GridView` keeps one screen of tiles
+cached above and below the viewport. This stops scrolling from re-requesting
+previews and stops tiles that flash past from losing their thumbnail.
+Verified with a probe that a rendered path survives toggling grid view off
+and on.
+
+Thumbnail refresh, 2026-12-03: issue #9, an edited image kept its old
+preview for the rest of the session. The QML map survived navigation, and
+the backend cache name ignored the source mtime, so even a re-render served
+the same URL and Qt's per-URL image cache kept the old pixels.
+`thumbnailKey` now folds the source mtime nanoseconds into the entry name,
+and `Backend.resetThumbnails()` drops the resolved QML entries on navigate,
+goBack and goForward. Known limit: an edit noticed while staying in one
+folder refreshes only after a navigation; live invalidation is the inotify
+item in `ROADMAP.md`.
 
 Thumbnail performance, 2026-12-01, uncommitted until hand-tested: small stills
 (PNG, JPEG, GIF, BMP, static WebP) decode in process with Go's `image`

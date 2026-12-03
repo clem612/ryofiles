@@ -111,11 +111,14 @@ func removeLegacyCache(root string) {
 	}
 }
 
-// thumbnailKey is the cache key for one render size. The default size keeps
-// the plain URI hash, so entries written before size-aware keys stay valid.
-// Other sizes add a suffix, so a 288 px tile never reuses a 128 px PNG.
-func thumbnailKey(path string, size int) string {
-	sum := md5.Sum([]byte(fileURI(path)))
+// thumbnailKey is the cache key for one source state and render size. The
+// source's modification time is part of the hash, so an edited file gets a
+// new entry name: the old PNG stays untouched until the LRU or the byte cap
+// prunes it, and a frontend that caches images by URL is handed a different
+// path and must load the new pixels. Non-default sizes add a suffix, so a
+// 288 px tile never reuses a 128 px PNG.
+func thumbnailKey(path string, size int, mtimeNano int64) string {
+	sum := md5.Sum([]byte(fmt.Sprintf("%s-%d", fileURI(path), mtimeNano)))
 	key := hex.EncodeToString(sum[:])
 	if size == thumbnailSize {
 		return key
@@ -245,7 +248,7 @@ func thumbnailForContext(ctx context.Context, path string, size int) (ThumbnailR
 	if dirErr != nil {
 		return ThumbnailResult{}, dirErr
 	}
-	key := thumbnailKey(clean, size)
+	key := thumbnailKey(clean, size, info.ModTime().UnixNano())
 	uri := fileURI(clean)
 
 	// Single flight: every tile asking for the same file waits on one render.

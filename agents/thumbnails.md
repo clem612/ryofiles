@@ -16,7 +16,9 @@ Rules for this role:
 - Keep at most two decoders in flight and deduplicate by cache key.
 - Cache stays under `~/.cache/ryofiles/thumbnails`, directories 0700, files
   0600. Verify metadata, including `X-Ryofiles::MTimeNano`, before a hit.
-  Failures get labelled markers that expire. Writes are temp plus rename.
+  The entry name hashes the URI and the source mtime nanoseconds, so an
+  edited file never reuses a served path. Failures get labelled markers that
+  expire. Writes are temp plus rename.
 - Validate generated PNGs in Go before caching them. Qt must only load PNGs
   we generated; it must never decode bytes from an original file.
 

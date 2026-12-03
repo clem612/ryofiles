@@ -62,17 +62,75 @@ func TestFileURI(t *testing.T) {
 
 func TestThumbnailKeyIsStable(t *testing.T) {
 	path := "/home/clem/photo.png"
-	if thumbnailKey(path, thumbnailSize) != thumbnailKey(path, thumbnailSize) {
+	nano := int64(1700000000123456789)
+	if thumbnailKey(path, thumbnailSize, nano) != thumbnailKey(path, thumbnailSize, nano) {
 		t.Fatal("key is not stable")
 	}
-	if thumbnailKey(path, thumbnailSize) == thumbnailKey("/home/clem/other.png", thumbnailSize) {
+	if thumbnailKey(path, thumbnailSize, nano) == thumbnailKey("/home/clem/other.png", thumbnailSize, nano) {
 		t.Fatal("two files share a key")
 	}
-	if thumbnailKey(path, thumbnailSize) == thumbnailKey(path, 288) {
+	if thumbnailKey(path, thumbnailSize, nano) == thumbnailKey(path, 288, nano) {
 		t.Fatal("two sizes share a key")
 	}
-	if thumbnailKey(path, 288) != thumbnailKey(path, 288) {
+	if thumbnailKey(path, 288, nano) != thumbnailKey(path, 288, nano) {
 		t.Fatal("sized key is not stable")
+	}
+	if thumbnailKey(path, thumbnailSize, nano) == thumbnailKey(path, thumbnailSize, nano+1) {
+		t.Fatal("an edited source shares the key of the old state")
+	}
+}
+
+// Issue #9: after an image is edited, the served preview path must change, so
+// a frontend that caches images by URL loads the new pixels. Same path and
+// size, different mtime, different entry; an unchanged source keeps its entry.
+func TestEditedSourceGetsNewCacheEntry(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(dir, "cache"))
+	source := filepath.Join(dir, "photo.png")
+
+	writeTint := func(tint color.RGBA) {
+		t.Helper()
+		img := image.NewRGBA(image.Rect(0, 0, 8, 8))
+		for y := 0; y < 8; y++ {
+			for x := 0; x < 8; x++ {
+				img.Set(x, y, tint)
+			}
+		}
+		file, err := os.Create(source)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := png.Encode(file, img); err != nil {
+			t.Fatal(err)
+		}
+		file.Close()
+	}
+
+	writeTint(color.RGBA{R: 200, A: 255})
+	first, apiErr := thumbnailFor(source, 64)
+	if apiErr != nil {
+		t.Fatal(apiErr)
+	}
+
+	writeTint(color.RGBA{B: 200, A: 255})
+	edited := time.Now().Add(time.Second)
+	if err := os.Chtimes(source, edited, edited); err != nil {
+		t.Fatal(err)
+	}
+	second, apiErr := thumbnailFor(source, 64)
+	if apiErr != nil {
+		t.Fatal(apiErr)
+	}
+	if second.File == first.File {
+		t.Fatalf("edited source reused the old cache entry: %s", second.File)
+	}
+
+	third, apiErr := thumbnailFor(source, 64)
+	if apiErr != nil {
+		t.Fatal(apiErr)
+	}
+	if third.File != second.File {
+		t.Fatalf("one source state produced two entries: %s and %s", second.File, third.File)
 	}
 }
 
@@ -203,7 +261,7 @@ func TestCachedThumbnailRejectsStaleAndForeignEntries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	key := thumbnailKey(source, thumbnailSize)
+	key := thumbnailKey(source, thumbnailSize, info.ModTime().UnixNano())
 	uri := fileURI(source)
 	meta := map[string]string{
 		"Thumb::URI":   uri,
@@ -349,7 +407,7 @@ func TestCacheHitDoesNotWaitForDecoderSlots(t *testing.T) {
 	if dirErr != nil {
 		t.Fatal(dirErr)
 	}
-	key := thumbnailKey(source, thumbnailSize)
+	key := thumbnailKey(source, thumbnailSize, info.ModTime().UnixNano())
 	data, err := writePNGMetadata(tinyPNG, testThumbMetadata(fileURI(source), info))
 	if err != nil {
 		t.Fatal(err)
@@ -441,8 +499,12 @@ func TestCancelledLeaderDoesNotWedgeThumbnailKey(t *testing.T) {
 		t.Fatalf("cancelled leader returned %v, want request cancelled", apiErr)
 	}
 
+	info, err := os.Stat(source)
+	if err != nil {
+		t.Fatal(err)
+	}
 	thumbnailFlights.Lock()
-	_, stuck := thumbnailFlights.byKey[thumbnailKey(source, 64)]
+	_, stuck := thumbnailFlights.byKey[thumbnailKey(source, 64, info.ModTime().UnixNano())]
 	thumbnailFlights.Unlock()
 	if stuck {
 		t.Fatal("cancelled leader left a flight behind")
@@ -614,7 +676,7 @@ func TestBrokenVideoIsRecordedAsFailure(t *testing.T) {
 	if statErr != nil {
 		t.Fatal(statErr)
 	}
-	if !failRecorded(failed, thumbnailKey(source, 64), fileURI(source), info) {
+	if !failRecorded(failed, thumbnailKey(source, 64, info.ModTime().UnixNano()), fileURI(source), info) {
 		t.Fatal("failure was not recorded")
 	}
 }

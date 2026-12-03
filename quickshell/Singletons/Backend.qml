@@ -234,6 +234,16 @@ Singleton {
         backend._send(Protocol.kinds.cancel, { cancelKind: "thumbnail" });
     }
 
+    // Issue #9: a source edited outside the app must not keep its old preview
+    // for the rest of the session. The map keys carry no file state, so
+    // leaving a folder drops the resolved entries. Returning re-asks the
+    // backend: unchanged files come back from its validated cache without a
+    // decode, and an edited one is served under a new entry name, which also
+    // gets past Qt's per-URL image cache.
+    function resetThumbnails() {
+        backend.thumbnails = ({});
+    }
+
     // A write operation. The callback receives (ok, code, message) so the
     // caller can close a dialog or show the failure.
     function operation(cmd, fields, callback) {
