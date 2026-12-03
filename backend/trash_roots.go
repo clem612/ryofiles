@@ -81,11 +81,12 @@ func mountTrashFilesRoot(mount string, uid int) string {
 	return files
 }
 
-// trashRoots returns every Trash files directory this user can see: the home
-// Trash first, then each mounted filesystem's top-level trash. Duplicates are
-// dropped and the order is stable, so the merged listing is deterministic.
-// The home root is trusted as before; only mount roots pass the spec gates,
-// because any writable mount point could carry a planted trash directory.
+// trashRoots returns every Trash files directory this user can see (OB-036):
+// the home Trash first, then each mounted filesystem's top-level trash.
+// Duplicates are dropped and the order is stable, so the merged listing is
+// deterministic. The home root is trusted as before; only mount roots pass
+// the spec gates, because any writable mount point could carry a planted
+// trash directory.
 func trashRoots() []string {
 	roots := make([]string, 0, 4)
 	seen := make(map[string]bool)

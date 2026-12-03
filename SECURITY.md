@@ -1016,6 +1016,27 @@ shared `$mount/.Trash/$uid` form of the spec is not enumerated; PENDING
 VERIFICATION that gio, the only writer this app relies on, writes only
 `.Trash-$uid`.
 
+### 2026-12-03, start folder command and mtime-bound preview entries
+
+Issue #10 (OB-031) removed the last path where the UI presented invented
+rows as real data: a failed directory read no longer renders the static
+mockup, and the new `startPath` command picks a start folder that exists.
+`startPath` parses `$XDG_CONFIG_HOME/user-dirs.dirs` for the single
+`XDG_DOCUMENTS_DIR` key with no shell: quotes are stripped, only the literal
+`$HOME` prefix is substituted, NUL is rejected, relative and malformed
+values are ignored, and every candidate must stat as a directory before it
+is answered. A `startPath` failure falls back silently in QML, so an older
+installed binary cannot wedge the window (POLICIES.md P3).
+
+Issue #9 (OB-032) changed the thumbnail cache key: entry names now fold in
+the source mtime nanoseconds, so an edited file can never be served under
+the entry name its old content wrote, and a frontend that caches images by
+URL cannot pin stale pixels. The metadata gates on hits (`Thumb::URI`,
+`Thumb::MTime`, `Thumb::Size`, `X-Ryofiles::MTimeNano`) are unchanged and
+still run on every hit; entries orphaned by the key change age out under
+the existing LRU and byte caps. `TestEditedSourceGetsNewCacheEntry` was
+demonstrated red against a key with the mtime neutered before it passed.
+
 ## Still open after the 2026-11-29 pass
 
 - inotify change events, so a cache entry is invalidated as soon as a file is

@@ -113,10 +113,10 @@ func removeLegacyCache(root string) {
 
 // thumbnailKey is the cache key for one source state and render size. The
 // source's modification time is part of the hash, so an edited file gets a
-// new entry name: the old PNG stays untouched until the LRU or the byte cap
-// prunes it, and a frontend that caches images by URL is handed a different
-// path and must load the new pixels. Non-default sizes add a suffix, so a
-// 288 px tile never reuses a 128 px PNG.
+// new entry name (OB-032): the old PNG stays untouched until the LRU or the
+// byte cap prunes it, and a frontend that caches images by URL is handed a
+// different path and must load the new pixels. Non-default sizes add a
+// suffix, so a 288 px tile never reuses a 128 px PNG.
 func thumbnailKey(path string, size int, mtimeNano int64) string {
 	sum := md5.Sum([]byte(fmt.Sprintf("%s-%d", fileURI(path), mtimeNano)))
 	key := hex.EncodeToString(sum[:])

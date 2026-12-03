@@ -1,7 +1,9 @@
 # Role: backend
 
 Owns: `backend/protocol.go`, `lines.go`, `serve.go`, `main.go`, `handler.go`,
-`paths.go`, `stat.go`, `list.go`, `operations.go`, `model.go` and their tests.
+`paths.go`, `stat.go`, `list.go`, `operations.go`, `model.go`, `errors.go`,
+`devices.go`, `userdirs.go`, `trash.go`, `trash_item.go`, `trash_roots.go`
+and their tests.
 
 Read first: `../SECURITY.md` rules 2, 3, 8 and 9, and `../AGENTS.md`.
 
@@ -9,7 +11,10 @@ Rules for this role:
 - Every path from QML goes through `expandPath` before disk access. Validate
   names at the boundary; use `O_NOFOLLOW`, `O_EXCL` and `os.Root` at the point
   of use. Never resolve a path and then use the path string again if an atomic
-  alternative exists. Use `renameat2(RENAME_NOREPLACE)` for rename and move.
+  alternative exists. Use `renameat2(RENAME_NOREPLACE)` for rename and for
+  same-device moves; a cross-device move falls back to the guarded
+  copy-then-remove of `moveAcrossDevices`, whose removal walks pinned
+  descriptors and never follows symlinks (`POLICIES.md` P4).
 - Never overwrite an existing destination. Copy symlinks as symlinks. Refuse
   devices, FIFOs and other special files. Never open `.desktop` files through
   `gio open`, including a symlink whose target is one.

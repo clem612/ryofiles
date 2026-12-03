@@ -108,9 +108,9 @@ func renameError(err error) *APIError {
 }
 
 // classifyOpError maps a filesystem failure from a copy, move or rename to
-// one distinct pinned message per cause, so the notice explains itself
-// instead of collapsing everything into "Operation failed". Messages carry
-// no paths (OB-009); an unrecognized cause stays the generic failure.
+// one distinct pinned message per cause (OB-033), so the notice explains
+// itself instead of collapsing everything into "Operation failed". Messages
+// carry no paths (OB-009); an unrecognized cause stays the generic failure.
 func classifyOpError(err error) *APIError {
 	switch {
 	case err == nil:
@@ -449,10 +449,10 @@ func moveEntry(ctx context.Context, path, target string) (string, *APIError) {
 	return moveAcrossDevices(ctx, clean, sourceFd, root, name, full)
 }
 
-// moveAcrossDevices is the EXDEV fallback: copy the tree into the already
-// open destination root, then remove the source through its pinned fd. Once
-// the copy has fully landed the removal always proceeds, even if a cancel
-// arrived meanwhile, because stopping there would silently leave a
+// moveAcrossDevices is the EXDEV fallback (OB-034): copy the tree into the
+// already open destination root, then remove the source through its pinned
+// fd. Once the copy has fully landed the removal always proceeds, even if a
+// cancel arrived meanwhile, because stopping there would silently leave a
 // duplicate. A removal that fails says so instead of claiming a clean move.
 func moveAcrossDevices(ctx context.Context, clean string, sourceFd int, root *os.Root, name, full string) (string, *APIError) {
 	dirs := make([]pendingDirMode, 0)

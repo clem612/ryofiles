@@ -4,11 +4,206 @@ This file records recent bugs with a stable ID. Open bugs live in
 `OPEN-BUGS.md`. Older fixes stay in git history; this record starts with the
 recent fixes that still have visible code.
 
-Commit IDs in this record refer to the original private Ryoku worktree. They are not present in this standalone snapshot.
+Commit IDs in this record refer to the original private Ryoku worktree. They
+are not present in this standalone snapshot. Entries from OB-031 on cite
+commit IDs of this standalone repository.
 
 Each ID is used once in a one-line code comment at the line that carries the
 fix. The full story stays here. Line numbers are deliberately not used because
 lines move; file and function names stay useful.
+
+## OB-036 - The Trash view missed items trashed from other disks
+
+Source: user report, 2026-12-03.
+
+Symptom: a folder moved to trash from `/mnt/storage` never appeared in the
+app's Trash, although it was still on disk, and permanent delete could not
+reach it.
+
+Cause: `trashEntry` runs `gio trash`, which follows the freedesktop trash
+spec and puts an item deleted from another mounted filesystem into that
+filesystem's top-level `.Trash-$uid` directory, while the app's Trash view
+only ever listed `~/.local/share/Trash/files`.
+
+Fix: `backend/trash_roots.go` enumerates the home trash plus every mounted
+filesystem's `.Trash-$uid/files` from `/proc/self/mountinfo` (injectable path
+for tests, octal escapes undone). Each mount root passes the spec's gates
+before it is listed or deleted from: a real directory, not a symlink, owned
+by the running uid, mode 0700, with a `files` subdirectory. The new
+`listTrash` command answers with the merged entries under the `trash:`
+sentinel path, and entries carry real absolute paths, so stat, previews,
+open and permanent delete work unchanged. `deleteTrashItem` confines each
+item to the one enumerated root that holds it, through `os.Root` as before.
+The `trashPath` command was removed with its last consumer.
+
+Files: `backend/trash_roots.go`, `backend/trash_item.go`,
+`backend/handler.go`, `backend/model.go`, `quickshell/lib/protocol.js`,
+`quickshell/Singletons/Backend.qml`, `quickshell/MainWindow.qml`,
+`quickshell/Sidebar.qml`.
+
+Proof: `trash_roots_test.go` (merge, gate rejections, multi-root delete
+confinement), a wire probe of the full gio trash, listTrash and
+deleteTrashItem loop against the built binary, the full and race suites, the
+node suite, and a user hand-test. Commit: `065ac2f` in this repository.
+
+## OB-035 - The clipboard kept offering items that were gone
+
+Source: user report, 2026-12-03.
+
+Symptom: after trashing or renaming an item, Paste still offered it and then
+failed on a path that no longer existed, which read like a broken paste.
+Pasting into the Trash wrote entries with no trash record, and cutting and
+pasting inside the same folder answered with a name-clash error.
+
+Cause: the clipboard note stored plain paths for the whole session and was
+only cleared after a successful cut-and-paste. Nothing pruned it when an
+operation removed or moved its items, and `paste()` had no guard for the
+Trash or for a same-folder cut.
+
+Fix: `Clipboard.prune` is a pure helper that drops consumed paths, wired to
+run after a successful trash, permanent delete or rename, and Empty Trash
+clears the note. `paste()` refuses the Trash with a plain sentence, from the
+menu and from Ctrl+V alike, and a cut whose items already live in the target
+folder says so through the new `Files.dirname` helper instead of reaching
+the backend's exists-check.
+
+Files: `quickshell/lib/clipboard.js`, `quickshell/lib/files.js`,
+`quickshell/MainWindow.qml`, and the two lib test files.
+
+Proof: node tests for `prune` (including an array-like QML-side list) and
+`dirname`, the full node suite, and a user hand-test. Commit: `2bcb9c3` in
+this repository.
+
+## OB-034 - Cut and paste across filesystems always failed
+
+Source: user report, 2026-12-03.
+
+Symptom: moving any item between `/home` and `/mnt/storage` failed with
+"Operation failed", every time, while moves inside one disk worked.
+
+Cause: `moveEntry` was a single `renameat2`, and rename across mounted
+filesystems fails with EXDEV (man 2 rename). `renameError` flattened EXDEV
+into the generic operation failure.
+
+Fix: on EXDEV the move falls back to copy-then-remove, reusing the guarded
+copy walk under the already-open destination root with the OB-029
+partial-tree cleanup. The source is removed by `removeTreeAt`, bottom-up
+through pinned directory descriptors and `unlinkat`, never following
+symlinks, so a link inside the moved tree is removed as a link and its
+target survives. Cancel during the copy leaves the source intact; once the
+copy has fully landed the removal always proceeds, because stopping there
+would silently leave a duplicate, and a removal that fails reports "Copied,
+but the original could not be removed". `move` joined `cancelableCommand`,
+so cancel tells the truth about a running move.
+
+Files: `backend/operations.go`, `backend/serve.go`, `backend/handler.go`,
+`backend/errors.go`, `backend/movedev_test.go` and the tests whose
+`moveEntry` call gained the context parameter.
+
+Proof: `movedev_test.go` with an injectable rename seam forcing EXDEV (tree
+with nested dirs, files and a symlink whose target must survive), a real
+cross-device test between the temp filesystem and `/dev/shm`, cancel and
+locked-parent cases, the red demo of both cross-device tests against the
+un-fallbacked code, a wire probe moving a file from `/tmp` to `/dev/shm`
+through JSON, the full and race suites, and a user hand-test.
+Commit: `1a28c08` in this repository.
+
+## OB-033 - Every operation failure said "Operation failed"
+
+Source: user report, 2026-12-03.
+
+Symptom: copying into `/` and copying into a writable folder looked like
+the same feature working randomly, because a write-protected destination,
+a vanished source and a cross-device move all reported one vague message.
+
+Cause: `copyEntry` and `renameError` collapsed every unrecognized errno
+into `errOperation` with `msgOperation`, and a vanished source was masked
+by the outside-source guard, whose `EvalSymlinks` failure reads as
+"destination inside source".
+
+Fix: `classifyOpError` maps EACCES/EPERM to "You do not have permission to
+write there", ENOSPC/EDQUOT to "Not enough space on the destination" and
+ENOENT to "That item no longer exists", all pinned and path-free per
+OB-009; anything unrecognized stays generic. `checkSourceExists` runs
+before the guards in copy and move so a vanished source says so. gio-backed
+calls keep the generic message, with a comment recording that gio offers no
+reliable errno.
+
+Files: `backend/errors.go`, `backend/operations.go`,
+`backend/errors_test.go`, `backend/operrors_test.go`,
+`backend/ob009_test.go`.
+
+Proof: the four message tests demonstrated red with the old generic strings
+before the fix, the `classifyOpError` table test, `TestErrorMessageContract`
+pins, the full and race suites, and a user hand-test. Commit: `e580920` in
+this repository.
+
+## OB-032 - An edited image kept its old thumbnail for the session
+
+Source: GitHub issue #9 (neur0map), 2026-12-03.
+
+Symptom: after changing an image, leaving the folder and returning still
+showed the old thumbnail; only an app restart refreshed it.
+
+Cause: two caches never learned the file had changed. The QML session map
+`Backend.thumbnails` survived navigation, so the backend was never asked
+again, and the cache entry name was the plain URI hash, so even a re-render
+wrote to the same path and Qt's per-URL image cache kept serving the old
+pixels. The backend's own hit validation (URI, mtime seconds, size,
+`X-Ryofiles::MTimeNano`) was correct but never ran.
+
+Fix: `thumbnailKey` folds the source mtime nanoseconds into the entry name,
+so an edited file is served under a new path and orphans age out under the
+existing LRU and byte caps. `Backend.resetThumbnails()` drops the resolved
+QML entries on navigate, goBack and goForward; returning re-asks the
+backend, which answers unchanged files from a metadata-only cache hit with
+no decode. Known limit, recorded in the changelog and AGENTS.md: an edit
+noticed while staying in the folder refreshes only after a navigation,
+until the inotify roadmap item lands.
+
+Files: `backend/thumbnails.go`, `backend/thumbnails_test.go`,
+`quickshell/Singletons/Backend.qml`, `quickshell/MainWindow.qml`.
+
+Proof: `TestEditedSourceGetsNewCacheEntry` (edit means a new entry path,
+unchanged means the same one) demonstrated red against a key with the mtime
+neutered, the updated key-stability test, the full and race suites, the
+sandbox isolation test, the node suite, and a user hand-test.
+Commit: `c655a5a` in this repository.
+
+## OB-031 - A missing Documents folder showed the mockup as real files
+
+Source: GitHub issue #10 (neur0map), 2026-12-03.
+
+Symptom: on a machine without `~/Documents` the app started on a failed
+listing that showed six sample rows as if they were real files, with only a
+thin error at the bottom. Later, a menu-launched app whose installed binary
+predated the fix showed a stuck "unknown command" notice and an empty pane.
+
+Cause: the start folder was hardcoded, no XDG user-dirs lookup existed, and
+`onFailed` deliberately rendered `staticFiles` when the first directory
+read failed before any real listing. The frontend also hard-depended on the
+new `startPath` command once added, and nothing ever cleared `window.notice`.
+
+Fix: the backend answers a `startPath` command (XDG `XDG_DOCUMENTS_DIR`
+parsed without a shell, then `~/Documents`, `~/Pictures`, `~/Downloads`,
+then home; the first existing directory wins) and `MainWindow.qml` asks for
+it at startup. No failure renders the mockup anymore: a failed read leaves
+the pane empty with "This folder cannot be opened" shown in the pane and
+the status strip, a good listing clears the notice, and a `startPath`
+failure falls back silently to the default folder so new QML never dies
+against a stale binary. The `staticFiles` block stays only as the
+sentinel-path fixture its test guards.
+
+Files: `backend/userdirs.go`, `backend/handler.go`, `backend/model.go`,
+`backend/errors.go`, `backend/list.go`, `quickshell/MainWindow.qml`,
+`quickshell/Singletons/Backend.qml`, `quickshell/lib/protocol.js` and their
+tests, plus `README.md` for the rebuild-after-update note.
+
+Proof: `userdirs_test.go` (XDG precedence, `$HOME` literal, fallback order,
+malformed lines, file-named-Documents), six protocol scenarios against the
+built binary including an old-binary `unknown_command` probe, the full and
+race suites, the node suite. The user hand-tested the follow-on behavior.
+Commit: `0553a1e` in this repository.
 
 ## OB-030 - Clicking empty space kept the path field focused
 

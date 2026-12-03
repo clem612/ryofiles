@@ -18,9 +18,9 @@ function commandFor(state) {
 }
 
 // After a successful trash, delete or rename the old paths are gone, so the
-// clipboard must not keep offering them. Length-and-index walking matches
-// decorate's rule: values crossing the QML boundary are not always JS
-// arrays. Returns the state unchanged when nothing matched, null when the
+// clipboard must not keep offering them (OB-035). Length-and-index walking
+// matches decorate's rule: values crossing the QML boundary are not always
+// JS arrays. Returns the state unchanged when nothing matched, null when the
 // clipboard is now empty.
 function prune(state, paths) {
     if (!state || !state.paths || typeof state.paths.length !== "number") return state;

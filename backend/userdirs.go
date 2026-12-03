@@ -56,7 +56,7 @@ func xdgDocumentsDir(home string) string {
 // startPath picks the folder the app opens with, so path policy stays in Go.
 // The desktop's Documents folder wins, then the usual home folders, then home
 // itself. The answer is always an existing directory, so a machine without
-// ~/Documents never starts on a failed listing.
+// ~/Documents never starts on a failed listing (OB-031).
 func startPath() (string, *APIError) {
 	home, err := os.UserHomeDir()
 	if err != nil || home == "" {
