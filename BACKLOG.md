@@ -68,7 +68,12 @@ The rule still applies: a feature lands with a test or a measurement, not a wish
 - a real progress dialog for copy and move, with pause and resume (the sidebar
   work bar is v0.11.0; this entry is for the detailed dialog)
 - conflict handling: skip, replace, rename or keep both
-- trash with original-path metadata and restore
+- trash with original-path metadata and restore. Since the merged Trash view,
+  two items with the same name in different trashes show as two rows without
+  a location detail; reading the `.trashinfo` records would show where each
+  item came from and enable a restore action
+- the merged Trash view sees mounted filesystems only; a trash on unmounted
+  media appears once the media is mounted again
 - bulk rename, create file or folder, duplicate and open-with chooser
 - undo and redo for file operations
 - operation history for the current session only, with timestamps and repeat

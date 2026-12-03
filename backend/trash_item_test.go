@@ -15,6 +15,11 @@ func trashTestHome(t *testing.T) (string, string) {
 	if err := os.MkdirAll(root, 0o700); err != nil {
 		t.Fatal(err)
 	}
+	// Keep the live kernel mount table out of the tests: the trash roots are
+	// the home trash plus whatever fixture a test mounts.
+	original := mountinfoPath
+	mountinfoPath = filepath.Join(home, "no-mountinfo")
+	t.Cleanup(func() { mountinfoPath = original })
 	return home, root
 }
 
@@ -82,21 +87,5 @@ func TestDeleteTrashItemRefusesSymlinkToOutside(t *testing.T) {
 	}
 	if _, statErr := os.Stat(victim); statErr != nil {
 		t.Fatalf("outside file was deleted through symlink: %v", statErr)
-	}
-}
-
-func TestTrashPathResult(t *testing.T) {
-	home, _ := trashTestHome(t)
-	result, apiErr := Handle(Request{Cmd: "trashPath"})
-	if apiErr != nil {
-		t.Fatal(apiErr)
-	}
-	pathResult, ok := result.(TrashPathResult)
-	if !ok {
-		t.Fatalf("result = %T", result)
-	}
-	want := filepath.Join(home, ".local", "share", "Trash", "files")
-	if pathResult.Path != want {
-		t.Fatalf("path = %q, want %q", pathResult.Path, want)
 	}
 }

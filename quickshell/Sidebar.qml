@@ -9,6 +9,7 @@ import Ryoku.Ui.Singletons
 import "Singletons"
 import "nav"
 import "lib/files.js" as Files
+import "lib/protocol.js" as Protocol
 
 Rectangle {
     id: sidebar
@@ -42,7 +43,7 @@ Rectangle {
             { label: I18n.tr("Pictures"), icon: "image", path: "~/Pictures" },
             { label: I18n.tr("Videos"), icon: "video", path: "~/Videos" },
             { label: I18n.tr("Downloads"), icon: "download", path: "~/Downloads" },
-            { label: I18n.tr("Trash"), icon: "delete", path: "~/.local/share/Trash/files" }
+            { label: I18n.tr("Trash"), icon: "delete", path: Protocol.trashLocation }
         ] },
         { num: "02", label: I18n.tr("Remote"), gloss: "網", icon: "public", folder: true, children: [
             { label: I18n.tr("Network"), icon: "public", path: "/mnt" }

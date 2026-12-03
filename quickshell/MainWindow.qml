@@ -106,8 +106,7 @@ DesignScope {
         return safe !== "" ? safe : "RYOFILES";
     }
     property string currentPath: "~/Documents"
-    property string trashPath: ""
-    readonly property bool atTrash: window.currentPath === window.trashPath
+    readonly property bool atTrash: window.currentPath === Protocol.trashLocation
     property bool usingBackend: false
     property string notice: ""
     property bool noticeIsError: false
@@ -176,7 +175,11 @@ DesignScope {
     }
 
     function refreshListing(path) {
-        Backend.listDir(path || window.currentPath);
+        const target = path || window.currentPath;
+        // The Trash view is merged from every trash location by the backend;
+        // everything else is one real directory.
+        if (target === Protocol.trashLocation) Backend.listTrash();
+        else Backend.listDir(target);
     }
 
     function setNotice(text, isError) {
@@ -586,7 +589,6 @@ DesignScope {
     Component.onCompleted: {
         Backend.startPath(path => window.openStartPath(path));
         Backend.devices(list => window.devices = list);
-        Backend.trashPath(path => window.trashPath = path);
     }
     Component.onDestruction: Backend.cancelThumbnails()
     property string searchText: ""

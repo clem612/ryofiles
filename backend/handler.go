@@ -21,9 +21,8 @@ func HandleContext(ctx context.Context, req Request) (any, *APIError) {
 		return folderSizes(ctx, req.Paths)
 	case "devices":
 		return listDevices(ctx)
-	case "trashPath":
-		path, apiErr := trashFilesRoot()
-		return TrashPathResult{Path: path}, apiErr
+	case "listTrash":
+		return listTrash()
 	case "startPath":
 		path, apiErr := startPath()
 		return StartPathResult{Path: path}, apiErr

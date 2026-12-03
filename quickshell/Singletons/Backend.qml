@@ -134,10 +134,11 @@ Singleton {
         backend._send(Protocol.kinds.stat, { paths: paths }, { callback: callback });
     }
 
-    // The desktop Trash directory is owned by the backend, which also uses it
-    // to confine permanent deletes.
-    function trashPath(callback) {
-        backend._send(Protocol.kinds.trashPath, {}, { callback: callback });
+    // The merged Trash view. The backend enumerates every trash location,
+    // so items trashed from other mounted disks appear too, and the reply
+    // carries the trash location sentinel as its path.
+    function listTrash() {
+        backend._send(Protocol.kinds.listTrash, {}, { path: Protocol.trashLocation });
     }
 
     // The folder to open with. The backend picks it from the desktop's own
@@ -344,15 +345,11 @@ Singleton {
             if (pending.callback) pending.callback(result.sizes);
             return;
         }
-        if (pendingKind === Protocol.kinds.trashPath) {
-            if (pending.callback) pending.callback(result.path);
-            return;
-        }
         if (pendingKind === Protocol.kinds.startPath) {
             if (pending.callback) pending.callback(result.path);
             return;
         }
-        if (pendingKind === Protocol.kinds.listDir) {
+        if (pendingKind === Protocol.kinds.listDir || pendingKind === Protocol.kinds.listTrash) {
             backend.listing(reply.id, result.path || pending.path, result.entries);
             return;
         }

@@ -987,6 +987,35 @@ users; `TestErrorMessageContract` pins every new string.
 `TestMoveAcrossRealDevices` covers the true EXDEV path between the temp
 filesystem and `/dev/shm` when they differ.
 
+### 2026-12-03, merged Trash view and per-mount trash roots
+
+The Trash view listed only `~/.local/share/Trash/files`, while `gio trash`
+follows the freedesktop trash spec and uses a mounted filesystem's top-level
+`$mount/.Trash-$uid` directory for items deleted from it. A folder trashed
+from a data disk therefore never appeared in any Trash the app showed, even
+though it was still on disk.
+
+`backend/trash_roots.go` enumerates the home trash plus per-mount trashes
+from `/proc/self/mountinfo` (injectable path for tests, mount points
+octal-unescaped). A planted trash directory on any writable mount is why
+every mount root passes the spec's safety gates before it is listed or
+deleted from: the top directory must be a real directory, not a symlink,
+owned by the running uid, mode 0700, with a `files` subdirectory. That
+extends the redirected-home-trash-root refusal (8bf56d5) to every root.
+`deleteTrashItem` confines each item to the one enumerated root that
+contains it, still through `os.Root` and the symlinked-root refusal, and
+the merged `listTrash` reply carries real absolute paths, so stat,
+thumbnails, open and permanent delete run through the existing path checks
+unchanged.
+
+`emptyTrash` remains `gio trash --empty`. Its all-mounts reach is verified
+only against gio's own help text, whose `--list` documents one merged trash
+with original locations; how GLib treats a planted symlink inside a mount
+trash while emptying stays UNVERIFIED (existing residual below). The
+shared `$mount/.Trash/$uid` form of the spec is not enumerated; PENDING
+VERIFICATION that gio, the only writer this app relies on, writes only
+`.Trash-$uid`.
+
 ## Still open after the 2026-11-29 pass
 
 - inotify change events, so a cache entry is invalidated as soon as a file is

@@ -146,6 +146,19 @@ goBack and goForward. Known limit: an edit noticed while staying in one
 folder refreshes only after a navigation; live invalidation is the inotify
 item in `ROADMAP.md`.
 
+File operations, 2026-12-03: four reported bugs fixed. Move falls back to
+copy-then-remove on EXDEV, with an fd-pinned removal that never follows
+symlinks, honest cancel semantics and `move` added to the cancelable
+commands. Operation failures carry distinct pinned messages per cause
+(write-denied, no-space, source-gone) instead of one "Operation failed".
+The clipboard is pruned when a trash, permanent delete, rename or Empty
+Trash succeeds, pasting into the Trash is refused, and cutting into the
+folder the items already live in says so. The Trash view is a merged
+`listTrash` over the home trash plus gated per-mount `.Trash-$uid` roots
+(`backend/trash_roots.go`), addressed by the `trash:` sentinel path; the
+`trashPath` command was removed with its only consumer. See the 2026-12-03
+entries in `SECURITY.md`.
+
 Thumbnail performance, 2026-12-01, uncommitted until hand-tested: small stills
 (PNG, JPEG, GIF, BMP, static WebP) decode in process with Go's `image`
 packages under fixed caps (64 MiB, 2 MP, JPEG 1 MP), while AVIF, video, PDF,

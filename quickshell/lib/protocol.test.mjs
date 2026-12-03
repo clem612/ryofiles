@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
-const { parseLine, validateListResult, validateStatResult, validateFolderSizeResult, validateTrashPathResult, validateStartPathResult, validateCancelResult, validateThumbnailResult, validateDevicesResult, kinds, validatorFor, requestFits, maxRequestCodeUnits, isStaleListing } = require("./protocol.js");
+const { parseLine, validateListResult, validateStatResult, validateFolderSizeResult, validateStartPathResult, validateCancelResult, validateThumbnailResult, validateDevicesResult, kinds, validatorFor, requestFits, maxRequestCodeUnits, isStaleListing, trashLocation } = require("./protocol.js");
 
 function check(name, fn) {
     fn();
@@ -90,11 +90,8 @@ check("validates recursive folder sizes", () => {
     assert.equal(validateFolderSizeResult({ sizes: "nope" }), null);
 });
 
-check("validates the trash path", () => {
-    assert.deepEqual(validateTrashPathResult({ path: "/home/clem/.local/share/Trash/files" }), {
-        path: "/home/clem/.local/share/Trash/files"
-    });
-    assert.equal(validateTrashPathResult({ path: "" }), null);
+check("names the merged trash location", () => {
+    assert.equal(trashLocation, "trash:");
 });
 
 check("validates the start path", () => {
@@ -148,9 +145,9 @@ check("devices reject empty fields and fall back on unknown kinds", () => {
 check("every declared reply kind maps to a validator", () => {
     const validators = {
         listDir: validateListResult,
+        listTrash: validateListResult,
         stat: validateStatResult,
         folderSize: validateFolderSizeResult,
-        trashPath: validateTrashPathResult,
         startPath: validateStartPathResult,
         cancel: validateCancelResult,
         thumbnail: validateThumbnailResult,

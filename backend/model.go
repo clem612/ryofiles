@@ -69,12 +69,6 @@ type FolderSizeResult struct {
 	Sizes []FolderSize `json:"sizes"`
 }
 
-// TrashPathResult tells the frontend which directory the backend treats as
-// the desktop Trash.
-type TrashPathResult struct {
-	Path string `json:"path"`
-}
-
 // StartPathResult is the folder the frontend opens with. The backend picks it
 // so the XDG and fallback rules stay with the other path policy.
 type StartPathResult struct {

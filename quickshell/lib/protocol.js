@@ -120,11 +120,10 @@ function validateFolderSizeResult(result) {
     return { sizes: sizes };
 }
 
-// The backend's desktop Trash directory, or null when malformed.
-function validateTrashPathResult(result) {
-    if (!result || typeof result.path !== "string" || result.path === "") return null;
-    return { path: result.path };
-}
+// The virtual location of the merged Trash view. It is a protocol token the
+// backend echoes back as the listing path, never a filesystem path; the Go
+// side keeps the identical constant.
+var trashLocation = "trash:";
 
 // The folder to open with, or null when malformed. Same shape as the trash
 // path: the backend owns the pick, the frontend only navigates there.
@@ -159,9 +158,9 @@ function isStaleListing(lastId, id) {
 // for pending entries and dispatch instead of repeating string literals.
 var kinds = {
     listDir: "listDir",
+    listTrash: "listTrash",
     stat: "stat",
     folderSize: "folderSize",
-    trashPath: "trashPath",
     startPath: "startPath",
     thumbnail: "thumbnail",
     devices: "devices",
@@ -172,9 +171,9 @@ var kinds = {
 
 function validatorFor(kind) {
     if (kind === kinds.listDir) return validateListResult;
+    if (kind === kinds.listTrash) return validateListResult;
     if (kind === kinds.stat) return validateStatResult;
     if (kind === kinds.folderSize) return validateFolderSizeResult;
-    if (kind === kinds.trashPath) return validateTrashPathResult;
     if (kind === kinds.startPath) return validateStartPathResult;
     if (kind === kinds.cancel) return validateCancelResult;
     if (kind === kinds.thumbnail) return validateThumbnailResult;
@@ -189,13 +188,13 @@ if (typeof module !== "undefined" && module.exports) {
         validateListResult: validateListResult,
         validateStatResult: validateStatResult,
         validateFolderSizeResult: validateFolderSizeResult,
-        validateTrashPathResult: validateTrashPathResult,
         validateStartPathResult: validateStartPathResult,
         validateCancelResult: validateCancelResult,
         validateThumbnailResult: validateThumbnailResult,
         validateDevicesResult: validateDevicesResult,
         kinds: kinds,
         codes: codes,
+        trashLocation: trashLocation,
         requestFits: requestFits,
         maxRequestCodeUnits: maxRequestCodeUnits,
         validatorFor: validatorFor,
