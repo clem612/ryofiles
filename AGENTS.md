@@ -28,8 +28,10 @@ requirement, not a final pass.
 1. `SECURITY.md` threat model, hard rules, research and dated change log.
 2. `ROADMAP.md` for the version plan and what is deferred.
 3. `README.md` for the tester install steps, private run and checks.
-4. This file for who does what and where work stands.
-5. The role file in `agents/` for the task you are about to do.
+4. `POLICIES.md` for the engineering policies: error messages, honest UI,
+   protocol skew and destructive phases.
+5. This file for who does what and where work stands.
+6. The role file in `agents/` for the task you are about to do.
 
 ## Non-negotiable rules
 
@@ -44,6 +46,9 @@ requirement, not a final pass.
   isolation test.
 - Never overwrite by default. Trash before delete. Confirm destructive
   actions. A thumbnail failure must never replace the directory listing.
+- Every user-visible failure names its cause with a pinned, safe message,
+  and the UI never shows invented or stale data as real. The engineering
+  policies, including these two, live in `POLICIES.md`.
 - One concern per file. Small files with tests. A reviewer must be able to
   read the code quickly.
 - Prefer the strongest safe fix within scope, not the first one that works.

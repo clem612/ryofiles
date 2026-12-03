@@ -1,0 +1,90 @@
+# Ryofiles policies
+
+Rules that outlive the change that produced them. `AGENTS.md` carries the
+workflow non-negotiables, `SECURITY.md` the security hard rules and their
+research. This file carries the engineering policies for how the app behaves
+and how it talks to its user. Each policy names its enforcement. A change
+that touches behavior a policy covers must update the policy in the same
+change, and a new policy needs a concrete precedent, not a preference.
+
+## P1 Every user-visible error names its cause
+
+One vague "Operation failed" for every outcome turned three distinct bugs
+(a cross-device move, a write-protected destination, a stale clipboard
+path) into one apparently random failure. The user can only report what the
+message tells them.
+
+- A failure uses the most specific pinned message its situation allows. The
+  generic message is reserved for genuinely unclassified failures.
+- Every wire message is a constant in `backend/errors.go`, pinned by
+  `TestErrorMessageContract`. A new message means a new constant and a new
+  contract entry in the same commit.
+- Messages stay safe: no paths, no raw system error text, no command output
+  (OB-009). Specificity comes from choosing a pinned sentence, never from
+  interpolating runtime data.
+- Cause mapping happens where the errno is still known (`classifyOpError`
+  for filesystem operations), not by stringifying errors deeper in a stack.
+- When a specific message cannot be had, because a helper like gio exits
+  without a reliable errno, the generic message stays and a code comment
+  records why the cause cannot be named. Guessing is worse than vagueness.
+- A recoverable fallback is not an error: fall back silently and log to the
+  console (precedent: `startPath` against an older backend). What the user
+  sees is reserved for what the user must know or act on.
+- Notices must not stick: a successful listing clears a stale error notice.
+
+Enforcement: `TestErrorMessageContract`, the per-class message tests in
+`operrors_test.go`, and review against this policy.
+
+## P2 The UI never presents fiction as data
+
+The static mockup rows rendered on a failed read looked real and hid the
+error underneath (issue #10). Placeholders, samples and stale values are
+lies the user has no way to detect.
+
+- A failure leaves the last honest state: an empty pane with a notice, or
+  the previous good listing. Never invented rows.
+- Design fixtures may exist in code but must not render as content. When a
+  fixture must stay, for example because a test guards its shape, a comment
+  says why it is dead.
+- A cached value that outlives its source's truth is fiction too. Cache
+  keys and session maps either include the source's state (its mtime) or
+  are invalidated whenever the source can change (precedent: the thumbnail
+  refresh fix, issue #9).
+
+Enforcement: `obf1_test.go`, the thumbnail key tests, review.
+
+## P3 The frontend survives an older backend
+
+The menu launcher runs the binary built at install time against the live
+checkout's QML, so version skew is a normal state, not an edge case. A
+stuck "unknown command" notice was the founding bug of this policy.
+
+- New QML degrades against a backend that does not know the new command:
+  it falls back to the previous behavior, never to a dead pane.
+- A protocol command is removed together with its last consumer. No dead
+  commands, validators or dispatch branches.
+- Sentinel locations such as `trash:` are protocol tokens, never filesystem
+  paths, and both sides keep the identical constant (`protocol.js` and the
+  Go constant).
+- New replies reuse an existing validator wherever the shape allows
+  (`listTrash` answers as a listing).
+
+Enforcement: the protocol node tests, and a wire probe against the built
+binary, including the previous release's binary when a command changes.
+
+## P4 Destructive phases are honest and pinned
+
+A cross-device move copies, then removes. Removal is the most dangerous
+moment in the app's day, so it gets the strictest rules.
+
+- Removals walk pinned directory descriptors (`unlinkat`, `os.Root`), never
+  re-resolved path strings, and never follow symlinks.
+- Cancellation reports what actually happened. Stopping during a copy
+  leaves the source intact and says cancelled; a copy that fully landed
+  always proceeds to its removal, because stopping there would silently
+  leave a duplicate; a removal that fails says "Copied, but the original
+  could not be removed" instead of claiming a clean move.
+- A failed operation removes the partial artifact it created (OB-029).
+
+Enforcement: `movedev_test.go`, `ob029_test.go`, the sandbox isolation
+test, and the race suite.
