@@ -79,7 +79,7 @@ func TestMoveMissingSourceSaysSourceGone(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, apiErr := moveEntry(filepath.Join(dir, "ghost.txt"), target)
+	_, apiErr := moveEntry(testCtx, filepath.Join(dir, "ghost.txt"), target)
 	if apiErr == nil {
 		t.Fatal("move of a missing source succeeded")
 	}

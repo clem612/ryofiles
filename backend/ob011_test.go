@@ -94,12 +94,12 @@ func TestCopyWithContextStopsOnCancel(t *testing.T) {
 }
 
 func TestCancelableCommandList(t *testing.T) {
-	for _, cmd := range []string{"thumbnail", "trash", "emptyTrash", "deleteTrashItem", "copy", "open"} {
+	for _, cmd := range []string{"thumbnail", "trash", "emptyTrash", "deleteTrashItem", "copy", "move", "open"} {
 		if !cancelableCommand(cmd) {
 			t.Fatalf("%q should be cancelable", cmd)
 		}
 	}
-	for _, cmd := range []string{"ping", "listDir", "stat", "folderSize", "rename", "move"} {
+	for _, cmd := range []string{"ping", "listDir", "stat", "folderSize", "rename"} {
 		if cancelableCommand(cmd) {
 			t.Fatalf("%q should not claim cancel", cmd)
 		}

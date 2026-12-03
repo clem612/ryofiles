@@ -94,7 +94,9 @@ func openDirNoSymlinks(path string) (int, error) {
 // directories. AT_FDCWD absolute paths would be resolved again at call time,
 // which can differ from the path that was checked.
 // OB-003: dirfds make the rename use the same directories as the check.
-func renameNoReplaceAt(oldDirFd int, oldName string, newDirFd int, newName string) error {
+// A var so a test can force EXDEV and exercise the cross-device path
+// without a second filesystem.
+var renameNoReplaceAt = func(oldDirFd int, oldName string, newDirFd int, newName string) error {
 	return unix.Renameat2(oldDirFd, oldName, newDirFd, newName, unix.RENAME_NOREPLACE)
 }
 
@@ -394,9 +396,12 @@ func copyPathAt(ctx context.Context, dirFd int, name string, root *os.Root, rela
 	}
 }
 
-// moveEntry uses one atomic no-replace rename. Cross-device moves are
-// reported rather than silently copied.
-func moveEntry(path, target string) (string, *APIError) {
+// moveEntry uses one atomic no-replace rename when it can. rename refuses
+// with EXDEV when source and destination sit on different filesystems
+// (man 2 rename), and the move then falls back to copy-then-remove with the
+// same guards, the same open destination root and the OB-029 partial-tree
+// cleanup on the copy phase.
+func moveEntry(ctx context.Context, path, target string) (string, *APIError) {
 	clean, pathErr := expandTargetPath(path)
 	if pathErr != nil {
 		return "", pathErr
@@ -411,7 +416,7 @@ func moveEntry(path, target string) (string, *APIError) {
 	if targetInsideSource(clean, cleanTarget) {
 		return "", apiError(errBadTarget, msgOutsideSource)
 	}
-	root, _, full, destErr := destinationFor(path, target)
+	root, name, full, destErr := destinationFor(path, target)
 	if destErr != nil {
 		return "", destErr
 	}
@@ -434,10 +439,77 @@ func moveEntry(path, target string) (string, *APIError) {
 	}
 	defer unix.Close(destFd)
 
-	if err := renameNoReplaceAt(sourceFd, filepath.Base(clean), destFd, filepath.Base(full)); err != nil {
+	err = renameNoReplaceAt(sourceFd, filepath.Base(clean), destFd, filepath.Base(full))
+	if err == nil {
+		return full, nil
+	}
+	if !errors.Is(err, unix.EXDEV) {
 		return "", renameError(err)
 	}
+	return moveAcrossDevices(ctx, clean, sourceFd, root, name, full)
+}
+
+// moveAcrossDevices is the EXDEV fallback: copy the tree into the already
+// open destination root, then remove the source through its pinned fd. Once
+// the copy has fully landed the removal always proceeds, even if a cancel
+// arrived meanwhile, because stopping there would silently leave a
+// duplicate. A removal that fails says so instead of claiming a clean move.
+func moveAcrossDevices(ctx context.Context, clean string, sourceFd int, root *os.Root, name, full string) (string, *APIError) {
+	dirs := make([]pendingDirMode, 0)
+	created, err := copyPathAt(ctx, sourceFd, filepath.Base(clean), root, name, &dirs)
+	if err != nil {
+		if created {
+			_ = root.RemoveAll(name)
+		}
+		if apiErr, ok := err.(*APIError); ok {
+			return "", apiErr
+		}
+		if ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return "", apiError(errCancelled, msgCancelled)
+		}
+		return "", classifyOpError(err)
+	}
+	applyDirModes(root, dirs)
+	if err := removeTreeAt(sourceFd, filepath.Base(clean)); err != nil {
+		return "", apiError(errOperation, msgMoveCopyLeftOriginal)
+	}
 	return full, nil
+}
+
+// removeTreeAt deletes one entry under a pinned directory, bottom-up through
+// open descriptors and never through a path string. Symlinks are unlinked as
+// links, so removing a moved tree can never reach a target outside it.
+func removeTreeAt(parentFd int, name string) error {
+	var stat unix.Stat_t
+	if err := unix.Fstatat(parentFd, name, &stat, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+		return err
+	}
+	if stat.Mode&unix.S_IFMT != unix.S_IFDIR {
+		return unix.Unlinkat(parentFd, name, 0)
+	}
+	childFd, err := unix.Openat2(parentFd, name, &unix.OpenHow{
+		Flags:   uint64(unix.O_RDONLY | unix.O_DIRECTORY | unix.O_CLOEXEC),
+		Resolve: unix.RESOLVE_NO_SYMLINKS,
+	})
+	if err != nil {
+		return err
+	}
+	dir := os.NewFile(uintptr(childFd), name)
+	entries, err := dir.ReadDir(-1)
+	if err != nil {
+		dir.Close()
+		return err
+	}
+	for _, entry := range entries {
+		if err := removeTreeAt(childFd, entry.Name()); err != nil {
+			dir.Close()
+			return err
+		}
+	}
+	if err := dir.Close(); err != nil {
+		return err
+	}
+	return unix.Unlinkat(parentFd, name, unix.AT_REMOVEDIR)
 }
 
 func trashEntry(ctx context.Context, path string) *APIError {

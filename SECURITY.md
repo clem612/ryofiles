@@ -959,6 +959,34 @@ after it. The audit's own observer test now reports `second call returned
 code=Could not read that file` instead of blocking. `go test -count=1 ./...`,
 `go vet ./...` and `go test -race -count=1 ./...` pass.
 
+### 2026-12-03, cross-device move and fd-pinned removal
+
+Cut and paste between two filesystems used to fail: a bare `renameat2`
+returns EXDEV across devices, and the move reported the generic "Operation
+failed". Moves now fall back to copy-then-remove, reusing the guarded copy
+walk (`copyPathAt` under the open destination root, with the OB-029
+partial-tree cleanup), and the source is deleted by a new `removeTreeAt`
+helper that works only through pinned directory descriptors and `unlinkat`.
+A symlink inside a moved tree is unlinked as a link, never followed, so the
+removal cannot reach a target outside the tree;
+`TestMoveAcrossDevicesCopiesThenRemoves` proves the target survives.
+
+Cancellation is honest about the one-way door: a cancel during the copy
+phase removes the partial tree and leaves the source intact, but once the
+copy has fully landed the removal proceeds even if a cancel arrives at that
+instant, because a move abandoned there would silently leave a duplicate.
+A removal that fails reports "Copied, but the original could not be
+removed" instead of claiming a clean move. `move` joined
+`cancelableCommand`, so a cancel now tells the truth about a running move.
+
+Operation errors are mapped by `classifyOpError` to pinned path-free
+messages (EACCES/EPERM, ENOSPC/EDQUOT, ENOENT classes) instead of one
+generic "Operation failed", which hid write-protected destinations from
+users; `TestErrorMessageContract` pins every new string.
+`go test -count=1 ./...` and `go test -race -count=1 ./...` pass, and
+`TestMoveAcrossRealDevices` covers the true EXDEV path between the temp
+filesystem and `/dev/shm` when they differ.
+
 ## Still open after the 2026-11-29 pass
 
 - inotify change events, so a cache entry is invalidated as soon as a file is

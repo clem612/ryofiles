@@ -51,16 +51,19 @@ const (
 	// Distinct failure classes for copies and moves, so a notice explains
 	// the cause instead of one vague line for everything. Like every wire
 	// message, these carry no paths (OB-009).
-	msgWriteDenied    = "You do not have permission to write there"
-	msgNoSpace        = "Not enough space on the destination"
-	msgSourceGone     = "That item no longer exists"
-	msgDevices        = "cannot read devices"
-	msgSandbox        = "thumbnail sandbox is not installed"
-	msgSeccomp        = "no seccomp table for this architecture"
-	msgNoPreview      = "No preview available"
-	msgNoRender       = "No preview was produced"
-	msgInvalidPreview = "Invalid preview"
-	msgCouldNotRead   = "Could not read that file"
+	msgWriteDenied = "You do not have permission to write there"
+	msgNoSpace     = "Not enough space on the destination"
+	msgSourceGone  = "That item no longer exists"
+	// A cross-device move whose copy landed but whose source removal did
+	// not. The duplicate is real, so the message must not claim a move.
+	msgMoveCopyLeftOriginal = "Copied, but the original could not be removed"
+	msgDevices              = "cannot read devices"
+	msgSandbox              = "thumbnail sandbox is not installed"
+	msgSeccomp              = "no seccomp table for this architecture"
+	msgNoPreview            = "No preview available"
+	msgNoRender             = "No preview was produced"
+	msgInvalidPreview       = "Invalid preview"
+	msgCouldNotRead         = "Could not read that file"
 	// A directory read failure says folder, not file, so the notice at the
 	// bottom of an empty pane cannot be mistaken for a file problem.
 	msgCouldNotOpenFolder = "This folder cannot be opened"

@@ -31,7 +31,7 @@ func TestSymlinkedAncestorCannotCopyIntoSource(t *testing.T) {
 		t.Fatalf("copy recursed into source: %v", err)
 	}
 
-	_, apiErr = moveEntry(source, target)
+	_, apiErr = moveEntry(testCtx, source, target)
 	if apiErr == nil || apiErr.Code != errBadTarget {
 		t.Fatalf("move expected bad_target, got %+v", apiErr)
 	}

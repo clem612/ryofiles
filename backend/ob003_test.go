@@ -34,7 +34,7 @@ func TestRenameAndMoveStillWork(t *testing.T) {
 		t.Fatalf("old name still present: %v", err)
 	}
 
-	moved, apiErr := moveEntry(renamed, dst)
+	moved, apiErr := moveEntry(testCtx, renamed, dst)
 	if apiErr != nil {
 		t.Fatal(apiErr)
 	}
@@ -97,7 +97,7 @@ func TestMoveRejectsExistingDestination(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, apiErr := moveEntry(file, dst)
+	_, apiErr := moveEntry(testCtx, file, dst)
 	if apiErr == nil || apiErr.Code != errExists {
 		t.Fatalf("expected exists, got %+v", apiErr)
 	}

@@ -32,7 +32,7 @@ func HandleContext(ctx context.Context, req Request) (any, *APIError) {
 	case "copy":
 		return copyEntry(ctx, req.Path, req.Target)
 	case "move":
-		return moveEntry(req.Path, req.Target)
+		return moveEntry(ctx, req.Path, req.Target)
 	case "trash":
 		apiErr := trashEntry(ctx, req.Path)
 		return struct{}{}, apiErr

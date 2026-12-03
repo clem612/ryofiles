@@ -125,7 +125,7 @@ func TestSymlinkDestinationIsRefused(t *testing.T) {
 	if _, apiErr := copyEntry(testCtx, source, link); apiErr == nil || apiErr.Code != "bad_target" {
 		t.Fatalf("copy followed a symlinked destination: %+v", apiErr)
 	}
-	if _, apiErr := moveEntry(source, link); apiErr == nil || apiErr.Code != "bad_target" {
+	if _, apiErr := moveEntry(testCtx, source, link); apiErr == nil || apiErr.Code != "bad_target" {
 		t.Fatalf("move followed a symlinked destination: %+v", apiErr)
 	}
 }

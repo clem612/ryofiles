@@ -84,7 +84,7 @@ func TestMoveEntry(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, apiErr := moveEntry(source, target)
+	got, apiErr := moveEntry(testCtx, source, target)
 	if apiErr != nil {
 		t.Fatal(apiErr)
 	}
