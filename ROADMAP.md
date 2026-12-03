@@ -137,8 +137,11 @@ Deferred, deliberately, with a reason:
 - **App settings window**: backlog, unscheduled. The three-dot button opens a
   settings window owned by Ryofiles, not a page in the desktop Settings app.
   It holds view mode, size step, sort direction, the hidden-files toggle,
-  thumbnail refresh and cache clear, and the shortcut sheet. Settings live
-  only here, so the old Ryoku Settings page idea is removed.
+  thumbnail refresh and cache clear, an updates section with a check-now
+  button and the auto-update switch, and the shortcut sheet. Settings live
+  only here, so the old Ryoku Settings page idea is removed. Until this
+  window exists, auto-update runs with no in-app control and the only
+  opt-out is `RYOFILES_AUTOUPDATE=0` (maintainer decision, 2026-12-04).
 - **Hidden files and remembered view state**: backlog, unscheduled. Ctrl+H
   toggles dot-prefixed files. The view mode, size step, sort direction and
   hidden-files choice are saved in a private 0700 config file so they survive
