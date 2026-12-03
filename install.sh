@@ -42,6 +42,9 @@ else
     echo "Building the backend..."
     (cd "$here/backend" && go build -o ryofiles-backend .)
 
+    echo "Building the updater..."
+    (cd "$here/updater" && go build -o ryofiles-updater .)
+
     mkdir -p "$HOME/.local/bin"
     ln -sfn "$here/ryoku-ryofiles-lock" "$HOME/.local/bin/ryoku-ryofiles-lock"
     target="\"$here/ryoku-ryofiles-lock\" $(command -v qs) -p \"$here/quickshell\""

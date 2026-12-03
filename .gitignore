@@ -1,4 +1,5 @@
 /backend/ryofiles-backend
+/updater/ryofiles-updater
 *.log
 /result
 /.nix-ryofiles

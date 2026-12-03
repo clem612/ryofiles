@@ -69,6 +69,7 @@ one by reading its file. Use the matching role for the task; do not mix roles.
 |---|---|---|
 | security-reviewer | `agents/security-reviewer.md` | adversarial review, findings only, never edits |
 | backend | `agents/backend.md` | protocol, paths, operations, serve loop |
+| updater | `agents/updater.md` | fetch gates, transactional build swap, state handshake |
 | thumbnails | `agents/thumbnails.md` | sandbox, cache, decoder pipeline |
 | frontend | `agents/frontend.md` | QML, responsive frames, listing fallback |
 | handoff | `agents/handoff.md` | docs, vault memory, Rashin memory and index |
