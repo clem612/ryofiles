@@ -68,7 +68,7 @@ Singleton {
             for (const line of queued)
                 process.write(line + "\n");
         }
-        onExited: {
+        onExited: (exitCode, exitStatus) => {
             backend._started = false;
             backend._consumed = 0;
             backend._buffer = "";
