@@ -24,6 +24,9 @@ func HandleContext(ctx context.Context, req Request) (any, *APIError) {
 	case "trashPath":
 		path, apiErr := trashFilesRoot()
 		return TrashPathResult{Path: path}, apiErr
+	case "startPath":
+		path, apiErr := startPath()
+		return StartPathResult{Path: path}, apiErr
 	case "rename":
 		return renameEntry(req.Path, req.Name)
 	case "copy":

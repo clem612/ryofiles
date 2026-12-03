@@ -13,9 +13,10 @@ Rules for this role:
   Keep the 272 tree, 72 rail and hidden Compact sidebar behaviour.
 - Keep the QML layer dumb. No path parsing or filesystem decisions in
   delegates. Use structured fields from the backend.
-- A thumbnail failure must never replace the directory listing with the
-  static mockup. The failure signal carries a kind; only an early directory
-  read failure can show the mockup.
+- No failure may render the static mockup. The failure signal carries a
+  kind; a failed directory read leaves the pane empty with the notice. The
+  start folder comes from the backend `startPath` reply, never from a
+  hardcoded guess, so sample rows can never look like real files.
 - Debounce per-delegate thumbnail requests so fast scrolling does not flood
   the bounded backend queue.
 

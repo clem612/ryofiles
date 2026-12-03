@@ -16,7 +16,7 @@ func listDir(path string) (ListResult, *APIError) {
 
 	entries, err := os.ReadDir(clean)
 	if err != nil {
-		return ListResult{}, apiError(errReadFailed, msgCouldNotRead)
+		return ListResult{}, apiError(errReadFailed, msgCouldNotOpenFolder)
 	}
 
 	result := ListResult{Path: clean, Entries: make([]Entry, 0, len(entries))}

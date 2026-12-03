@@ -75,6 +75,12 @@ type TrashPathResult struct {
 	Path string `json:"path"`
 }
 
+// StartPathResult is the folder the frontend opens with. The backend picks it
+// so the XDG and fallback rules stay with the other path policy.
+type StartPathResult struct {
+	Path string `json:"path"`
+}
+
 // CancelResult tells the frontend whether the cancel actually stopped work.
 type CancelResult struct {
 	Stopped bool `json:"stopped"`

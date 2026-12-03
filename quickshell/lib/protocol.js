@@ -126,6 +126,13 @@ function validateTrashPathResult(result) {
     return { path: result.path };
 }
 
+// The folder to open with, or null when malformed. Same shape as the trash
+// path: the backend owns the pick, the frontend only navigates there.
+function validateStartPathResult(result) {
+    if (!result || typeof result.path !== "string" || result.path === "") return null;
+    return { path: result.path };
+}
+
 // A cancel reply must say whether it stopped anything.
 function validateCancelResult(result) {
     if (!result || typeof result.stopped !== "boolean") return null;
@@ -155,6 +162,7 @@ var kinds = {
     stat: "stat",
     folderSize: "folderSize",
     trashPath: "trashPath",
+    startPath: "startPath",
     thumbnail: "thumbnail",
     devices: "devices",
     operation: "operation",
@@ -167,6 +175,7 @@ function validatorFor(kind) {
     if (kind === kinds.stat) return validateStatResult;
     if (kind === kinds.folderSize) return validateFolderSizeResult;
     if (kind === kinds.trashPath) return validateTrashPathResult;
+    if (kind === kinds.startPath) return validateStartPathResult;
     if (kind === kinds.cancel) return validateCancelResult;
     if (kind === kinds.thumbnail) return validateThumbnailResult;
     if (kind === kinds.devices) return validateDevicesResult;
@@ -181,6 +190,7 @@ if (typeof module !== "undefined" && module.exports) {
         validateStatResult: validateStatResult,
         validateFolderSizeResult: validateFolderSizeResult,
         validateTrashPathResult: validateTrashPathResult,
+        validateStartPathResult: validateStartPathResult,
         validateCancelResult: validateCancelResult,
         validateThumbnailResult: validateThumbnailResult,
         validateDevicesResult: validateDevicesResult,

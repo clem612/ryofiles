@@ -108,9 +108,25 @@ the tree fully in Wide and Medium, Compact opens it as an overlay drawer, and
 The fast-scroll bug: any backend failure used to emit `failed` without a kind,
 and the main window replaced the listing with the static mockup. Thumbnail
 failures and queue overflow during fast scrolling triggered it. The failure
-signal now carries a kind, and only an early directory read failure can show
-the mockup. Verified with 285 files in `/mnt/storage/Pictures/Wallpaper &
+signal now carries a kind. Since the 2026-12-03 start-folder fix no failure
+draws the mockup at all: a failed read leaves the listing empty and shows the
+notice. Verified with 285 files in `/mnt/storage/Pictures/Wallpaper &
 PFP/ReZero`: a simulated thumbnail failure kept all 285 files.
+
+Start folder, 2026-12-03: issue #10, a machine without `~/Documents` started
+on a failed listing that showed the static mockup rows as if they were real
+files. `backend/userdirs.go` adds a `startPath` command (XDG
+`XDG_DOCUMENTS_DIR`, then `~/Documents`, `~/Pictures`, `~/Downloads`, then
+home, first existing directory wins) and `MainWindow.qml` asks for it at
+startup instead of hardcoding a guess. No failure draws the mockup: a failed
+read leaves the pane empty and shows "This folder cannot be opened" in the
+pane and the status strip, and the next good listing clears the notice. A
+`startPath` failure, for example an installed backend older than the command,
+silently falls back to listing the default folder, so new QML never dies
+against a stale binary; the menu launcher runs the binary built at install
+time, which is why the README tells testers to re-run `./install.sh` after
+updating. The `staticFiles` block stays only as the sentinel-path fixture the
+backend test guards.
 
 Thumbnail lifetime: decoded paths now live in `Backend.thumbnails`, a session
 wide map, instead of in each grid delegate. `FileGridItem` reads from that map

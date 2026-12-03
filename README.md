@@ -100,8 +100,10 @@ That is the whole install. The desktop entry points at the folder you cloned.
 
 - checks for Quickshell, Go, `gio` and `flock`, and prints the exact install
   command if one is missing
-- builds `backend/ryofiles-backend`, so the app never shows the fallback listing
-  (on NixOS it builds the flake package instead)
+- builds `backend/ryofiles-backend` from this checkout (on NixOS it builds
+  the flake package instead). The app-menu entry runs that built binary, so
+  re-run `./install.sh` after updating the checkout; a stale binary would
+  otherwise be paired with the newer UI
 - writes a desktop entry with absolute paths to this clone and links the
   singleton lock helper into `~/.local/bin`
 

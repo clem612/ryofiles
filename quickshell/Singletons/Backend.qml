@@ -140,6 +140,12 @@ Singleton {
         backend._send(Protocol.kinds.trashPath, {}, { callback: callback });
     }
 
+    // The folder to open with. The backend picks it from the desktop's own
+    // settings, so the frontend never guesses a path that may not exist.
+    function startPath(callback) {
+        backend._send(Protocol.kinds.startPath, {}, { callback: callback });
+    }
+
     // Recursive sizes for folders, batched like stat. The backend walks the
     // tree and honours cancellation, so this never blocks the request queue.
     function folderSize(paths, callback) {
@@ -329,6 +335,10 @@ Singleton {
             return;
         }
         if (pendingKind === Protocol.kinds.trashPath) {
+            if (pending.callback) pending.callback(result.path);
+            return;
+        }
+        if (pendingKind === Protocol.kinds.startPath) {
             if (pending.callback) pending.callback(result.path);
             return;
         }

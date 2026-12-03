@@ -82,7 +82,9 @@ DesignScope {
     readonly property var roles: { Lithic.source; Lithic.mode; Lithic.contrast; Lithic.tint; return Lithic.rolesFor(lithicDesign); }
     readonly property var planes: Lithic.planes(lithicDesign, roles)
 
-    // The static list is the fallback; the backend replaces it on a reply.
+    // A design fixture, no longer rendered. A failed read leaves the pane
+    // empty with a notice, so sample rows can never be mistaken for files.
+    // The block stays because a backend test guards these sentinel paths.
     readonly property var staticFiles: [
         // Display only. The NUL path keeps these rows from ever becoming a
         // usable operation target; the backend rejects NUL paths outright.
@@ -93,7 +95,7 @@ DesignScope {
         { name: "photo.png", detail: "Image", icon: "image-x-generic", path: "\u0000fallback" },
         { name: "archive.zip", detail: "Archive", icon: "package-x-generic", path: "\u0000fallback" }
     ]
-    property var files: window.staticFiles
+    property var files: []
     property var devices: []
     readonly property string folderId: {
         const parts = String(window.currentPath).split("/").filter(p => p !== "");
@@ -508,17 +510,26 @@ DesignScope {
             window.files = Files.decorate(entries);
             window.currentPath = path;
             window.usingBackend = true;
+            // A good listing retires any stale error so a notice from an
+            // earlier failure cannot stick at the bottom of the pane.
+            window.setNotice("", false);
             if (!samePlace) window.clearSelection();
         }
         function onFailed(code, message, kind) {
-            // A broken thumbnail or a busy queue must never replace the whole
-            // listing with the mockup. Only a failed directory read can do
-            // that, and only before we have ever had a real listing.
+            // No failure may put fake rows in the pane. A broken thumbnail,
+            // a busy queue or a failed directory read leaves the listing as
+            // it is, empty until a real one arrives, and reports only in
+            // the notice.
             if (kind === "thumbnail" || kind === "stat") return;
             console.warn("ryofiles request failed:", kind, code, message);
-            window.notice = message || I18n.tr("Operation failed");
-            if (kind === "listDir" && !window.usingBackend)
-                window.files = window.staticFiles;
+            // A backend older than the startPath command must not leave the
+            // window dead. Fall back to the default folder and stay quiet;
+            // the listing itself reports any real problem.
+            if (kind === "startPath") {
+                window.refreshListing(window.currentPath);
+                return;
+            }
+            window.setNotice(message || I18n.tr("Operation failed"), true);
         }
     }
 
@@ -532,8 +543,20 @@ DesignScope {
         }
     }
 
+    // The backend owns the start folder pick, so the hardcoded currentPath
+    // is only a placeholder until that reply lands. If a sidebar click
+    // already loaded a real listing during startup, the reply must not
+    // yank the reader somewhere else.
+    function openStartPath(path) {
+        if (!path || window.usingBackend) return;
+        window.currentPath = path;
+        window.history = [path];
+        window.historyIndex = 0;
+        window.refreshListing(path);
+    }
+
     Component.onCompleted: {
-        window.refreshListing(window.currentPath);
+        Backend.startPath(path => window.openStartPath(path));
         Backend.devices(list => window.devices = list);
         Backend.trashPath(path => window.trashPath = path);
     }
@@ -865,6 +888,23 @@ DesignScope {
                             z: -1
                             acceptedButtons: Qt.RightButton
                             onClicked: mouse => window.showContextMenu("", this, mouse.x, mouse.y)
+                        }
+
+                        // An empty pane says why. A failed read shows the
+                        // error in the pane itself instead of only in the
+                        // thin status strip, and a folder that really is
+                        // empty says so, so blank space is never a guess.
+                        Label {
+                            anchors.centerIn: parent
+                            width: parent.width - 2 * LithicTokens.space.s4
+                            horizontalAlignment: Text.AlignHCenter
+                            wrapMode: Text.Wrap
+                            visible: window.files.length === 0
+                                && (window.usingBackend || window.notice !== "")
+                            text: window.noticeIsError && window.notice !== ""
+                                ? window.notice : I18n.tr("This folder is empty")
+                            typeRole: "body"
+                            inkRole: window.noticeIsError ? "jasper" : "fg3"
                         }
 
                         // The list: rows laid out two across, each sized to

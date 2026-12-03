@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
-const { parseLine, validateListResult, validateStatResult, validateFolderSizeResult, validateTrashPathResult, validateCancelResult, validateThumbnailResult, validateDevicesResult, kinds, validatorFor, requestFits, maxRequestCodeUnits, isStaleListing } = require("./protocol.js");
+const { parseLine, validateListResult, validateStatResult, validateFolderSizeResult, validateTrashPathResult, validateStartPathResult, validateCancelResult, validateThumbnailResult, validateDevicesResult, kinds, validatorFor, requestFits, maxRequestCodeUnits, isStaleListing } = require("./protocol.js");
 
 function check(name, fn) {
     fn();
@@ -97,6 +97,15 @@ check("validates the trash path", () => {
     assert.equal(validateTrashPathResult({ path: "" }), null);
 });
 
+check("validates the start path", () => {
+    assert.deepEqual(validateStartPathResult({ path: "/home/clem/Documents" }), {
+        path: "/home/clem/Documents"
+    });
+    assert.equal(validateStartPathResult({ path: "" }), null);
+    assert.equal(validateStartPathResult(null), null);
+    assert.equal(validateStartPathResult({}), null);
+});
+
 check("validates cancel results", () => {
     assert.deepEqual(validateCancelResult({ stopped: true }), { stopped: true });
     assert.deepEqual(validateCancelResult({ stopped: false }), { stopped: false });
@@ -142,6 +151,7 @@ check("every declared reply kind maps to a validator", () => {
         stat: validateStatResult,
         folderSize: validateFolderSizeResult,
         trashPath: validateTrashPathResult,
+        startPath: validateStartPathResult,
         cancel: validateCancelResult,
         thumbnail: validateThumbnailResult,
         devices: validateDevicesResult
