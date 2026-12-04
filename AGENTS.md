@@ -174,9 +174,12 @@ runtime lock), builds both binaries in a scratch worktree, swaps them
 atomically with rollback copies, and only then fast-forwards; the shell
 live-reloads the QML, and the detached apply reports through a 0600 state
 file that whichever frontend instance survives reads and acknowledges.
-`Updater.qml` polls, applies only while idle, and maps every failure code
-to a notice that names the cause (POLICIES.md P5). The commit-signature
-gate exists and ships off. See the 2026-12-04 entry in `SECURITY.md`.
+`Updater.qml` polls once a minute; instead of applying silently the window
+prompts "Update now / Later" (the temporary shape until the settings window
+grows its updates section), Later snoozes only until the next launch, apply
+waits for running operations, and every failure code maps to a notice that
+names the cause (POLICIES.md P5). The commit-signature gate exists and
+ships off. See the 2026-12-04 entry in `SECURITY.md`.
 
 Thumbnail performance, 2026-12-01, uncommitted until hand-tested: small stills
 (PNG, JPEG, GIF, BMP, static WebP) decode in process with Go's `image`

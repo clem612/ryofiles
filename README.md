@@ -163,11 +163,14 @@ also works on a group of selected files and reports the combined size.
 ## Auto-update
 
 While the app runs it watches the checkout's GitHub origin about once a
-minute. When a new commit lands on `main`, the checkout is clean and the
-history can fast-forward, the app builds the new version in a scratch
+minute. When a new commit lands on `main` and the checkout is clean, a
+prompt asks what to do. **Update now** builds the new version in a scratch
 worktree, swaps both binaries atomically, fast-forwards, live-reloads the
-window and restarts the backend. Any failure changes nothing, and the
-notice names the cause. Updates wait for a running copy or move to finish.
+window and restarts the backend; a running copy or move finishes first.
+**Later** closes the prompt, and it asks again at the next launch, so an
+update can never be lost. Any failure changes nothing, and the notice names
+the cause. The prompt is the temporary shape; a proper updates section with
+a check-now button arrives with the settings window.
 
 - Turn it off for one run: `RYOFILES_AUTOUPDATE=0 ./run.sh`
 - Require a good signature on every incoming commit:

@@ -12,16 +12,22 @@ Dialog {
     property string fieldLabel: ""
     property string initialText: ""
     property string confirmLabel: "Confirm"
+    property string cancelLabel: I18n.tr("Cancel")
     property bool needsText: true
     property bool busy: false
 
     signal confirmed(string text)
+    // Closing without confirming (Cancel, Escape or an outside press) tells
+    // flows that treat a dismissal as an answer, like the update prompt.
+    signal dismissed()
+
+    property bool _submitted: false
 
     title: dialog.prompt
     dialogWidth: 460
     closePolicy: dialog.busy ? 0 : (Controls.Popup.CloseOnEscape | Controls.Popup.CloseOnPressOutside)
     actions: [
-        { text: I18n.tr("Cancel"), kind: "quiet", enabled: !dialog.busy },
+        { text: dialog.cancelLabel, kind: "quiet", enabled: !dialog.busy },
         { text: dialog.confirmLabel, kind: "gold", enabled: !dialog.busy && (!dialog.needsText || field.text.length > 0), closeOnTrigger: false }
     ]
     onActionTriggered: index => {
@@ -29,11 +35,12 @@ Dialog {
             dialog.submit();
     }
 
-    function openFor(prompt, label, initial, confirm, withField) {
+    function openFor(prompt, label, initial, confirm, withField, cancel) {
         dialog.prompt = prompt;
         dialog.fieldLabel = label;
         dialog.initialText = initial || "";
         dialog.confirmLabel = confirm;
+        dialog.cancelLabel = cancel || I18n.tr("Cancel");
         dialog.needsText = withField !== false;
         field.text = dialog.initialText;
         dialog.open();
@@ -42,8 +49,15 @@ Dialog {
     }
 
     function submit() {
+        dialog._submitted = true;
         dialog.close();
         dialog.confirmed(field.text);
+    }
+
+    onClosed: {
+        if (!dialog._submitted)
+            dialog.dismissed();
+        dialog._submitted = false;
     }
 
     Column {

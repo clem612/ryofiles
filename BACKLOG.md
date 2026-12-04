@@ -123,9 +123,10 @@ The rule still applies: a feature lands with a test or a measurement, not a wish
 - thumbnail controls in that window: refresh one preview and clear the cache,
   both with confirmation
 - updates section in that window: a button that checks for and applies an
-  update now, and the auto-update on/off switch. Until the window exists,
-  auto-update runs with no in-app control and `RYOFILES_AUTOUPDATE=0` is
-  the only opt-out (maintainer decision, 2026-12-04)
+  update now, and the auto-update on/off switch, replacing the temporary
+  per-launch update prompt. Until the window exists, a prompt offers each
+  update with Update now or Later, and `RYOFILES_AUTOUPDATE=0` is the only
+  full opt-out (maintainer decision, 2026-12-04)
 - shortcut sheet in that window, listing the keyboard actions
 - no Ryoku Settings page entry; settings live only in this app
 

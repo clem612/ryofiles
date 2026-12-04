@@ -114,6 +114,10 @@ DesignScope {
     // An update waits for running operations to finish before applying, so
     // the shell reload it triggers never interrupts a copy in flight.
     property bool updatePending: false
+    // "Later" on the update prompt snoozes it for this launch only; the next
+    // launch asks again, so an update can never be stranded. Temporary shape
+    // until the settings window grows a proper updates section.
+    property bool updateDismissed: false
     readonly property bool updateBusy: window.tasks.some(task => !task.finished)
     property int nextTaskId: 1
     property int nowMs: Date.now()
@@ -469,6 +473,10 @@ DesignScope {
 
     function submitOperation(text) {
         const command = window.operationKind;
+        if (command === "applyUpdate") {
+            window.acceptUpdate();
+            return;
+        }
         const result = window.operationResult(command, window.pendingPaths, text);
         if (!result) {
             console.warn("Unknown confirmed operation", command);
@@ -585,12 +593,12 @@ DesignScope {
     Connections {
         target: Updater
         function onUpdateReady(remote) {
-            if (window.updateBusy) {
-                window.updatePending = true;
-                window.setNotice(I18n.tr("Update ready. It applies when the running operations finish"), false);
+            // The poll re-announces every minute; ask once and stay out of
+            // the way while the prompt, an apply or another dialog is live.
+            if (window.updateDismissed || Updater.applying
+                || operationDialog.opened || propertiesDialog.opened)
                 return;
-            }
-            Updater.apply();
+            window.offerUpdate();
         }
         function onSettled(state, code, to) {
             if (state === "done") {
@@ -603,11 +611,29 @@ DesignScope {
                     : I18n.tr("Already up to date"), false);
                 return;
             }
+            // A failed update said why once; do not re-ask this session.
+            window.updateDismissed = true;
             window.setNotice(window.updateNotice(code), true);
         }
         function onUnavailable(code) {
             console.warn("ryofiles auto-update unavailable:", code);
         }
+    }
+
+    function offerUpdate() {
+        window.operationKind = "applyUpdate";
+        operationDialog.openFor(I18n.tr("Update available"),
+            I18n.tr("A new version of Ryofiles is ready. Updating rebuilds the app, reloads this window and restarts the backend, which resets your place in the app. Update now?"),
+            "", I18n.tr("Update now"), false, I18n.tr("Later"));
+    }
+
+    function acceptUpdate() {
+        if (window.updateBusy) {
+            window.updatePending = true;
+            window.setNotice(I18n.tr("Update ready. It applies when the running operations finish"), false);
+            return;
+        }
+        Updater.apply();
     }
 
     // POLICIES.md P1: every skipped or failed update names its cause.
@@ -1318,6 +1344,12 @@ DesignScope {
     OperationDialog {
         id: operationDialog
         onConfirmed: text => window.submitOperation(text)
+        onDismissed: {
+            // "Later" on the update prompt snoozes it for this launch; every
+            // other dialog's cancel already means nothing but close.
+            if (window.operationKind === "applyUpdate")
+                window.updateDismissed = true;
+        }
     }
 
     PropertiesDialog {
