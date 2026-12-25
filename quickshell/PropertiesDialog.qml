@@ -24,6 +24,7 @@ Dialog {
     signal closedByUser()
     signal permissionsRequested(var paths, int mode)
 
+    readonly property var total: dialog.summary ? dialog.summary.hero : null
     readonly property string displayTitle: {
         if (!dialog.summary) return I18n.tr("Properties");
         if (dialog.summary.kind === "group")
@@ -62,11 +63,14 @@ Dialog {
     function display(entry) {
         if (!entry) return "";
         if (entry.kind === "kind") {
+            if (!entry.value) return I18n.tr("Unavailable");
             if (entry.value === "dir") return I18n.tr("Folder");
             if (entry.value === "link") return I18n.tr("Link");
             if (entry.value === "mixed") return I18n.tr("Mixed");
             return I18n.tr("File");
         }
+        if (entry.kind === "unavailable")
+            return I18n.tr("Unavailable");
         if (entry.kind === "size") return Files.formatSize(entry.value);
         if (entry.kind === "date") return Files.formatDate(entry.value);
         return String(entry.value === undefined || entry.value === null ? "" : entry.value);
@@ -78,7 +82,7 @@ Dialog {
 
         CutRect {
             width: parent.width
-            height: 80
+            height: Math.max(80, sizeDetail.y + sizeDetail.implicitHeight + LithicTokens.space.s1)
             cut: Tone.cardCut
             fill: Tone.card
             strokeWidth: 1
@@ -118,25 +122,30 @@ Dialog {
             }
 
             Label {
+                objectName: "propertiesSize"
                 anchors.left: parent.left
                 anchors.leftMargin: LithicTokens.space.s4 + 52
                 anchors.top: parent.top
                 anchors.topMargin: 32
-                text: dialog.summary && dialog.summary.hero
-                    ? Files.formatSize(dialog.summary.hero.value) : ""
+                text: dialog.total ? Files.formatTotal(dialog.total, text => I18n.tr(text)) : ""
                 typeRole: "row"
                 inkRole: "fg2"
             }
 
             Label {
+                id: sizeDetail
+                objectName: "propertiesSizeDetail"
                 anchors.left: parent.left
                 anchors.leftMargin: LithicTokens.space.s4 + 52
+                anchors.right: parent.right
+                anchors.rightMargin: LithicTokens.space.s4
                 anchors.top: parent.top
                 anchors.topMargin: 50
-                text: dialog.summary && dialog.summary.hero
-                    ? dialog.exact(dialog.summary.hero.value) + " bytes · "
-                        + dialog.noteText(dialog.summary.hero.note)
-                    : ""
+                text: !dialog.total ? "" : dialog.total.state === "exact"
+                    ? dialog.exact(dialog.total.value) + " bytes · " + dialog.noteText(dialog.total.note)
+                    : dialog.total.error || I18n.tr("Could not read item properties")
+                wrapMode: Text.Wrap
+                elide: Text.ElideNone
                 typeRole: Tone.engraved ? "proof" : "detail"
                 inkRole: "fg3"
                 font.family: Tone.engraved ? Lithic.font.mono : token.family

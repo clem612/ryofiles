@@ -2595,6 +2595,20 @@ with this change, installed at `.nix-ryofiles`, and its backend passed the
 same physical list, Empty Trash and follow-up listing check. Committed
 locally; nothing was pushed.
 
+## 2026-12-23 Keep failed recursive statistics explicit (RF-QA-009)
+
+The recursive size reply carries validity with a pinned read-failure cause.
+Go keeps the readable part of the walk when a child cannot be read.
+Properties, the preview and the selection status report the result without
+using the directory's inode size. Empty folders remain exact. Older reply
+rows use the existing pinned error to identify a failed walk. The permission
+editor refreshes recursive totals when updated access can change readability.
+
+The backend suite and race suite ran with the Nix tool pins and `umask 022`.
+`TestSandboxIsolation`, `go vet ./...`, all 24 Node tests and the package
+checks passed. See [RF-QA-009](BUG_REPORT.md#rf-qa-009) for the permission
+fixtures, reference implementations and UI coverage.
+
 ## Still open after the 2026-11-29 pass
 
 - inotify watches only the folder currently open (not Trash or subfolders);

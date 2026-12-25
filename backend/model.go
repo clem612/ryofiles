@@ -88,12 +88,15 @@ type StatResult struct {
 }
 
 // FolderSize is the recursive size of one directory. Counts cover every
-// descendant, unlike the immediate counts in FileStat.
+// readable descendant, unlike the immediate counts in FileStat. Valid is true
+// only when the whole tree was read; Error names the pinned cause when it was
+// not, and the partial counts cover only what could be read.
 type FolderSize struct {
 	Path    string `json:"path"`
 	Size    int64  `json:"size"`
 	Files   int    `json:"files"`
 	Folders int    `json:"folders"`
+	Valid   bool   `json:"valid"`
 	Error   string `json:"error,omitempty"`
 }
 

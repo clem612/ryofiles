@@ -195,6 +195,13 @@ function formatSize(bytes) {
     return (value < 10 ? value.toFixed(1) : Math.round(value)) + " " + units[index];
 }
 
+function formatTotal(total, translate) {
+    if (total.state === "unavailable") return translate("Unavailable");
+    // Keep partial byte counts unrounded so the lower bound stays true.
+    if (total.state === "partial") return translate("At least %1 B").replace("%1", total.value);
+    return formatSize(total.value);
+}
+
 function formatDate(unixSeconds) {
     if (typeof unixSeconds !== "number" || unixSeconds <= 0) return "";
     var date = new Date(unixSeconds * 1000);

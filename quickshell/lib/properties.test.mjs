@@ -32,9 +32,11 @@ function labels(sections) {
     const stats = [{
         path: "/home/clem/Documents", kind: "dir", size: 94456, modified: 200,
         owner: "clem", group: "clem", permissions: "drwxr-xr-x",
-        files: 3, folders: 5, recursiveFiles: 42, recursiveFolders: 7
+        files: 3, folders: 5
     }];
-    const result = Properties.summarize(paths, stats);
+    const result = Properties.summarize(paths, stats, {}, [
+        { path: paths[0], size: 94456, files: 42, folders: 7, valid: true }
+    ]);
     assert.equal(result.kind, "folder");
     assert.equal(result.hero.note, "recursive");
     assert.deepEqual(labels(result.sections), ["Identity", "Ownership", "Contents"]);
@@ -46,13 +48,15 @@ function labels(sections) {
 }
 
 {
-    const paths = ["/home/clem/a.txt", "/home/clem/Documents/b.txt", "/home/clem/Pictures/c.png"];
+    const paths = ["/home/clem/a.txt", "/home/clem/Documents", "/home/clem/Pictures/c.png"];
     const stats = [
         { path: paths[0], kind: "file", size: 10, owner: "clem", group: "clem", permissions: "-rw-r--r--" },
-        { path: "/home/clem/Documents", kind: "dir", size: 40, owner: "root", group: "root", permissions: "drwxr-xr-x", recursiveFiles: 12, recursiveFolders: 3 },
+        { path: "/home/clem/Documents", kind: "dir", size: 40, owner: "root", group: "root", permissions: "drwxr-xr-x" },
         { path: paths[2], kind: "file", size: 30, owner: "root", group: "root", permissions: "-rw-r--r--" }
     ];
-    const result = Properties.summarize(paths, stats);
+    const result = Properties.summarize(paths, stats, {}, [
+        { path: paths[1], size: 40, files: 12, folders: 3, valid: true }
+    ]);
     assert.equal(result.kind, "group");
     assert.equal(result.hero.value, 80);
     assert.deepEqual(labels(result.sections),
@@ -91,21 +95,131 @@ function labels(sections) {
 }
 
 {
+    const path = "/home/clem/empty";
+    const stats = [{ path, kind: "dir", size: 4096 }];
+    const sizes = [{ path, size: 0, files: 0, folders: 0, valid: true }];
+    const summary = Properties.summarize([path], stats, {}, sizes);
+    assert.equal(summary.hero.state, "exact");
+    assert.equal(summary.hero.value, 0);
+    const contents = summary.sections.find(section => section.title === "Contents");
+    assert.equal(contents.partial, false);
+    assert.deepEqual(contents.rows.map(row => row.value), [0, 0]);
+}
+
+{
+    const cause = "Some folder contents could not be read";
+    const path = "/home/clem/partial";
+    const stats = [{ path, kind: "dir", size: 4096, files: 2 }];
+    const sizes = [{ path, size: 3, files: 1, folders: 0, valid: false, error: cause }];
+    const summary = Properties.summarize([path], stats, {}, sizes);
+    assert.equal(summary.kind, "folder");
+    assert.equal(summary.hero.state, "partial");
+    assert.equal(summary.hero.value, 3);
+    assert.equal(summary.hero.error, cause);
+    const contents = summary.sections.find(section => section.title === "Contents");
+    assert.equal(contents.partial, true);
+    assert.deepEqual(contents.rows.map(row => row.value), [1, 0]);
+}
+
+{
+    // A fully unreadable folder shows no invented total or Contents rows.
+    const summary = Properties.summarize(["/home/clem/blocked"], [{
+        path: "/home/clem/blocked", kind: "dir", size: 4096, modified: 100,
+        owner: "clem", group: "clem", permissions: "d---------", mode: -1,
+        error: "This folder cannot be opened"
+    }]);
+    assert.equal(summary.kind, "folder");
+    assert.equal(summary.hero.state, "unavailable");
+    assert.equal(summary.hero.value, null);
+    assert.equal(summary.hero.error, "This folder cannot be opened");
+    assert.equal(labels(summary.sections).includes("Contents"), false);
+    assert.equal(summary.permissions.editable, false);
+    assert.equal(summary.sections[0].rows[0].value, "/home/clem");
+}
+
+{
+    // Missing items are unavailable, not zero-byte files.
+    const summary = Properties.summarize(["/home/clem/missing"], [{
+        path: "/home/clem/missing", mode: -1, error: "Could not read that file"
+    }]);
+    assert.equal(summary.kind, "item");
+    assert.equal(summary.hero.state, "unavailable");
+    assert.equal(summary.hero.value, null);
+    assert.equal(summary.hero.error, "Could not read that file");
+    assert.equal(summary.sections[0].rows[1].value, "");
+    assert.equal(summary.sections[0].rows[2].kind, "unavailable");
+    assert.equal(summary.sections[1].rows[0].kind, "unavailable");
+    assert.equal(summary.sections[1].rows[1].kind, "unavailable");
+    assert.equal(summary.sections[1].rows[2].kind, "unavailable");
+}
+
+{
+    // Group total: partial folder plus a readable file stays a lower bound.
+    const cause = "Some folder contents could not be read";
     const stats = [
-        { path: "/home/clem/Documents", kind: "dir", size: 276, files: 3, folders: 5 },
-        { path: "/home/clem/a.txt", kind: "file", size: 10 }
+        {
+            path: "/home/clem/partial", kind: "dir", size: 4096,
+            owner: "clem", group: "clem", permissions: "drwxr-xr-x"
+        },
+        {
+            path: "/home/clem/loose.txt", kind: "file", size: 3,
+            owner: "clem", group: "clem", permissions: "-rw-r--r--"
+        }
     ];
-    const sizes = [
-        { path: "/home/clem/Documents", size: 94456, files: 42, folders: 7 },
-        { path: "/home/clem/a.txt", size: 10 }
+    const sizes = [{ path: stats[0].path, size: 3, files: 1, folders: 0, valid: false, error: cause }];
+    const result = Properties.summarize(stats.map(stat => stat.path), stats, {}, sizes);
+    assert.equal(result.hero.state, "partial");
+    assert.equal(result.hero.value, 6);
+    assert.equal(result.hero.error, cause);
+    assert.equal(result.sections[1].rows[0].value, 1);
+    assert.equal(result.sections[1].rows[1].value, 1);
+    const contents = result.sections.find(section => section.title === "Contents");
+    assert.equal(contents.partial, true);
+    assert.equal(contents.rows[0].value, "1 · 0");
+}
+
+{
+    // Failed stat rows do not collapse back into a zero-byte total.
+    const stats = [
+        {
+            path: "/home/clem/blocked", kind: "dir", size: 4096, mode: -1,
+            error: "This folder cannot be opened"
+        },
+        { path: "/home/clem/loose.txt", kind: "file", size: 3 }
     ];
-    const merged = Properties.mergeSizes(stats, sizes);
-    assert.equal(merged[0].size, 94456);
-    assert.equal(merged[0].files, 3);
-    assert.equal(merged[0].folders, 5);
-    assert.equal(merged[0].recursiveFiles, 42);
-    assert.equal(merged[0].recursiveFolders, 7);
-    assert.equal(stats[0].size, 276);
+    const result = Properties.summarize(["/home/clem/blocked", "/home/clem/loose.txt"], stats);
+    assert.equal(result.hero.state, "partial");
+    assert.equal(result.hero.value, 3);
+    assert.equal(result.hero.error, "This folder cannot be opened");
+    assert.equal(result.sections[1].rows[2].label, "Unavailable items");
+    assert.equal(result.sections[1].rows[2].value, 1);
+    assert.equal(labels(result.sections).includes("Contents"), false);
+
+    const allFailed = Properties.summarize(["/home/clem/blocked", "/home/clem/missing"], [
+        { path: "/home/clem/blocked", kind: "dir", error: "This folder cannot be opened" },
+        { path: "/home/clem/missing", error: "Could not read that file" }
+    ]);
+    assert.equal(allFailed.hero.state, "unavailable");
+    assert.equal(allFailed.hero.value, null);
+    assert.equal(allFailed.hero.error, "This folder cannot be opened");
+    assert.equal(allFailed.sections[1].rows[2].value, 2);
+    assert.equal(allFailed.sections[2].rows[0].kind, "unavailable");
+    assert.equal(allFailed.permissions.reason, "unavailable");
+}
+
+{
+    const path = "/home/clem/unknown";
+    const stat = { path, kind: "dir", size: 4096 };
+    const cause = "Could not calculate folder size";
+    const result = Properties.summarize([path], [stat], {}, [], cause);
+    assert.equal(result.hero.state, "unavailable");
+    assert.equal(result.hero.value, null);
+    assert.equal(result.hero.error, cause);
+
+    const withoutKnownContents = Properties.itemTotal(stat,
+        { path, size: 0, files: 0, folders: 0, valid: false, error: cause });
+    assert.equal(withoutKnownContents.state, "unavailable");
+    assert.equal(withoutKnownContents.value, null);
 }
 
 {

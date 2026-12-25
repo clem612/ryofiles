@@ -438,14 +438,24 @@ function validateFolderSizeResult(result) {
     var sizes = [];
     for (var i = 0; i < result.sizes.length; i++) {
         var size = result.sizes[i];
-        if (!size || typeof size.path !== "string" || typeof size.size !== "number"
-            || typeof size.files !== "number" || typeof size.folders !== "number") return null;
+        if (!size || typeof size.path !== "string"
+            || !Number.isInteger(size.size) || size.size < 0
+            || !Number.isInteger(size.files) || size.files < 0
+            || !Number.isInteger(size.folders) || size.folders < 0
+            || (size.valid !== undefined && typeof size.valid !== "boolean")
+            || (size.error !== undefined && typeof size.error !== "string")) return null;
+        var error = typeof size.error === "string" ? size.error : "";
+        if (size.valid === false && !error) return null;
+        // Older backends only sent error. Treat a missing valid flag as exact
+        // only when they reported no error at all.
+        var valid = typeof size.valid === "boolean" ? size.valid && error === "" : error === "";
         sizes.push({
             path: size.path,
             size: size.size,
             files: size.files,
             folders: size.folders,
-            error: typeof size.error === "string" ? size.error : ""
+            valid: valid,
+            error: error
         });
     }
     return { sizes: sizes };

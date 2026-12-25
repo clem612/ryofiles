@@ -377,6 +377,13 @@ DesignScope {
     property var _conflictActive: null
     property var selectedStats: null
     property var selectedFolderSize: null
+    property int _selectedStatsGeneration: 0
+    readonly property var selectedTotal: {
+        const stat = window.selectedStats;
+        if (!stat || stat.path !== window.selectedPath
+            || (stat.kind === "dir" && !stat.error && !window.selectedFolderSize)) return null;
+        return Properties.itemTotal(stat, window.selectedFolderSize);
+    }
     property bool propertiesPending: false
     // A note, not a security decision. The backend validates every path again
     // when the paste command arrives, so QML only remembers what to ask for.
@@ -430,20 +437,30 @@ DesignScope {
     readonly property string redoLabel: window.historyLabel(false, History.peekRedo(window.operationHistory))
 
     function refreshSelectedStats() {
+        const generation = ++window._selectedStatsGeneration;
         window.selectedFolderSize = null;
         window.selectedStats = null;
-        const paths = window.selectedPaths;
-        if (paths.length !== 1) return;
-        const expected = paths[0];
-        Backend.stat([expected], function (stats) {
-            if (window.selectedPaths.length !== 1 || window.selectedPaths[0] !== expected) return;
-            const stat = stats[0] || null;
+        if (window.selectedPaths.length !== 1) return;
+        const path = window.selectedPaths[0];
+        const failure = (message) => ({ path: path, valid: false, error: message });
+        Backend.stat([path], function (stats) {
+            if (generation !== window._selectedStatsGeneration) return;
+            const stat = stats.find(row => row.path === path)
+                || failure(I18n.tr("Could not read item properties"));
             window.selectedStats = stat;
-            if (!stat || stat.error || stat.kind !== "dir") return;
-            Backend.folderSize([expected], function (sizes) {
-                if (window.selectedPaths.length !== 1 || window.selectedPaths[0] !== expected) return;
-                window.selectedFolderSize = sizes[0] || null;
-            });
+            if (stat.error || stat.kind !== "dir") return;
+            const sizeFailed = (message) => {
+                if (generation === window._selectedStatsGeneration)
+                    window.selectedFolderSize = failure(message);
+            };
+            Backend.folderSize([path], function (sizes) {
+                if (generation !== window._selectedStatsGeneration) return;
+                window.selectedFolderSize = sizes.find(row => row.path === path)
+                    || failure(I18n.tr("Could not calculate folder size"));
+            }, sizeFailed);
+        }, function (message) {
+            if (generation === window._selectedStatsGeneration)
+                window.selectedStats = failure(message);
         });
     }
 
@@ -487,15 +504,13 @@ DesignScope {
             return "";
         }
         const stat = window.selectedStats;
-        if (!window.selectedPath || !stat || stat.error) return "";
-        const name = Files.basename(stat.path);
-        const folder = stat.kind === "dir";
-        let size = stat.size;
-        if (folder && window.selectedFolderSize && !window.selectedFolderSize.error)
-            size = window.selectedFolderSize.size;
-        const label = folder && !window.selectedFolderSize
-            ? I18n.tr("Calculating...") : Files.formatSize(size);
-        return name + "    " + label + "    " + Files.formatDate(stat.modified);
+        if (!stat || stat.path !== window.selectedPath) return "";
+        const total = window.selectedTotal;
+        const label = total ? Files.formatTotal(total, text => I18n.tr(text))
+            : I18n.tr("Calculating...");
+        const detail = total && total.state !== "exact" ? total.error
+            : Files.formatDate(stat.modified);
+        return Files.basename(stat.path) + "    " + label + (detail ? "    " + detail : "");
     }
 
     function refreshListing(path) {
@@ -3039,29 +3054,42 @@ DesignScope {
         });
     }
 
-    property var _propertiesFolderSizes: []
+    property int _propertiesGeneration: 0
+
+    function readProperties(paths, options, callback) {
+        Backend.stat(paths, function (stats) {
+            const props = Object.assign({}, options);
+            if (props.atTrash && paths.length === 1) {
+                const first = stats.find(row => row && row.path === paths[0]) || stats[0];
+                props.originalPath = first ? (first.originalPath || "") : "";
+            }
+            const dirs = stats.filter(stat => !stat.error && stat.kind === "dir")
+                .map(stat => stat.path);
+            const finish = (sizes, error) => callback(Properties.summarize(paths,
+                stats, props, sizes, error || I18n.tr("Could not calculate folder size")));
+            if (!dirs.length) {
+                finish([]);
+                return;
+            }
+            Backend.folderSize(dirs, sizes => finish(sizes), message => finish([], message));
+        }, function (message) {
+            const failed = paths.map(path => ({ path: path, error: message }));
+            callback(Properties.summarize(paths, failed, options));
+        });
+    }
 
     function openProperties(paths) {
         const list = paths && paths.length ? paths.slice()
             : (window.selectedPath ? [window.selectedPath] : []);
         if (!list.length) return;
         const opts = { atTrash: window.atTrash, originalPath: "" };
-        Backend.stat(list, function (stats) {
-            if (list.length === 1 && stats[0]) opts.originalPath = stats[0].originalPath;
-            const dirs = stats.filter(stat => stat && !stat.error && stat.kind === "dir")
-                .map(stat => stat.path);
-            if (!dirs.length) {
-                window._propertiesFolderSizes = [];
-                propertiesDialog.openFor(Properties.summarize(list, stats, opts));
-                return;
-            }
-            window.propertiesPending = true;
-            Backend.folderSize(dirs, function (sizes) {
-                window.propertiesPending = false;
-                window._propertiesFolderSizes = sizes || [];
-                propertiesDialog.openFor(Properties.summarize(list,
-                    Properties.mergeSizes(stats, sizes), opts));
-            });
+        const generation = ++window._propertiesGeneration;
+        window.propertiesPending = true;
+        window.readProperties(list, opts, function (summary) {
+            if (generation !== window._propertiesGeneration) return;
+            window.propertiesPending = false;
+            propertiesDialog.openFor(summary);
+        });
         });
     }
 
@@ -3071,6 +3099,7 @@ DesignScope {
             ? propertiesDialog.summary.permissions.mode : -1;
         const recordHistory = !window.atTrash && previousMode >= 0 && previousMode <= 0o777
             && previousMode !== mode;
+        const generation = window._propertiesGeneration;
         propertiesDialog.permissionsBusy = true;
         propertiesDialog.permissionsError = "";
         const targetPaths = paths.slice();
@@ -3108,24 +3137,24 @@ DesignScope {
                     if (!firstError && (!undoAvailable || updated.length < completed))
                         firstError = window.historyUnavailable();
                 }
+                if (updated.length) window.refreshCurrentView(true);
+                if (generation !== window._propertiesGeneration) return;
                 const finish = () => {
                     propertiesDialog.permissionsBusy = false;
                     propertiesDialog.permissionsError = firstError;
-                    if (updated.length) window.refreshCurrentView(true);
                 };
-                if (targetPaths.length === 1 && !firstError && updated.length === 1) {
+                if (targetPaths.length === 1 && !firstError && updated.length === 1
+                    && propertiesDialog.summary.kind !== "folder") {
                     propertiesDialog.updateSummary(Properties.applyPermissionUpdate(
                         propertiesDialog.summary, updated[0].mode, updated[0].permissions));
                     finish();
                     return;
                 }
-                Backend.stat(targetPaths, stats => {
-                    const merged = window._propertiesFolderSizes.length
-                        ? Properties.mergeSizes(stats, window._propertiesFolderSizes) : stats;
-                    propertiesDialog.updateSummary(Properties.summarize(targetPaths, merged,
-                        { atTrash: window.atTrash }));
+                window.readProperties(targetPaths, { atTrash: window.atTrash }, summary => {
+                    if (generation !== window._propertiesGeneration) return;
+                    propertiesDialog.updateSummary(summary);
                     finish();
-                }, () => finish());
+                });
             });
     }
 
@@ -3750,6 +3779,7 @@ DesignScope {
             // A look at a folder from outside, for its drawing or for Home, is
             // no action of the reader: it stays plain and quiet.
             if (kind === "thumbnail" || kind === "stat" || kind === "mediaInfo" || kind === "readText"
+                || kind === Protocol.kinds.folderSize
                 || kind === Protocol.kinds.peekFolder || kind === Protocol.kinds.shapes || kind === Protocol.kinds.overview
                 || kind === Protocol.kinds.search || kind === Protocol.kinds.listArchive || kind === Protocol.kinds.lookInto || kind === Protocol.kinds.alike || kind.startsWith("git")
                 || kind === Protocol.kinds.watchDir
@@ -4793,7 +4823,7 @@ DesignScope {
                 // decodes and reads nothing
                 Binding { target: previewPane; when: window.panelShown; restoreMode: Binding.RestoreNone; property: "entry"; value: window.selectedEntry }
                 Binding { target: previewPane; when: window.panelShown; restoreMode: Binding.RestoreNone; property: "stat"; value: window.selectedStats }
-                Binding { target: previewPane; when: window.panelShown; restoreMode: Binding.RestoreNone; property: "folderSize"; value: window.selectedFolderSize }
+                Binding { target: previewPane; when: window.panelShown; restoreMode: Binding.RestoreNone; property: "total"; value: window.selectedTotal }
                 Binding { target: previewPane; when: window.panelShown; restoreMode: Binding.RestoreNone; property: "selectedCount"; value: window.selectedPaths.length }
                 Binding { target: previewPane; when: window.panelShown; restoreMode: Binding.RestoreNone; property: "path"; value: window.selectedPath }
                 Binding {

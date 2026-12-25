@@ -7,15 +7,29 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 scratch=$(mktemp -d)
-trap 'rm -rf -- "$scratch"' EXIT
+cleanup() {
+    chmod u+rwx "$docs/partial/blocked" "$docs/unreadable" 2>/dev/null || true
+    rm -rf -- "$scratch"
+}
+trap cleanup EXIT
 mkdir -p "$scratch"/{backend,config,cache,runtime,home/Documents/folder}
 chmod 700 "$scratch/runtime"
 docs="$scratch/home/Documents"
+mkdir -p "$docs"/{empty,partial/blocked,unreadable}
 mkdir -p "$scratch/config/ryofiles"
 printf '{"version":1,"activeTabId":1,"tabs":[{"id":1,"path":"%s","history":["%s"],"historyIndex":0}]}\n' "$docs" "$docs" > "$scratch/config/ryofiles/session.json"
 printf 'hello preview\n' > "$docs/note.txt"
 printf '# Title\n\nWords and [a link](https://example.org).\n' > "$docs/page.md"
 printf 'inside\n' > "$docs/folder/inside.txt"
+printf abc > "$docs/partial/visible.txt"
+printf xyz > "$docs/loose.txt"
+printf secret > "$docs/partial/blocked/hidden.txt"
+printf secret > "$docs/unreadable/hidden.txt"
+chmod 000 "$docs/partial/blocked" "$docs/unreadable"
+if [[ -r "$docs/partial/blocked" || -r "$docs/unreadable" ]]; then
+    echo "Run the preview test as an unprivileged user to exercise unreadable folders." >&2
+    exit 1
+fi
 
 python3 - "$docs/photo.png" "$docs/tone.wav" << 'EOF'
 import struct, sys, wave, zlib

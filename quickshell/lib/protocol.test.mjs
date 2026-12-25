@@ -211,12 +211,35 @@ check("validates link targets", () => {
 
 check("validates recursive folder sizes", () => {
     const sizes = validateFolderSizeResult({
-        sizes: [{ path: "/home/clem/Documents", size: 4096, files: 3, folders: 2 }]
+        sizes: [
+            { path: "/home/clem/Documents", size: 4096, files: 3, folders: 2, valid: true },
+            { path: "/home/clem/partial", size: 3, files: 1, folders: 0, valid: false,
+              error: "Some folder contents could not be read" },
+            { path: "/home/clem/old", size: 8, files: 1, folders: 0 }
+        ]
     });
-    assert.equal(sizes.sizes.length, 1);
+    assert.equal(sizes.sizes.length, 3);
     assert.deepEqual(sizes.sizes[0], {
-        path: "/home/clem/Documents", size: 4096, files: 3, folders: 2, error: ""
+        path: "/home/clem/Documents", size: 4096, files: 3, folders: 2,
+        valid: true, error: ""
     });
+    assert.equal(sizes.sizes[1].valid, false);
+    assert.equal(sizes.sizes[1].error, "Some folder contents could not be read");
+    assert.equal(sizes.sizes[2].valid, true, "old backend reply without error is exact");
+    const oldError = validateFolderSizeResult({
+        sizes: [{ path: "/home/clem/old", size: 0, files: 0, folders: 0, error: "Could not read" }]
+    });
+    assert.equal(oldError.sizes[0].valid, false);
+    const contradicted = validateFolderSizeResult({
+        sizes: [{ path: "/x", size: 0, files: 0, folders: 0, valid: true, error: "Unreadable" }]
+    });
+    assert.equal(contradicted.sizes[0].valid, false);
+    for (const malformed of [
+        { valid: "false" }, { valid: false }, { error: true }, { size: -1 }, { files: 0.5 }
+    ]) {
+        const row = { path: "/x", size: 0, files: 0, folders: 0, ...malformed };
+        assert.equal(validateFolderSizeResult({ sizes: [row] }), null);
+    }
     assert.equal(validateFolderSizeResult({ sizes: [{ path: "x" }] }), null);
     assert.equal(validateFolderSizeResult({ sizes: "nope" }), null);
 });

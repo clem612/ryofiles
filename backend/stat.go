@@ -83,25 +83,7 @@ func statPaths(paths []string) (StatResult, *APIError) {
 
 		owner, group := ownerAndGroup(info)
 
-		files, folders := 0, 0
-		if info.IsDir() {
-			entries, err := os.ReadDir(clean)
-			if err != nil {
-				result.Stats = append(result.Stats, FileStat{Path: clean,
-					Mode:  -1,
-					Error: msgCouldNotRead})
-				continue
-			}
-			for _, entry := range entries {
-				if entry.IsDir() {
-					folders++
-				} else {
-					files++
-				}
-			}
-		}
-
-		result.Stats = append(result.Stats, FileStat{
+		row := FileStat{
 			Path:        clean,
 			Kind:        kind,
 			Type:        named,
@@ -111,14 +93,33 @@ func statPaths(paths []string) (StatResult, *APIError) {
 			Group:       group,
 			Permissions: info.Mode().String(),
 			Mode:        int(info.Mode().Perm()),
-			Files:       files,
-			Folders:     folders,
 			Target:      target,
 			TargetKind:  targetKind,
 			Disk:        diskOf(info),
 
 			OriginalPath: trashedFrom(trash, clean),
-		})
+		}
+		if info.IsDir() {
+			entries, err := os.ReadDir(clean)
+			if err != nil {
+				// The folder metadata is still real; only its contents could
+				// not be read. Keep the kind so Properties and the preview can
+				// name the unreadable contents instead of showing zero bytes.
+				row.Mode = -1
+				row.Error = msgCouldNotOpenFolder
+				result.Stats = append(result.Stats, row)
+				continue
+			}
+			for _, entry := range entries {
+				if entry.IsDir() {
+					row.Folders++
+				} else {
+					row.Files++
+				}
+			}
+		}
+
+		result.Stats = append(result.Stats, row)
 	}
 	return result, nil
 }

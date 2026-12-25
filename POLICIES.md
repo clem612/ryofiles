@@ -59,9 +59,13 @@ lies the user has no way to detect.
   entry was found beyond the 500-result cap or the visited-entry cap stopped
   the walk. Reaching the result cap exactly is a complete result
   (RF-QA-021).
+- Recursive folder totals come from the completed walk. A partial walk can
+  show a lower bound and its cause. An unavailable total carries its cause
+  with no size or recursive counts.
 
 Enforcement: `obf1_test.go`, the thumbnail key tests, `details.test.mjs`,
-`backend/search_test.go`, `tests/search.sh`, review.
+`properties.test.mjs`, `tests/preview-pane.sh`, `backend/search_test.go`,
+`tests/search.sh`, review.
 
 ## P3 The frontend survives an older backend
 
@@ -85,6 +89,9 @@ stuck "unknown command" notice was the founding bug of this policy.
   zero search is refused as an empty request. Requests without a maximum keep
   the old `maxSize: 0` shape without the new flag, so older frontends continue
   to search uncapped against new backends.
+- Older `folderSize` rows with no validity flag use their row error to
+  distinguish completed and failed walks. Request failures resolve to an
+  unavailable total with a cause.
 
 Enforcement: the protocol node tests, and a wire probe against the built
 binary, including the previous release's binary when a command changes.

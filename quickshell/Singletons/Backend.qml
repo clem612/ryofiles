@@ -319,8 +319,9 @@ Singleton {
 
     // Recursive sizes for folders, batched like stat. The backend walks the
     // tree and honours cancellation, so this never blocks the request queue.
-    function folderSize(paths, callback) {
-        backend._send(Protocol.kinds.folderSize, { paths: paths }, { callback: callback });
+    function folderSize(paths, callback, onFailure) {
+        backend._send(Protocol.kinds.folderSize, { paths: paths },
+            { callback: callback, onFailure: onFailure });
     }
 
     // Preview metadata for one file: dimensions, duration and EXIF text. A

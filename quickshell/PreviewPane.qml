@@ -25,7 +25,7 @@ Item {
     property string path: ""
     property var entry: null
     property var stat: null
-    property var folderSize: null
+    property var total: null
     property int selectedCount: 0
     property int refreshTick: 0
     property bool atTrash: false
@@ -100,23 +100,27 @@ Item {
         const mediaRows = Preview.mediaRows(pane.media);
         for (let i = 0; i < mediaRows.length; i++)
             out.push(mediaRows[i]);
-        if (pane.stat && !pane.stat.error && pane.stat.path === pane.path) {
-            const folder = pane.stat.kind === "dir";
-            if (folder && !pane.folderSize) {
-                out.push({ label: "Size", value: I18n.tr("Calculating..."), kind: "text" });
-            } else {
-                const size = folder && pane.folderSize && !pane.folderSize.error
-                    ? pane.folderSize.size : pane.stat.size;
-                out.push({ label: "Size", value: Files.formatSize(size), kind: "mono" });
+        if (pane.stat && pane.stat.path === pane.path) {
+            const total = pane.total;
+            out.push({
+                label: "Size",
+                value: total ? Files.formatTotal(total, text => I18n.tr(text)) : I18n.tr("Calculating..."),
+                kind: total && total.state === "exact" ? "mono" : "text"
+            });
+            if (total && total.error)
+                out.push({ label: "Size details", value: total.error, kind: "text" });
+            if (!pane.stat.error) {
+                const when = Files.when(pane.stat.modified, new Date());
+                out.push({ label: "Modified", value: I18n.tr(when.day) + (when.time ? ", " + when.time : ""), kind: "mono" });
             }
-            const when = Files.when(pane.stat.modified, new Date());
-            out.push({ label: "Modified", value: I18n.tr(when.day) + (when.time ? ", " + when.time : ""), kind: "mono" });
-            if (folder && pane.folderSize && !pane.folderSize.error) {
-                const files = pane.folderSize.files, inner = pane.folderSize.folders;
+            if (total && total.value !== null && pane.stat.kind === "dir") {
+                const files = total.files, inner = total.folders;
                 out.push({
                     label: "Contains",
-                    value: (files === 1 ? I18n.tr("1 file") : I18n.tr("%1 files").arg(files))
-                        + (inner === 0 ? "" : ", " + (inner === 1 ? I18n.tr("1 folder") : I18n.tr("%1 folders").arg(inner))),
+                    value: total.state === "partial"
+                        ? I18n.tr("%1 files, %2 folders counted").arg(files).arg(inner)
+                        : (files === 1 ? I18n.tr("1 file") : I18n.tr("%1 files").arg(files))
+                            + (inner === 0 ? "" : ", " + (inner === 1 ? I18n.tr("1 folder") : I18n.tr("%1 folders").arg(inner))),
                     kind: "mono"
                 });
             }

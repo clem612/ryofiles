@@ -104,19 +104,24 @@ did not follow all of them.
 
 ## Current state of the Ryoku fork, 2026-12-25
 
-Upstream `7ea0232` (empty Trash on exFAT and FAT drives) is ported in the
-working tree on `rebase/on-ryoku-dev-unstable-dev` and awaits maintainer hand
-testing before commit. `backend/trash_roots.go` adds `trashFSMagic` and
-`mountTrashModeAllowed` so top-level mount Trash directories on exFAT and FAT
-accept owner-rwx permissions without group or other write access while every
-other filesystem keeps the exact 0700 rule; the fork's shared `.Trash`,
-symlink-aware dedupe and `trashInSight` gates remain in place.
-`backend/trash_roots_test.go` and `backend/trash_empty_test.go` cover the
-permission-synthesized cases, and `docs/known-limitations.md` is updated.
-Nothing was pushed.
+Upstream `7cc609b` (report incomplete folder sizes) is ported in the working
+tree on `rebase/on-ryoku-dev-unstable-dev` and awaits maintainer hand testing
+before commit. `backend/size.go`, `backend/model.go`, and `backend/stat.go`
+preserve directory metadata when `os.ReadDir` fails, carry `valid` and a
+pinned cause across partial folder walks, and retain fork `Type`, `Disk` and
+on-demand `OriginalPath` fields on `FileStat`.
+`quickshell/lib/protocol.js`, `quickshell/lib/properties.js`,
+`quickshell/lib/files.js`, `quickshell/PreviewPane.qml`,
+`quickshell/PropertiesDialog.qml`, `quickshell/PropertiesSection.qml`, and
+`quickshell/MainWindow.qml` surface exact, `At least ... B` partial, and
+`Unavailable` totals with generation guards while keeping fork Japanese
+glosses, `Tone.engraved` typography, relative dates (`Files.when`),
+pluralized `Contains`, Trash original-location lookup through `stat`, and
+`Home.qml`'s skip-on-error behavior (Option A). Nothing was pushed.
 
-Earlier on `rebase/on-ryoku-dev-unstable-dev`: upstream `1254e70` (cover the
-chosen Keep Both name after a clash) is committed at `d446714`; upstream
+Earlier on `rebase/on-ryoku-dev-unstable-dev`: upstream `7ea0232` (empty Trash
+on exFAT and FAT drives) is committed at `242a693`; upstream `1254e70` (cover
+the chosen Keep Both name after a clash) is committed at `d446714`; upstream
 `b57eea9` (report only verified Empty Trash removals) is committed at
 `5f62a77`; upstream `e2c27ad` (prune undo history for permanently deleted
 Trash items) is committed at `18d9a49`; upstream `c6b525d` (replay Keep Both

@@ -189,3 +189,6 @@ const (
 	msgTrashLost          = "Something went to a Trash that Ryofiles cannot look into, so it cannot be put back from here. Look in the Trash of that drive"
 	msgCannotMake         = "A smaller copy could not be made"
 )
+
+// A recursive folder walk could only read part of the tree.
+const msgPartialFolder = "Some folder contents could not be read"

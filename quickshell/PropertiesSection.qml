@@ -31,7 +31,9 @@ Item {
         anchors.leftMargin: LithicTokens.space.s4
         anchors.top: parent.top
         anchors.topMargin: LithicTokens.space.s1
-        text: card.section ? I18n.tr(card.section.title) : ""
+        text: !card.section ? "" : card.section.partial
+            ? I18n.tr("%1 (partial)").arg(I18n.tr(card.section.title))
+            : I18n.tr(card.section.title)
         typeRole: Tone.engraved ? "proof" : "group"
         inkRole: Tone.engraved ? "fg3" : "fg2"
         font.family: Tone.engraved ? Lithic.font.mono : token.family

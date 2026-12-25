@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Explain incomplete folder sizes.** Properties, the preview pane and the
+  selection status show the bytes Ryofiles could count and explain when part
+  of a folder was unreadable. If the size is unavailable, Ryofiles shows the
+  cause. Empty folders still show zero bytes and zero items.
 - **Show and empty Trash on exFAT and FAT removable drives.** On drives whose
   filesystem cannot store Unix permissions, Ryofiles now finds GIO's
   `.Trash-$uid` folder instead of skipping it, so its items appear and Empty

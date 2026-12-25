@@ -17,7 +17,7 @@ ShellRoot {
         }
 
         TestCase {
-            when: main.usingBackend && main.files.length === 5
+            when: main.usingBackend && main.files.length === 9
 
             property var pane
             property var previewImage
@@ -36,6 +36,16 @@ ShellRoot {
                 main.pickFile(path, Qt.NoModifier);
                 tryCompare(main, "selectedPath", path);
                 tryVerify(() => main.selectedStats && main.selectedStats.path === path);
+            }
+
+            function checkProperties(paths, size, detail) {
+                main.openProperties(paths);
+                const dialog = findChild(main, "propertiesDialog");
+                tryCompare(dialog, "opened", true);
+                compare(findChild(dialog, "propertiesSize").text, size);
+                verify(findChild(dialog, "propertiesSizeDetail").text.includes(detail));
+                dialog.close();
+                tryCompare(dialog, "opened", false);
             }
 
             function test_preview_pane() {
@@ -101,13 +111,15 @@ ShellRoot {
                 verify(!look.open && pane.visible && !text.shown);
                 tryVerify(() => previewImage.status === Image.Ready);
                 keyClick(Qt.Key_Left);
+                keyClick(Qt.Key_Left);
                 tryVerify(() => text.shown && text.path === here + "/page.md");
                 tryVerify(() => text.page && text.page.form === "markdown");
                 compare(text.page.blocks[0].kind, "h");
                 compare(main.selectedPath, here + "/page.md");
                 compare(rowValue("Type"), "Markdown");
                 keyClick(Qt.Key_Right);
-                tryVerify(() => !text.shown && pane.visible);
+                keyClick(Qt.Key_Right);
+                tryVerify(() => !text.shown && pane.visible && main.selectedPath === photo);
                 // the button makes it as large as the window, and Escape goes back a step at a time
                 // (its row closes up a frame after the button of the text has gone)
                 wait(50);
@@ -193,6 +205,32 @@ ShellRoot {
                 tryVerify(() => pane.visible);
                 keyClick(Qt.Key_Escape);
                 tryCompare(settingsWin, "visible", false);
+
+                // 9. Inspect real unreadable directories through the backend.
+                const empty = here + "/empty";
+                const partial = here + "/partial";
+                const unreadable = here + "/unreadable";
+                const loose = here + "/loose.txt";
+                const cause = "Some folder contents could not be read";
+                for (const scenario of [
+                    { path: empty, size: "0 B", contains: "0 files", cause: "" },
+                    { path: partial, size: "At least 3 B", contains: "1 files, 0 folders counted", cause },
+                    { path: unreadable, size: "Unavailable", contains: "", cause: "This folder cannot be opened" }
+                ]) {
+                    select(scenario.path);
+                    tryVerify(() => rowValue("Size") === scenario.size);
+                    compare(rowValue("Contains"), scenario.contains);
+                    compare(rowValue("Size details"), scenario.cause);
+                    verify(main.selectionStatus.includes(scenario.size), main.selectionStatus);
+                    if (scenario.cause)
+                        verify(main.selectionStatus.includes(scenario.cause), main.selectionStatus);
+                    checkProperties([scenario.path], scenario.size, scenario.cause || "0 bytes");
+                }
+
+                // Group Properties keeps readable bytes and reports what is missing.
+                checkProperties([partial, loose], "At least 6 B", cause);
+                checkProperties([unreadable, loose], "At least 3 B", "This folder cannot be opened");
+                checkProperties([here + "/does-not-exist"], "Unavailable", "Could not read that file");
 
                 console.log("Preview passed");
                 Qt.quit();
