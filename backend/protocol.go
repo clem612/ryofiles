@@ -29,6 +29,7 @@ type Request struct {
 	HistoryCmd         string    `json:"historyCmd,omitempty"`
 	HistoryID          string    `json:"historyId,omitempty"`
 	HistoryDestination string    `json:"historyDestination,omitempty"`
+	HistoryName        string    `json:"historyName,omitempty"`
 	HistoryIDs         []string  `json:"historyIds,omitempty"`
 	ID                 int       `json:"id"`
 	Cmd                string    `json:"cmd"`

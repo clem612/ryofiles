@@ -17,7 +17,7 @@ ShellRoot {
         }
 
         TestCase {
-            when: main.files.length === 9
+            when: main.files.length === 10
 
             property var conflict
 
@@ -234,6 +234,44 @@ ShellRoot {
                 waitIdle();
                 verify(!conflict.visible);
                 verify(!main.noticeIsError, main.notice);
+
+                // 15. Keep Both copy Undo removes the chosen copy and Redo recreates its exact name.
+                navigateTo(here);
+                main.transferFiles("copy", [here + "/copy.txt"], target);
+                tryVerify(() => conflict.visible);
+                conflict.choose("keep-both", "undo copy.txt");
+                tryVerify(() => !conflict.visible);
+                waitIdle();
+                compare(main.undoLabel, "Undo Copy");
+                main.undo();
+                tryVerify(() => !main.undoBusy);
+                tryVerify(() => main.canRedo);
+                navigateTo(target);
+                tryVerify(() => !main.files.some(f => f.name === "undo copy.txt"));
+                main.redo();
+                tryVerify(() => !main.undoBusy);
+                tryVerify(() => main.files.some(f => f.name === "undo copy.txt"));
+
+                // 16. Keep Both move Undo restores the original name and Redo uses the chosen name again.
+                navigateTo(here);
+                main.transferFiles("move", [here + "/move4.txt"], target);
+                tryVerify(() => conflict.visible);
+                conflict.choose("keep-both", "undo move.txt");
+                tryVerify(() => !conflict.visible);
+                waitIdle();
+                compare(main.undoLabel, "Undo Move");
+                main.undo();
+                tryVerify(() => !main.undoBusy);
+                tryVerify(() => main.canRedo);
+                navigateTo(here);
+                tryVerify(() => main.files.some(f => f.name === "move4.txt"));
+                verify(!main.files.some(f => f.name === "undo move.txt"));
+                navigateTo(target);
+                tryVerify(() => !main.files.some(f => f.name === "undo move.txt"));
+                main.redo();
+                tryVerify(() => !main.undoBusy);
+                tryVerify(() => main.files.some(f => f.name === "undo move.txt"));
+                verify(!main.files.some(f => f.name === "move4 (1).txt"));
 
                 console.log("Conflict passed");
                 Qt.quit();

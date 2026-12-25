@@ -104,6 +104,149 @@ func TestHistoryChainAndExclusiveCreate(t *testing.T) {
 	}
 }
 
+func TestHistoryNamedReplaysKeepBoth(t *testing.T) {
+	for _, cmd := range []string{"copy", "move"} {
+		t.Run(cmd, func(t *testing.T) {
+			srcDir, destDir := t.TempDir(), t.TempDir()
+			src := filepath.Join(srcDir, "a.txt")
+			if err := os.WriteFile(src, []byte("incoming"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			existing := filepath.Join(destDir, "a.txt")
+			if err := os.WriteFile(existing, []byte("existing"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			chosen := filepath.Join(destDir, "chosen (1).txt")
+			first := historyRequest(t, map[string]any{
+				"cmd": cmd, "recordHistory": true, "path": src, "target": destDir,
+				"conflict": "keep-both", "name": "chosen (1).txt",
+			}, "")
+			var landed string
+			if err := json.Unmarshal(first.Result, &landed); err != nil {
+				t.Fatal(err)
+			}
+			if landed != chosen {
+				t.Fatalf("initial %s landed at %q, want %q", cmd, landed, chosen)
+			}
+			if first.HistoryID == "" || first.HistoryID == first.HistorySourceID {
+				t.Fatal("missing separate destination identity")
+			}
+			if data, err := os.ReadFile(existing); err != nil || string(data) != "existing" {
+				t.Fatal("existing conflict file changed")
+			}
+
+			if cmd == "copy" {
+				sourceID := first.HistorySourceID
+				if sourceID == "" {
+					t.Fatal("missing source identity")
+				}
+				if err := os.Remove(chosen); err != nil {
+					t.Fatal(err)
+				}
+				// An occupied chosen name refuses instead of auto-numbering.
+				if err := os.WriteFile(chosen, []byte("blocker"), 0600); err != nil {
+					t.Fatal(err)
+				}
+				historyRequest(t, map[string]any{
+					"cmd": "history", "historyCmd": "copyNamed", "historyId": sourceID,
+					"path": src, "target": destDir, "historyName": "chosen (1).txt",
+				}, "exists")
+				if data, err := os.ReadFile(chosen); err != nil || string(data) != "blocker" {
+					t.Fatal("occupied copy target changed")
+				}
+				if _, err := os.Lstat(filepath.Join(destDir, "chosen (1) (1).txt")); !os.IsNotExist(err) {
+					t.Fatal("copy auto-numbered around the chosen name")
+				}
+				if err := os.Remove(chosen); err != nil {
+					t.Fatal(err)
+				}
+				redone := historyRequest(t, map[string]any{
+					"cmd": "history", "historyCmd": "copyNamed", "historyId": sourceID,
+					"path": src, "target": destDir, "historyName": "chosen (1).txt",
+				}, "")
+				if err := json.Unmarshal(redone.Result, &landed); err != nil || landed != chosen {
+					t.Fatalf("redo copy landed at %q: %v", landed, err)
+				}
+				if redone.HistorySourceID != sourceID || redone.HistoryID == "" {
+					t.Fatal("copy redo lost identities")
+				}
+				// Malformed named requests never fall back to a source-based name.
+				historyRequest(t, map[string]any{
+					"cmd": "history", "historyCmd": "copyNamed", "historyId": sourceID,
+					"path": src, "target": destDir, "historyName": "../escape",
+				}, "history_changed")
+				historyRequest(t, map[string]any{
+					"cmd": "history", "historyCmd": "copyNamed", "historyId": sourceID,
+					"path": src, "target": destDir,
+				}, "history_changed")
+				historyRequest(t, map[string]any{
+					"cmd": "history", "historyCmd": "copy", "historyId": sourceID,
+					"path": src, "target": destDir, "historyName": "chosen (1).txt",
+				}, "history_changed")
+				return
+			}
+
+			// Move Undo restores the original basename and refuses an occupied target.
+			if err := os.WriteFile(src, []byte("blocker"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			historyRequest(t, map[string]any{
+				"cmd": "history", "historyCmd": "moveNamed", "historyId": first.HistoryID,
+				"path": chosen, "target": srcDir, "historyName": "a.txt",
+			}, "exists")
+			if data, err := os.ReadFile(src); err != nil || string(data) != "blocker" {
+				t.Fatal("undo target changed")
+			}
+			if data, err := os.ReadFile(chosen); err != nil || string(data) != "incoming" {
+				t.Fatal("undo moved the item despite a conflict")
+			}
+			if err := os.Remove(src); err != nil {
+				t.Fatal(err)
+			}
+			undone := historyRequest(t, map[string]any{
+				"cmd": "history", "historyCmd": "moveNamed", "historyId": first.HistoryID,
+				"path": chosen, "target": srcDir, "historyName": "a.txt",
+			}, "")
+			if err := json.Unmarshal(undone.Result, &landed); err != nil || landed != src {
+				t.Fatalf("undo move landed at %q: %v", landed, err)
+			}
+			if _, err := os.Lstat(chosen); !os.IsNotExist(err) {
+				t.Fatal("undo move left the chosen name behind")
+			}
+			if undone.HistoryID == "" {
+				t.Fatal("undo move lost identity")
+			}
+			// Redo restores the chosen name and refuses an occupied target.
+			if err := os.WriteFile(chosen, []byte("blocker"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			historyRequest(t, map[string]any{
+				"cmd": "history", "historyCmd": "moveNamed", "historyId": undone.HistoryID,
+				"path": src, "target": destDir, "historyName": "chosen (1).txt",
+			}, "exists")
+			if data, err := os.ReadFile(chosen); err != nil || string(data) != "blocker" {
+				t.Fatal("redo target changed")
+			}
+			if data, err := os.ReadFile(src); err != nil || string(data) != "incoming" {
+				t.Fatal("redo moved the item despite a conflict")
+			}
+			if err := os.Remove(chosen); err != nil {
+				t.Fatal(err)
+			}
+			redone := historyRequest(t, map[string]any{
+				"cmd": "history", "historyCmd": "moveNamed", "historyId": undone.HistoryID,
+				"path": src, "target": destDir, "historyName": "chosen (1).txt",
+			}, "")
+			if err := json.Unmarshal(redone.Result, &landed); err != nil || landed != chosen {
+				t.Fatalf("redo move landed at %q: %v", landed, err)
+			}
+			if redone.HistoryID == "" {
+				t.Fatal("redo move lost identity")
+			}
+		})
+	}
+}
+
 func TestHistoryCopyAndLinkTrackBothEnds(t *testing.T) {
 	for _, cmd := range []string{"copy", "link"} {
 		t.Run(cmd, func(t *testing.T) {

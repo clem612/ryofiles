@@ -148,10 +148,13 @@ function dirname(path) {
 
 // The request that puts source where dest was. A name taken there gave it another
 // one on the way, and it gets its own back.
-function placing(source, dest, more) {
-    var fields = { path: source, target: dirname(dest) };
-    if (basename(source) !== basename(dest)) fields.name = basename(dest);
-    return Object.assign(fields, more);
+function placing(kind, source, dest, more) {
+    var fields = Object.assign({ path: source, target: dirname(dest) }, more);
+    if (basename(source) !== basename(dest)) {
+        fields.historyCmd = kind + "Named";
+        fields.historyName = basename(dest);
+    }
+    return fields;
 }
 
 // Build the backend command and per-item fields for undoing or redoing entry.
@@ -203,7 +206,7 @@ function stepsFor(entry, direction) {
                 fields: isUndo
                     ? { path: copyItem.to, historyCmd: "trash", historyId: copyItem.historyId }
                     : kind === "copy"
-                        ? Object.assign(placing(copyItem.from, copyItem.to), { historyCmd: kind, historyId: copyItem.historySourceId })
+                        ? placing("copy", copyItem.from, copyItem.to, { historyCmd: kind, historyId: copyItem.historySourceId })
                         : { path: copyItem.from, target: dirname(copyItem.to), historyCmd: kind, historyId: copyItem.historySourceId },
                 record: copyItem,
                 prune: isUndo ? copyItem.to : null
@@ -282,7 +285,7 @@ function stepsFor(entry, direction) {
             fields.name = basename(dest);
         } else if (kind === "move") {
             command = "move";
-            fields = placing(source, dest, { noCrossDevice: true, historyCmd: command, historyId: item.historyId });
+            fields = placing("move", source, dest, { noCrossDevice: true, historyCmd: command, historyId: item.historyId });
         } else {
             // Trash entries store from = original path and to = trash path;
             // restore entries store the reverse. Restoring always acts on
@@ -330,6 +333,8 @@ function nextItem(plan, step, direction, result, reply) {
         if (!isPath(result)) return null;
         item.to = result;
     }
+    if (kind === "move" && !isPath(result)) return null;
+    if (step.fields.historyName && result !== step.dest) return null;
     var nextDirection = undo ? "redo" : "undo";
     return validItem(kind, item, nextDirection) ? normalizeItem(kind, item) : null;
 }

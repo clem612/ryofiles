@@ -136,15 +136,15 @@ assert.equal(History.canRedo(History.applyResult(state, "redo", [])), false);
     let crowdedMove = record("move", crowded);
     const crowdedUndo = plan(crowdedMove, "undo");
     assert.deepEqual(crowdedUndo.steps[0].fields, {
-        path: "/b/x (1).txt", target: "/a", name: "x.txt",
-        noCrossDevice: true, historyCmd: "move", historyId: "a:1"
+        path: "/b/x (1).txt", target: "/a", historyName: "x.txt",
+        noCrossDevice: true, historyCmd: "moveNamed", historyId: "a:1"
     });
     crowdedMove = History.applyResult(crowdedMove, "undo", [
         History.nextItem(crowdedUndo, crowdedUndo.steps[0], "undo", "/a/x.txt", reply("a:2"))
     ]);
     assert.deepEqual(plan(crowdedMove, "redo").steps[0].fields, {
-        path: "/a/x.txt", target: "/b", name: "x (1).txt",
-        noCrossDevice: true, historyCmd: "move", historyId: "a:2"
+        path: "/a/x.txt", target: "/b", historyName: "x (1).txt",
+        noCrossDevice: true, historyCmd: "moveNamed", historyId: "a:2"
     });
     let crowdedCopy = record("copy", withId({ from: "/a/x.txt", to: "/b/x (1).txt", historySourceId: "f:1" }));
     const copyUndo = plan(crowdedCopy, "undo");
@@ -152,9 +152,13 @@ assert.equal(History.canRedo(History.applyResult(state, "redo", [])), false);
         History.nextItem(copyUndo, copyUndo.steps[0], "undo", "", reply("a:2"))
     ]);
     assert.deepEqual(plan(crowdedCopy, "redo").steps[0].fields, {
-        path: "/a/x.txt", target: "/b", name: "x (1).txt",
-        historyCmd: "copy", historyId: "f:1"
+        path: "/a/x.txt", target: "/b", historyName: "x (1).txt",
+        historyCmd: "copyNamed", historyId: "f:1"
     });
+    assert.equal(History.nextItem(plan(crowdedCopy, "redo"), plan(crowdedCopy, "redo").steps[0],
+        "redo", "/b/x (2).txt", reply("a:3", "f:1")), null);
+    assert.equal(History.nextItem(plan(crowdedMove, "redo"), plan(crowdedMove, "redo").steps[0],
+        "redo", "/b/x (2).txt", reply("a:3")), null);
 }
 
 // Trash and restore entries swap endpoints and only accept the exact path

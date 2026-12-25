@@ -2453,6 +2453,24 @@ Verified with `backend` and `updater` Go tests (`-count=1`, `-race`,
 `XDG_DATA_HOME`), `tests/keyboard.sh`, `tests/file-gestures.sh`,
 `tests/search.sh`, and private headless Weston Wayland testing.
 
+### 2026-12-25, Keep Both names in Undo and Redo (`c6b525d`)
+
+- `quickshell/lib/history.js` now sends `historyCmd` as `copyNamed` or
+  `moveNamed` with `historyName` when the source and destination basenames
+  differ, keeping older backends from silently ignoring a chosen name, and
+  `nextItem` refuses any reply whose result path does not match `step.dest`.
+- `backend/history.go` and `backend/protocol.go` validate `HistoryName` on
+  `copyNamed` / `moveNamed` (rejecting missing, extra, or invalid names with
+  `history_changed`) and set `conflictKeepBoth` + `Name = HistoryName`.
+- `backend/transfer_destination.go` applies explicit `chosen` names before the
+  initial `stampAt` lookup and rejects an occupied explicit name with `exists`
+  instead of auto-numbering, while preserving the fork's `staysInFolder`
+  allowance for `conflictRefuse`.
+
+Verified with `backend` and `updater` Go tests (`-count=1`, `-race`, `go vet`),
+all 41 Node tests, all 8 style/mode combinations of `tests/conflict.sh`,
+`tests/undo-redo.sh`, and private headless Weston Wayland testing.
+
 ## Still open after the 2026-11-29 pass
 
 - inotify watches only the folder currently open (not Trash or subfolders);

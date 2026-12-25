@@ -40,9 +40,13 @@ func selectDestination(path, target, conflict, chosen string) (*transferDestinat
 	if name == "." || name == ".." || name == "/" || name == "" {
 		return nil, apiError(errBadName, msgBadName)
 	}
-	if chosen != "" && conflict == conflictRefuse {
-		if !staysInFolder(chosen) {
-			return nil, apiError(errBadName, msgBadName)
+	if chosen != "" {
+		if conflict == conflictRefuse {
+			if !staysInFolder(chosen) {
+				return nil, apiError(errBadName, msgBadName)
+			}
+		} else if err := validNewName(chosen); err != nil {
+			return nil, err
 		}
 		name = chosen
 	}

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Keep both names through Undo and Redo.** Undoing a Keep Both copy or
+  move uses the exact saved source and destination paths, and Redo restores
+  the chosen name. If another item occupies the target, Ryofiles leaves it
+  alone and explains why.
+
 - **Locate and empty the configured home Trash.** Ryofiles now resolves the
   home Trash from an absolute `XDG_DATA_HOME` (falling back to
   `~/.local/share` otherwise), pins `XDG_DATA_HOME` when invoking `gio trash`,

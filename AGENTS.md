@@ -104,27 +104,21 @@ did not follow all of them.
 
 ## Current state of the Ryoku fork, 2026-12-25
 
-Upstream `e368b3d` (locate and empty the configured home Trash) is ported in
+Upstream `c6b525d` (replay Keep Both names in Undo and Redo) is ported in
 the working tree on `rebase/on-ryoku-dev-unstable-dev` and awaits maintainer
-hand testing before commit. `backend/trash_item.go` resolves the home Trash
-strictly from an absolute `XDG_DATA_HOME` (falling back to `~/.local/share`),
-`backend/trash.go` passes `XDG_DATA_HOME` to `gio trash` while keeping the
-fork's `gioLock`, `backend/trash_empty.go` empties the exact Trash roots listed
-by `trashRootsFor` without following symlinks or nested mounts, and
-`backend/{list,search,trash_roots}.go` + `quickshell/` surface
-`unsupportedNames` warnings, block Empty Trash when non-UTF-8 entries exist,
-guard unmapped Trash paths in Undo/Redo, and show affected paths in
-`OperationDialog.qml` / `ConfirmationPaths.qml`. The fork's Trash discovery and
-safety gates (`trashTops`, `safeTrashTop`, `mountTrashFilesRoots`,
-`trashInSight`) and its fast `listTrash` / on-demand `trashedFrom` split are
-preserved; the custom data-home restore check reads the original path through
-`statPaths` as the fork's Trash view does. Nothing was pushed.
+hand testing before commit. `backend/protocol.go`, `backend/history.go`, and
+`backend/transfer_destination.go` add `moveNamed`/`copyNamed` with
+`historyName`, preserve `staysInFolder` for `conflictRefuse` while validating
+`validNewName` for `conflictKeepBoth`, and `quickshell/lib/history.js` +
+`quickshell/MainWindow.qml` verify the exact expected destination path on
+Keep Both Undo/Redo replay. Nothing was pushed.
 
-Earlier on `rebase/on-ryoku-dev-unstable-dev`: upstream `584f770` (preserve
-hard links in folder transfers) is committed at `4db3506`; upstream `7eda6b3`
-(Undo and Redo replaced-file identity guard) is committed at `63ed5c8`;
-upstream fixes RF-QA-016, RF-QA-017 and RF-QA-021 are ported; RF-QA-020
-(`091952f`) is at `4e778af` with `tests/BackendExitRecovery.qml` and
+Earlier on `rebase/on-ryoku-dev-unstable-dev`: upstream `e368b3d` (locate and
+empty the configured home Trash) is committed at `94ed876`; upstream `584f770`
+(preserve hard links in folder transfers) is committed at `64750ac`; upstream
+`7eda6b3` (Undo and Redo replaced-file identity guard) is committed at
+`63ed5c8`; upstream fixes RF-QA-016, RF-QA-017 and RF-QA-021 are ported;
+RF-QA-020 (`091952f`) is at `4e778af` with `tests/BackendExitRecovery.qml` and
 `tests/backend-exit-recovery.sh` adapted to the fork's `Paper`/`FindBar`
 layout, leaving `stage`, its watch, the git command guard and `saveText`
 intact.

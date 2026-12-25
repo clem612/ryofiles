@@ -183,6 +183,7 @@ Use a fresh destination name so it is clear which file this move created.
 - [ ] Skip leaves both sides alone, skipped cut items stay in the clipboard, and the notice stays visible after the refresh
 - [ ] Keep Both with the prefilled name creates a numbered copy such as `name (1).ext`
 - [ ] A second clash suggests the next free number
+- [ ] Undo and Redo of a Keep Both copy or move keeps both exact names. Undo of a custom-name move restores the original name, and Redo uses the chosen name again
 - [ ] Editing the New name field uses the chosen name; clearing it lets Ryofiles number automatically
 - [ ] An occupied or invalid New name keeps the dialog open with the cause; fixing it succeeds
 - [ ] Closing the conflict dialog skips safely

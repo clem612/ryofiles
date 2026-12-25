@@ -41,8 +41,20 @@ func (req Request) operation() string {
 func handleHistory(ctx context.Context, req Request) (any, *APIError) {
 	h := &historyGuard{}
 	if req.Cmd == "history" {
-		req.Cmd = req.HistoryCmd
-		if req.Conflict != "" {
+		// Named replays have their own historyCmd so a backend without
+		// exact-name support rejects them instead of losing the chosen name.
+		named := false
+		switch req.HistoryCmd {
+		case "moveNamed":
+			req.Cmd = "move"
+			named = true
+		case "copyNamed":
+			req.Cmd = "copy"
+			named = true
+		default:
+			req.Cmd = req.HistoryCmd
+		}
+		if req.Conflict != "" || (req.HistoryName != "" && !named) {
 			return nil, historyChanged()
 		}
 		switch req.Cmd {
@@ -71,6 +83,13 @@ func handleHistory(ctx context.Context, req Request) (any, *APIError) {
 			}
 			if req.Cmd == "move" {
 				req.NoCrossDevice = true
+			}
+			if named {
+				if req.HistoryName == "" || req.Name != "" || validNewName(req.HistoryName) != nil {
+					return nil, historyChanged()
+				}
+				req.Name = req.HistoryName
+				req.Conflict = conflictKeepBoth
 			}
 			// Give a consistent reason even if the name disappeared or
 			// changed type. Check again at the operation's pinned source.

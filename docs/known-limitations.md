@@ -69,7 +69,9 @@ than fixed ad hoc.
 - Undo and Redo live in memory for the current session and are lost when the
   app closes. They cover renames, same-filesystem moves, Trash and Restore,
   Create New, Copy, Link and permission edits. Permanent delete, Empty Trash
-  and cross-filesystem moves are never undoable.
+  and cross-filesystem moves are never undoable. Keep Both copies and moves
+  replay their exact chosen names; an older backend refuses those named steps
+  rather than using a different name.
 - Undo and Redo require a backend and filesystem that can identify the
   item, including its creation time. If a file has been replaced, Ryofiles
   skips it and explains why. Other items in the group can still succeed.

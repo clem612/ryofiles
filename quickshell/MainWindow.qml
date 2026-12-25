@@ -1962,8 +1962,6 @@ DesignScope {
 
         window.undoBusy = true;
         const command = plan.command;
-        // an older helper refuses a name here, and without one the file still comes back
-        if (Backend.outdated && (command === "move" || command === "copy")) plan.steps.forEach(step => delete step.fields.name);
         const tracked = Progress.tracked(command);
         const taskId = tracked ? window.startTask(command, window.operationLabel(command), plan.steps.length) : 0;
         const succeeded = [];

@@ -17,6 +17,7 @@ printf source > "$docs/copy.txt"
 printf move1 > "$docs/move1.txt"
 printf move2 > "$docs/move2.txt"
 printf move3 > "$docs/move3.txt"
+printf move4 > "$docs/move4.txt"
 printf multi-a > "$docs/multi-a.txt"
 printf multi-b > "$docs/multi-b.txt"
 printf more-a > "$docs/more-a.txt"
@@ -27,6 +28,7 @@ printf oldcopy > "$docs/target/copy.txt"
 printf oldmove1 > "$docs/target/move1.txt"
 printf oldmove2 > "$docs/target/move2.txt"
 printf oldmove3 > "$docs/target/move3.txt"
+printf oldmove4 > "$docs/target/move4.txt"
 printf oldmulti-a > "$docs/target/multi-a.txt"
 printf oldmulti-b > "$docs/target/multi-b.txt"
 cp -R quickshell "$scratch/"
@@ -59,6 +61,10 @@ grep -q 'Conflict passed' "$scratch/log"
 [[ $(cat "$docs/target/multi-b.txt") == oldmulti-b ]]
 [[ $(cat "$docs/target/multi-b (1).txt") == multi-b ]]
 [[ $(cat "$docs/target/more-a.txt") == more-a && $(cat "$docs/target/more-b.txt") == more-b ]]
+[[ $(cat "$docs/target/undo copy.txt") == source ]]
+[[ $(cat "$docs/target/undo move.txt") == move4 ]]
+[[ $(cat "$docs/target/move4.txt") == oldmove4 ]]
+[[ ! -e "$docs/move4.txt" ]]
 grep -rq oldmore-b "$scratch/home/.local/share/Trash/files"
 grep -rq oldcopy "$scratch/home/.local/share/Trash/files"
 grep -rq oldmove2 "$scratch/home/.local/share/Trash/files"
