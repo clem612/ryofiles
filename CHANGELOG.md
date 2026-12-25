@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Keep failed folders out of navigation history.** Back and Forward only
+  remember folders that opened successfully, so a missing or unreadable path
+  leaves your current folder, selection and forward history alone. Rapid
+  navigation across tabs ignores late replies from older or closed tabs.
 - **Explain incomplete folder sizes.** Properties, the preview pane and the
   selection status show the bytes Ryofiles could count and explain when part
   of a folder was unreadable. If the size is unavailable, Ryofiles shows the

@@ -142,7 +142,7 @@ DesignScope {
     // writes them back whenever they change.
     property var tabs: [{
         id: 1, title: "Home", path: "~",
-        history: ["~"], historyIndex: 0, files: [], listingUnsupportedNames: 0,
+        history: [], historyIndex: -1, files: [], listingUnsupportedNames: 0,
         searchText: "", searchBarOpen: false, selectedPaths: [], selectionAnchor: "",
         searchActive: false, searchResults: [], searchRoot: "",
         searchTruncated: false, searchContentSkipped: 0, searchUnsupportedNames: 0, searchPending: false,
@@ -160,6 +160,8 @@ DesignScope {
     property var _listingOwners: ({})
     property var _listingRequests: ({})
     property var _tabListingPending: ({})
+    property var _tabListingErrors: ({})
+    property bool _noticeFromListing: false
     // A listing lost to a backend exit is not a folder error: remember the
     // request so recovery can reissue only that current read.
     property var _backendReadPending: null
@@ -1198,18 +1200,19 @@ DesignScope {
         if (id) window.partialRefresh = id;
     }
 
-    // Record which tab owns a listing request so an older or background reply
-    // can never overwrite the wrong tab. The newest request for a tab wins.
-    function _requestListing(path, tabId) {
+    // A refresh of the displayed folder waits for that tab's navigation.
+    // If navigation fails, a refresh can still update the folder left open.
+    function _requestListing(path, tabId = window.activeTabId, navigation = null, keepNotice = false) {
         const target = path || window.currentPath;
         const owner = tabId || window.activeTabId;
         const previous = window._tabListingPending[owner];
-        if (previous !== undefined) {
-            delete window._listingOwners[previous];
-            delete window._listingRequests[previous];
+        if (!navigation && previous && previous.navigation) {
+            previous.refreshAfterFailure = true;
+            return 0;
         }
+        window._discardListing(owner);
         window._backendReadPending = null;
-        if (owner === window.activeTabId && (window.atTrash || target === Protocol.trashLocation))
+        if (owner === window.activeTabId && !navigation && (window.atTrash || target === Protocol.trashLocation))
             window.trashListingReady = false;
         const id = target === Protocol.trashLocation ? Backend.listTrash()
             : Backend.listDir(target, null, (message, code) => {
@@ -1217,14 +1220,18 @@ DesignScope {
                     window._unlisted = null;
                     return;
                 }
+                const cur = window._tabListingPending[owner];
                 window._unlisted = {
                     path: target, gone: code === Protocol.codes.noFolder,
-                    late: owner !== window.activeTabId || window._tabListingPending[owner] !== id
+                    late: owner !== window.activeTabId || !cur || cur.id !== id
                 };
             }, window.daysView || Config.sortKey === "modified");
         window._listingOwners[id] = owner;
         window._listingRequests[id] = { tabId: owner, path: target };
-        window._tabListingPending[owner] = id;
+        window._tabListingPending[owner] = {
+            id: id, tabId: owner, navigation: navigation, keepNotice: keepNotice,
+            refreshAfterFailure: !!(previous && (previous.refreshAfterFailure || !previous.navigation))
+        };
         if (owner === window.activeTabId) window._opens(target === window.currentPath ? "" : target);
         return id;
     }
@@ -1238,6 +1245,26 @@ DesignScope {
         path ? slowly.restart() : slowly.stop();
     }
     Timer { id: slowly; property string path: ""; interval: 300; onTriggered: window.opening = path }
+    function _discardListing(tabId) {
+        const pending = window._tabListingPending[tabId];
+        if (!pending) return;
+        delete window._listingOwners[pending.id];
+        delete window._listingRequests[pending.id];
+        delete window._tabListingPending[tabId];
+    }
+    function _takeListing(id) {
+        const tabId = window._listingOwners[id];
+        const pending = window._tabListingPending[tabId];
+        if (!pending || pending.id !== id) return null;
+        const req = window._listingRequests[id];
+        window._discardListing(tabId);
+        if (req) pending.requestPath = req.path;
+        return pending;
+    }
+    function _showListingError(message) {
+        window.setNotice(message, true);
+        window._noticeFromListing = true;
+    }
     // the listing that failed last, for onFailed
     property var _unlisted: null
     // The open folder was taken away, by an undo or by another program: the nearest
@@ -1256,7 +1283,7 @@ DesignScope {
         window.history = history;
         window.arrival = null;
         window.trail = "";
-        window.refreshListing(window._above);
+        return window._requestListing(window._above, window.activeTabId, { kind: "stepUp" });
     }
 
     function tabTitle(path) {
@@ -1301,7 +1328,11 @@ DesignScope {
         if (!window._savingSession) window.scheduleSessionSave();
     }
 
-    function _loadTab(tab) {
+    function _loadTab(tab, destination = "") {
+        if (tab.id !== window.activeTabId && window._noticeFromListing) {
+            window._tabListingErrors[window.activeTabId] = window.notice;
+            window.setNotice("", false);
+        }
         window.asking = false;
         window._stopSearchDebounce();
         findBar.closeFilterPopup();
@@ -1309,9 +1340,10 @@ DesignScope {
         stage.turn(window.currentPath, tab.path, true);
         window.activeTabId = tab.id;
         window.currentPath = tab.path;
-        window.history = (tab.history && tab.history.length ? tab.history : [tab.path]).slice();
-        window.historyIndex = Math.max(0, Math.min(tab.historyIndex || 0, window.history.length - 1));
+        window.history = (tab.history ? tab.history : []).slice();
+        window.historyIndex = typeof tab.historyIndex === "number" ? tab.historyIndex : (window.history.length - 1);
         window.files = tab.files || [];
+        window.trashListingReady = false;
         window.listingUnsupportedNames = tab.listingUnsupportedNames || 0;
         window.searchText = tab.searchText || "";
         window.searchBarOpen = !!tab.searchBarOpen;
@@ -1336,7 +1368,15 @@ DesignScope {
         Backend.cancelThumbnails();
         Backend.resetThumbnails();
         window.previewRefresh++;
-        window.refreshListing(tab.path);
+        const listingError = window._tabListingErrors[tab.id];
+        if (listingError) {
+            delete window._tabListingErrors[tab.id];
+            window._showListingError(listingError);
+        }
+        if (destination && destination !== tab.path)
+            window._requestListing(destination, tab.id, { kind: "initial" });
+        else
+            window._requestListing(tab.path, tab.id, null, !!listingError);
         if (window._restoreSearchPending[tab.id]) {
             delete window._restoreSearchPending[tab.id];
             if (tab.path !== Protocol.trashLocation
@@ -1346,22 +1386,28 @@ DesignScope {
         } else if (window.searchPlace) window._askAgain();
     }
 
-    function newTab(path) {
-        window._landTabs();
-        const dest = path || window.currentPath;
-        const seed = dest === window.currentPath ? window.files : [];
-        window._syncActiveTab();
-        const id = window.nextTabId++;
-        const tab = {
-            id: id, title: window.placeTitle(dest), path: dest,
-            history: [dest], historyIndex: 0, files: seed, listingUnsupportedNames: dest === window.currentPath ? window.listingUnsupportedNames : 0,
+    function emptyTabView() {
+        return {
             searchText: "", searchBarOpen: false, selectedPaths: [], selectionAnchor: "",
             searchActive: false, searchResults: [], searchRoot: "",
-            searchTruncated: false, searchContentSkipped: 0, searchUnsupportedNames: 0, searchPending: false,
-            searchFilters: window.emptySearchFilters(), searchPlace: null
+            searchTruncated: false, searchContentSkipped: 0, searchUnsupportedNames: 0,
+            searchPending: false, searchFilters: window.emptySearchFilters(), searchPlace: null
         };
+    }
+
+    function newTab(path) {
+        window._landTabs();
+        const source = window.currentPath;
+        window._syncActiveTab();
+        const id = window.nextTabId++;
+        const hasHistory = window.historyIndex >= 0;
+        const tab = Object.assign({
+            id: id, title: window.placeTitle(source), path: source,
+            history: hasHistory ? [source] : [], historyIndex: hasHistory ? 0 : -1,
+            files: window.files, listingUnsupportedNames: window.listingUnsupportedNames
+        }, window.emptyTabView());
         window.tabs = window.tabs.concat([tab]);
-        window._loadTab(tab);
+        window._loadTab(tab, path);
         return id;
     }
 
@@ -1393,6 +1439,10 @@ DesignScope {
         window._syncActiveTab();
         const wasActive = id === window.activeTabId;
         window._cancelSearchForTab(id);
+        window._discardListing(id);
+        delete window._tabListingErrors[id];
+        delete window._restoreSearchPending[id];
+        if (wasActive && window._noticeFromListing) window.setNotice("", false);
         const remaining = window.tabs.filter(tab => tab.id !== id);
         window.tabs = remaining;
         if (!wasActive) return;
@@ -1444,6 +1494,7 @@ DesignScope {
     // takeBack: what Undo does as long as these words stand there
     property var _takeBack: null
     function setNotice(text, isError, takeBack) {
+        window._noticeFromListing = false;
         window._backendNotice = false;
         window.notice = text || "";
         window._takeBack = takeBack || null;
@@ -3090,7 +3141,6 @@ DesignScope {
             window.propertiesPending = false;
             propertiesDialog.openFor(summary);
         });
-        });
     }
 
     function setPermissions(paths, mode) {
@@ -3434,10 +3484,10 @@ DesignScope {
         }
     }
 
-    // Navigation history holds exactly the paths the reader visited. A new
-    // destination drops the forward part, like a browser's back stack.
-    property var history: ["~"]
-    property int historyIndex: 0
+    // Navigation history holds exactly the paths the reader visited. Only
+    // accepted listings add a visit or move the history position.
+    property var history: []
+    property int historyIndex: -1
 
     // A closer look at a file, in the drawer beside the others.
     function lookAt(path) {
@@ -3532,76 +3582,86 @@ DesignScope {
     }
 
     function navigate(path) {
-        window.arrival = null;
-        window.leftSearch = window.searchActive ? {
-            tab: window.activeTabId, at: window.historyIndex, query: window.searchText, filters: window.searchFilters
-        } : null;
         if (!path) return;
+        window.arrival = null;
         if (path === "~" || path.startsWith("~/")) path = window.homePath + path.slice(1);
         if (path === window.currentPath) {
-            if (window.searchActive || window.searchBarOpen) window.clearSearch();
+            const pending = window._tabListingPending[window.activeTabId];
+            if (pending && pending.navigation) {
+                window._discardListing(window.activeTabId);
+                if (window.searchActive || window.searchBarOpen) window.clearSearch();
+                else window.refreshListing();
+            } else if (window.searchActive || window.searchBarOpen) {
+                window.clearSearch();
+            }
             return;
         }
-        window._resetSearchState();
-        window.searchText = "";
-        window._stopLiveRefresh();
-        Backend.cancelThumbnails();
-        Backend.resetThumbnails();
-        window.history = window.history.slice(0, window.historyIndex + 1);
-        window.history.push(path);
-        window.historyIndex = window.history.length - 1;
-        window.refreshListing(path);
+        const leftSearch = window.searchActive ? {
+            tab: window.activeTabId, at: window.historyIndex, query: window.searchText, filters: window.searchFilters
+        } : null;
+        return window._requestListing(path, window.activeTabId, { kind: "visit", leftSearch: leftSearch });
+    }
+
+    function stepHistory(direction) {
+        const pending = window._tabListingPending[window.activeTabId];
+        const navigation = pending && pending.navigation;
+        const from = navigation && navigation.kind === "history" ? navigation.index : window.historyIndex;
+        const index = from + direction;
+        if (index < 0 || index >= window.history.length) return;
+        return window._requestListing(window.history[index], window.activeTabId,
+            { kind: "history", index: index, direction: direction });
     }
 
     function goBack() {
-        if (window.historyIndex <= 0) return;
-        Backend.cancelThumbnails();
-        Backend.resetThumbnails();
-        window.historyIndex--;
-        const left = window.leftSearch;
-        window.arrival = left && left.tab === window.activeTabId && left.at === window.historyIndex
-            ? { query: left.query, filters: left.filters } : { select: window.currentPath, out: true };
-        window._resetSearchState();
-        window.searchText = "";
-        window._stopLiveRefresh();
-        window.refreshListing(window.history[window.historyIndex]);
+        return window.stepHistory(-1);
     }
 
     function goForward() {
-        if (window.historyIndex >= window.history.length - 1) return;
-        Backend.cancelThumbnails();
-        Backend.resetThumbnails();
-        window.historyIndex++;
-        window.arrival = null;
-        window._resetSearchState();
-        window.searchText = "";
-        window._stopLiveRefresh();
-        window.refreshListing(window.history[window.historyIndex]);
+        return window.stepHistory(1);
+    }
+
+    function historyForListing(tab, path, navigation) {
+        if (!tab.history.length || (navigation && navigation.kind === "initial"))
+            return { history: [path], historyIndex: 0 };
+        if (navigation && navigation.kind === "visit" && path !== tab.path) {
+            const history = tab.history.slice(0, tab.historyIndex + 1).concat([path]);
+            return { history: history, historyIndex: history.length - 1 };
+        }
+        const index = navigation && navigation.kind === "history" ? navigation.index : tab.historyIndex;
+        const history = tab.history.slice();
+        history[index] = path;
+        return { history: history, historyIndex: index };
     }
 
     Timer { id: patience; property var over: null; interval: 150; onTriggered: over() }
-    function _showListing(ownerId, id, path, entries, unsupportedNames) {
-        if (window._tabListingPending[ownerId] !== id) return;
-        let ownerTab = null;
-        for (let i = 0; i < window.tabs.length; i++) {
-            if (window.tabs[i].id === ownerId) ownerTab = window.tabs[i];
-        }
-        if (!ownerTab) return;
+    function _showListing(id, path, entries, unsupportedNames) {
+        const pending = window._takeListing(id);
+        if (!pending) return;
+        const ownerId = pending.tabId;
+        const tab = window.tabs.find(item => item.id === ownerId);
+        if (!tab) return;
+        const samePlace = tab.path === path;
+        const visited = window.historyForListing(tab, path, pending.navigation);
         const decorated = Files.decorate(entries);
+        if (!samePlace) delete window._restoreSearchPending[ownerId];
         if (ownerId !== window.activeTabId) {
-            window.tabs = window.tabs.map(tab => tab.id === ownerId
-                ? Object.assign({}, tab, {
-                    path: path, title: window.placeTitle(path), files: decorated,
-                    listingUnsupportedNames: unsupportedNames || 0
-                })
-                : tab);
+            const updated = Object.assign({}, tab, visited, {
+                path: path, title: window.placeTitle(path), files: decorated,
+                listingUnsupportedNames: unsupportedNames || 0
+            });
+            if (!samePlace) {
+                window._cancelSearchForTab(ownerId);
+                Object.assign(updated, window.emptyTabView());
+            }
+            if (!pending.keepNotice) delete window._tabListingErrors[ownerId];
+            window.tabs = window.tabs.map(item => item.id === ownerId ? updated : item);
+            window.scheduleSessionSave();
             if (window.creationRefresh && window.creationRefresh.id === id)
                 window.creationRefresh = null;
             return;
         }
         window._opens("");
         window.lastListingId = id;
-        const samePlace = window.currentPath === path;
         const landing = window._landing;
         if (landing && landing.folder === path) {
             window._landing = null;
@@ -3612,17 +3672,44 @@ DesignScope {
         }
         // what came into a folder shows on its card
         if (samePlace) Backend.lookAgain();
-        if (!samePlace) fileMenu.visible = false;
-        if (!samePlace && createDialog.visible && !createDialog.busy) createDialog.close();
-        if (!samePlace) stage.turn(window.usingBackend && !window.showsResults ? window.currentPath : "", path);
+        window._switchingTab = true;
+        if (pending.navigation && (pending.navigation.kind === "visit" || pending.navigation.kind === "history")) {
+            window._resetSearchState();
+            window.searchText = "";
+        }
+        if (!samePlace) {
+            fileMenu.visible = false;
+            if (createDialog.visible && !createDialog.busy) createDialog.close();
+            stage.turn(window.usingBackend && !window.showsResults ? window.currentPath : "", path);
+            if (pending.navigation) {
+                if (pending.navigation.kind === "visit") {
+                    window.leftSearch = pending.navigation.leftSearch || null;
+                } else if (pending.navigation.kind === "history") {
+                    if (pending.navigation.direction < 0) {
+                        const left = window.leftSearch;
+                        window.arrival = left && left.tab === ownerId && left.at === pending.navigation.index
+                            ? { query: left.query, filters: left.filters } : { select: tab.path, out: true };
+                    } else {
+                        window.arrival = null;
+                    }
+                }
+            }
+            window._stopLiveRefresh();
+            Backend.cancelThumbnails();
+            Backend.resetThumbnails();
+            window.clearSelection();
+        }
         window.unread = false;
         window.files = decorated;
         window.currentPath = path;
         window.listingUnsupportedNames = unsupportedNames || 0;
         window.trashListingReady = path === Protocol.trashLocation;
         window.folderCounts = Object.assign({}, window.folderCounts, { [path]: decorated.filter(file => window.showHidden || !file.hidden).length });
-        window.history[window.historyIndex] = path;
+        window.history = visited.history;
+        window.historyIndex = visited.historyIndex;
         window.usingBackend = true;
+        window._sessionReady = true;
+        window._switchingTab = false;
         window.syncWatch();
         // A good listing retires any stale error so a notice from an
         // earlier failure cannot stick at the bottom of the pane. A
@@ -3631,10 +3718,10 @@ DesignScope {
         const stepped = path === window._above;
         window._above = "";
         if (stepped && (!window.notice || window.noticeIsError)) window.setNotice(I18n.tr("%1 is no longer there").arg(Files.basename(window._gone)), false);
-        else if (window._backendNotice
-            || ((window.noticeIsError && !window._holdError || !samePlace && !stepped) && (window.partialRefresh < 0 || id > window.partialRefresh)))
+        else if (!pending.keepNotice && (window._backendNotice
+            || ((window.noticeIsError && !window._holdError || !samePlace && !stepped || window._noticeFromListing)
+                && (window.partialRefresh < 0 || id > window.partialRefresh))))
             window.setNotice("", false);
-        if (!samePlace) window.clearSelection();
         if (window.arrival) {
             const arrival = window.arrival;
             window.arrival = null;
@@ -3695,10 +3782,9 @@ DesignScope {
     Connections {
         target: Backend
         function onListing(id, path, entries, unsupportedNames) {
-            const owner = window._listingOwners[id];
-            delete window._listingOwners[id];
-            delete window._listingRequests[id];
-            const ownerId = owner !== undefined ? owner : window.activeTabId;
+            const ownerId = window._listingOwners[id];
+            if (ownerId === undefined || !window._tabListingPending[ownerId]
+                || window._tabListingPending[ownerId].id !== id) return;
             // The first pictures tell their shape before the folder opens, and an
             // order by date or size its facts, so no tile moves once it is there.
             // A slow disk is not waited for.
@@ -3712,8 +3798,9 @@ DesignScope {
             const show = () => {
                 if (shown) return;
                 shown = true;
+                if (window._listingOwners[id] === undefined) return;
                 if (here) fileDetails.ahead = facts;
-                window._showListing(ownerId, id, path, entries, unsupportedNames);
+                window._showListing(id, path, entries, unsupportedNames);
             };
             const come = () => { if (--left === 0) show(); };
             for (const paths of Details.batches(unknown, Backend.shapesBatch, Infinity)) {
@@ -3794,38 +3881,45 @@ DesignScope {
                     window._startPathNeedsRetry = true;
                     return;
                 }
-                if (!window._restoredSession) {
-                    window._sessionReady = true;
-                    window.refreshListing(window.currentPath);
-                }
+                window.openStartPath(window.currentPath);
                 return;
             }
             if (kind === Protocol.kinds.listDir || kind === Protocol.kinds.listTrash) {
-                const request = window._listingRequests[id];
-                delete window._listingRequests[id];
-                delete window._listingOwners[id];
+                const pending = window._takeListing(id);
+                if (!pending) return;
+                const tabId = pending.tabId;
+                const tab = window.tabs.find(item => item.id === tabId);
+                if (!tab) return;
                 const failed = window._unlisted;
                 window._unlisted = null;
                 if (code === "backend_exit") {
-                    if (request && request.tabId === window.activeTabId) {
-                        window._backendReadPending = { id: id, path: request.path, tabId: request.tabId };
+                    if (tabId === window.activeTabId) {
+                        window._backendReadPending = { id: id, path: pending.requestPath || tab.path, tabId: tabId };
                         window._setBackendNotice(message || I18n.tr("Backend exited"));
                     }
                     if (window.creationRefresh && window.creationRefresh.id === id)
                         window.creationRefresh = null;
                     return;
                 }
-                const at = window.historyIndex;
-                if (kind === Protocol.kinds.listDir && failed) {
-                    if (failed.late) return;
-                    if (failed.gone && failed.path !== "/" && failed.path === window.history[at] && (failed.path === window.currentPath || failed.path === window._above)) return window._stepUp(failed.path);
+                if (kind === Protocol.kinds.listDir && failed && !failed.late && failed.gone && failed.path !== "/"
+                    && (!pending.navigation || pending.navigation.kind === "stepUp")
+                    && (failed.path === tab.path || failed.path === window._above)
+                    && tabId === window.activeTabId) {
+                    if (window.creationRefresh && window.creationRefresh.id === id)
+                        window.creationRefresh = null;
+                    return window._stepUp(failed.path);
                 }
-                // the folder never opened, so Back and Forward must not hold it
-                if (kind === Protocol.kinds.listDir) window.unread = window.history[at] === window.currentPath;
-                if (kind === Protocol.kinds.listDir && window.history[at] !== window.currentPath && window.history.length > 1) {
-                    window.history = window.history.filter((path, index) => index !== at);
-                    window.historyIndex = window.history[at] === window.currentPath ? at : Math.max(0, at - 1);
-                }
+                if (kind === Protocol.kinds.listDir && tabId === window.activeTabId && !pending.navigation)
+                    window.unread = tab.history[tab.historyIndex] === tab.path;
+                if (tabId === window.activeTabId && pending.navigation) window.arrival = null;
+                const cause = message || I18n.tr("This folder cannot be opened");
+                if (tabId === window.activeTabId) window._showListingError(cause);
+                else window._tabListingErrors[tabId] = cause;
+                if (window.creationRefresh && window.creationRefresh.id === id)
+                    window.creationRefresh = null;
+                if (pending.navigation && pending.navigation.refreshAfterFailure)
+                    window._requestListing(tab.path, tabId, null, true);
+                return;
             }
             if (kind === Protocol.kinds.setClipboard
                 || kind === Protocol.kinds.getClipboard
@@ -3933,12 +4027,9 @@ DesignScope {
     // already loaded a real listing during startup, the reply must not
     // yank the reader somewhere else.
     function openStartPath(path) {
-        if (!path || window.usingBackend || window._restoredSession) return;
-        window.currentPath = path;
-        window.history = [path];
-        window.historyIndex = 0;
-        window._sessionReady = true;
-        window.refreshListing(path);
+        if (!path || window.usingBackend || window._restoredSession
+            || window._tabListingPending[window.activeTabId]) return;
+        window._requestListing(path, window.activeTabId, { kind: "initial" });
     }
 
     // A healthy backend gets only the current read back. Pending mutations
