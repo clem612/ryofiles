@@ -24,9 +24,11 @@ const (
 	mimeTextPlain        = "text/plain"
 )
 
-// ClipboardStateResult reports whether desktop clipboard integration is active.
+// ClipboardStateResult reports whether desktop clipboard integration is active
+// and whether Ryofiles currently owns the selection.
 type ClipboardStateResult struct {
 	Available bool `json:"available"`
+	Own       bool `json:"own"`
 }
 
 // ClipboardResult describes the desktop clipboard's file selection, if any.
@@ -47,31 +49,31 @@ type desktopOffer struct {
 
 type clipboardBackend interface {
 	available() bool
-	set(payloads map[string][]byte) (bool, error)
-	clear() (bool, error)
+	set(payloads map[string][]byte, ifOwned bool) (avail bool, own bool, err error)
+	clear(ifOwned bool) (avail bool, own bool, err error)
 	readOffer() (desktopOffer, bool, error)
 }
 
 var desktopClipboard clipboardBackend = newWaylandClipboard()
 
-func setClipboardCmd(mode string, paths []string) (ClipboardStateResult, *APIError) {
+func setClipboardCmd(mode string, paths []string, ifOwned bool) (ClipboardStateResult, *APIError) {
 	payloads, apiErr := buildClipboardOffer(mode, paths)
 	if apiErr != nil {
 		return ClipboardStateResult{}, apiErr
 	}
-	ok, err := desktopClipboard.set(payloads)
-	if err != nil || !ok {
+	avail, own, err := desktopClipboard.set(payloads, ifOwned)
+	if err != nil || !avail {
 		return ClipboardStateResult{Available: false}, nil
 	}
-	return ClipboardStateResult{Available: true}, nil
+	return ClipboardStateResult{Available: true, Own: own}, nil
 }
 
-func clearClipboardCmd() (ClipboardStateResult, *APIError) {
-	ok, err := desktopClipboard.clear()
-	if err != nil || !ok {
+func clearClipboardCmd(ifOwned bool) (ClipboardStateResult, *APIError) {
+	avail, own, err := desktopClipboard.clear(ifOwned)
+	if err != nil || !avail {
 		return ClipboardStateResult{Available: false}, nil
 	}
-	return ClipboardStateResult{Available: true}, nil
+	return ClipboardStateResult{Available: true, Own: own}, nil
 }
 
 func getClipboardCmd() (ClipboardResult, *APIError) {

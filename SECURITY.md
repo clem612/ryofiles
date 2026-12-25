@@ -2471,6 +2471,39 @@ Verified with `backend` and `updater` Go tests (`-count=1`, `-race`, `go vet`),
 all 41 Node tests, all 8 style/mode combinations of `tests/conflict.sh`,
 `tests/undo-redo.sh`, and private headless Weston Wayland testing.
 
+## 2026-12-22 Clipboard ownership and Trash pruning
+
+[RF-QA-007](BUG_REPORT.md#rf-qa-007) showed that Empty Trash cleared an
+unrelated desktop clipboard selection. Empty Trash now returns the Trash
+paths it actually removed, and the frontend prunes only those paths from
+the app clipboard and undo history. Removed folders also prune copied
+descendants, while partial failures keep their surviving paths. The
+frontend no longer clears the clipboard when Empty Trash succeeds with no
+overlap.
+
+Desktop clipboard set and clear requests now accept an `ifOwned` flag.
+The Wayland backend flushes pending events before checking ownership and
+refuses to replace or clear another client's selection. If ownership was
+lost, the UI refreshes its clipboard state from the current offer. Requests
+without the flag keep the previous behavior, so an older frontend remains
+compatible. No new network or path authority is introduced.
+
+Tests also cover [RF-QA-008](BUG_REPORT.md#rf-qa-008): Empty Trash
+snapshots its supported roots and mounts once, verifies the same roots after
+removal, and reports partial results with pinned messages when items remain
+or verification fails. Error replies retain that structured result only for
+Empty Trash, so clipboard and Undo pruning still follows the paths actually
+removed without broadening deletion to new mounts or unsupported roots.
+
+Backend tests cover the real data-control wire format with a second client,
+including mixed selections, cancelled ownership and both ifOwned commands.
+They also cover remaining items, failed verification scans, a later root
+failing after an earlier removal, and metadata cleanup failing after the
+item itself was removed. The full ordinary and race backend suites, `go vet`,
+all 24 JavaScript tests, the undo/redo UI suite and the desktop clipboard UI
+suite in all four designs passed. The maintainer confirmed the fix works in
+the installed build. The physical removable-media retest remains pending.
+
 ## Still open after the 2026-11-29 pass
 
 - inotify watches only the folder currently open (not Trash or subfolders);

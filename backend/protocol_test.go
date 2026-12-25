@@ -11,11 +11,11 @@ import (
 )
 
 func TestParseRequest(t *testing.T) {
-	req, err := parseRequest(`{"id":7,"cmd":"listDir","path":"~/Pictures"}`)
+	req, err := parseRequest(`{"id":7,"cmd":"listDir","path":"~/Pictures","ifOwned":true}`)
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
-	if req.ID != 7 || req.Cmd != "listDir" || req.Path != "~/Pictures" {
+	if req.ID != 7 || req.Cmd != "listDir" || req.Path != "~/Pictures" || !req.IfOwned {
 		t.Fatalf("request = %+v", req)
 	}
 }

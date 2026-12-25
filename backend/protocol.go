@@ -38,6 +38,7 @@ type Request struct {
 	Paths              []string  `json:"paths,omitempty"`
 	Names              []string  `json:"names,omitempty"`
 	Mode               string    `json:"mode,omitempty"`
+	IfOwned            bool      `json:"ifOwned,omitempty"`
 	Perm               *int      `json:"perm,omitempty"`
 	Name               string    `json:"name,omitempty"`
 	Target             string    `json:"target,omitempty"`
@@ -153,10 +154,34 @@ func errorResponse(id int, err *APIError) ([]byte, error) {
 	return encodeResponse(Response{ID: id, OK: false, Code: err.Code, Error: err.Message})
 }
 
+// resultOnError lets a command keep its structured result in an error reply
+// when the operation changed state before failing. Only commands whose UI
+// needs to reconcile partial progress should implement it.
+type resultOnError interface {
+	keepResultOnError()
+}
+
+func errorResponseWithResult(id int, err *APIError, result any) ([]byte, error) {
+	raw, marshalErr := json.Marshal(result)
+	if marshalErr != nil {
+		return nil, fmt.Errorf("marshal result: %w", marshalErr)
+	}
+	return encodeResponse(Response{
+		ID:     id,
+		OK:     false,
+		Code:   err.Code,
+		Error:  err.Message,
+		Result: raw,
+	})
+}
+
 // replyLine is the one place that decides between the ok and error envelope.
 // Callers own the output writer, its lock and stderr routing.
 func replyLine(id int, result any, apiErr *APIError) ([]byte, error) {
 	if apiErr != nil {
+		if partial, ok := result.(resultOnError); ok {
+			return errorResponseWithResult(id, apiErr, partial)
+		}
 		return errorResponse(id, apiErr)
 	}
 	return okResponse(id, result)

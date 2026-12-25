@@ -139,6 +139,8 @@ func TestErrorMessageContract(t *testing.T) {
 		msgNotInTrash:            "That item is not in the Trash",
 		msgTrashFolder:           "Cannot safely open the desktop Trash folder",
 		msgTrashChanged:          "Trash changed while emptying it. Check what remains",
+		msgTrashRemaining:        "Some Trash items remain after emptying",
+		msgTrashScanFailed:       "Could not check that Trash is empty",
 		msgTrashMetadata:         "Item deleted, but its Trash record could not be removed",
 		msgTrashInfo:             "Could not read where this item came from",
 		msgRestoreFolder:         "The original folder is not available",

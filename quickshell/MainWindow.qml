@@ -383,6 +383,7 @@ DesignScope {
     property var clipboard: null
     property bool desktopClipboardFiles: false
     property bool desktopClipboardOwn: false
+    property int _clipboardGeneration: 0
     // Session-only undo/redo stack for renames, same-filesystem moves,
     // Trash actions, creations, copies, links and permission changes.
     property var operationHistory: History.make()
@@ -1569,9 +1570,10 @@ DesignScope {
         const fieldsList = requests.slice();
         const tracked = Progress.tracked(command);
         const taskId = tracked ? window.startTask(command, window.operationLabel(command), fieldsList.length) : 0;
-        const moved = [];
+        const disposed = [];
         const recorded = [];
         const conflicts = [];
+        let emptyTrashReported = false;
         let completed = 0;
         let skipped = 0;
         let trashPathMissing = false;
@@ -1649,8 +1651,24 @@ DesignScope {
         };
         if (Progress.pausableCommand(command)) window._taskPauses[taskId] = hold;
 
+        function applyEmptyTrashResult(result) {
+            if (!result || !Array.isArray(result.removed)) return false;
+            emptyTrashReported = true;
+            for (let i = 0; i < result.removed.length; i++)
+                disposed.push(result.removed[i]);
+            window.operationHistory = History.pruneDeleted(window.operationHistory, result.removed);
+            return true;
+        }
+
         function noteSuccess(fields, result, crossDevice, source, reply) {
             completed++;
+            if (command === "emptyTrash") {
+                applyEmptyTrashResult(result);
+                return;
+            }
+            if (command === "trash" || command === "deleteTrashItem"
+                || command === "restoreTrashItem" || command === "rename" || command === "move")
+                disposed.push(fields.path);
             if (command === "trash" && !window.usableTrashPath(result)) {
                 trashPathMissing = true;
                 return;
@@ -1659,7 +1677,6 @@ DesignScope {
                 window.operationHistory = History.pruneDeleted(window.operationHistory, [fields.path]);
                 return;
             }
-            if (command === "move") moved.push(fields.path);
             if (!recordHistory || !History.recordsCommand(command)
                 || (command === "move" && crossDevice)) return;
             const answer = reply || {};
@@ -1744,13 +1761,14 @@ DesignScope {
                 window.arrival = { select: recorded.map(item => item.to) };
             // A sibling can succeed even when one item fails. Refresh both
             // the listing and the selection without losing the cause.
-            if (!ok && completed) {
+            if (!ok && (completed > 0 || command === "emptyTrash")) {
                 if (window.searchActive) window.refreshCurrentView(true);
-                else if (window.atTrash || ["move", "copy", "link"].includes(command))
+                else if (window.atTrash || ["move", "copy", "link", "emptyTrash"].includes(command))
                     window.partialRefresh = window._requestListing(window.currentPath);
             }
-            if (ok && !stopped && onSuccess) onSuccess({ skipped: skipped, completed: completed });
-            if (moved.length) window.pruneClipboard(moved);
+            if (ok && !stopped && onSuccess)
+                onSuccess({ skipped: skipped, completed: completed, reportedRemoved: emptyTrashReported });
+            if (disposed.length) window.pruneClipboard(disposed);
         }
 
         function resolveConflicts(batchOk) {
@@ -1854,8 +1872,11 @@ DesignScope {
                 }
                 if (ok) {
                     noteSuccess(fields, result, crossDevice, source, reply);
-                } else if (!failedText) {
-                    failedText = message || I18n.tr("Operation failed");
+                } else {
+                    // Empty Trash reports paths removed before a partial
+                    // failure, so prune their clipboard and history entries.
+                    if (command === "emptyTrash") applyEmptyTrashResult(result);
+                    if (!failedText) failedText = message || I18n.tr("Operation failed");
                 }
                 if (tracked) window.advanceTask(taskId, 1);
                 if (command === "link" && code === "unknown_command")
@@ -2479,21 +2500,33 @@ DesignScope {
         return window.clipboard !== null || window.desktopClipboardFiles;
     }
 
-    function publishClipboard() {
-        if (window.clipboard) {
-            Backend.setClipboard(window.clipboard.mode, window.clipboard.paths, res => {
-                window.desktopClipboardOwn = !!(res && res.available);
-                window.desktopClipboardFiles = window.desktopClipboardOwn;
-            });
+    function publishClipboard(ifOwned = false) {
+        const item = window.clipboard;
+        if (item) {
+            Backend.setClipboard(item.mode, item.paths, res => {
+                if (window.clipboard !== item) return;
+                if (res && res.available) {
+                    const own = res.own !== false;
+                    window.desktopClipboardOwn = own;
+                    window.desktopClipboardFiles = own;
+                    if (ifOwned && !own) window.syncDesktopClipboard();
+                } else {
+                    window.desktopClipboardOwn = false;
+                    window.desktopClipboardFiles = false;
+                }
+            }, null, ifOwned);
         } else if (window.desktopClipboardOwn) {
             window.desktopClipboardOwn = false;
             window.desktopClipboardFiles = false;
-            Backend.clearClipboard();
+            Backend.clearClipboard(res => {
+                if (window.clipboard !== null) return;
+                if (ifOwned && res && res.available) window.syncDesktopClipboard();
+            }, null, true);
         }
     }
 
     function pruneClipboard(consumed) {
-        if (consumed) {
+        if (consumed && consumed.length) {
             shelf.take(consumed);
             // the last one was put down
             if (window.drawer === "shelf" && !shelf.count) window.closeDrawer();
@@ -2502,15 +2535,23 @@ DesignScope {
     }
     // what was cut or copied and is not there any more
     function pruneCarried(consumed) {
-        const next = consumed === null ? null : Clipboard.prune(window.clipboard, consumed);
+        if (!window.clipboard || !consumed || typeof consumed.length !== "number" || !consumed.length)
+            return;
+        const next = Clipboard.prune(window.clipboard, consumed);
         if (next !== window.clipboard) {
             window.clipboard = next;
-            window.publishClipboard();
+            window._clipboardGeneration++;
+            window.publishClipboard(true);
         }
     }
 
     function syncDesktopClipboard(onDone) {
+        const gen = window._clipboardGeneration;
         Backend.getClipboard(res => {
+            if (gen !== window._clipboardGeneration) {
+                if (onDone) onDone(res);
+                return;
+            }
             if (!res || !res.available) {
                 window.desktopClipboardOwn = false;
                 window.desktopClipboardFiles = false;
@@ -2530,7 +2571,8 @@ DesignScope {
 
     function setClipboard(mode, paths) {
         window.clipboard = Clipboard.make(mode, paths);
-        window.publishClipboard();
+        window._clipboardGeneration++;
+        window.publishClipboard(false);
         // the find bar shows what is carried
         window.dropNotice();
     }
@@ -2568,7 +2610,8 @@ DesignScope {
         window.transferFiles(command, paths, target, outcome => {
             if (wasCut && window.clipboard === item && (!outcome || outcome.skipped === 0)) {
                 window.clipboard = null;
-                window.publishClipboard();
+                window._clipboardGeneration++;
+                window.publishClipboard(true);
             }
         });
     }
@@ -3267,14 +3310,14 @@ DesignScope {
         const consumed = window.pendingPaths.slice();
         const emptiedPaths = command === "emptyTrash"
             ? window.files.map(file => file.path) : [];
-        window.runOperations(command, result.fieldsList, result.success, () => {
-            // Trashed, deleted and renamed items are gone from their old
-            // paths, so the clipboard must stop offering them to paste.
-            if (command === "emptyTrash") {
+        window.runOperations(command, result.fieldsList, result.success, outcome => {
+            // Older backends return {} for emptyTrash without listing removed
+            // paths; fall back to the Trash listing snapshot rather than
+            // clearing unrelated clipboard items.
+            if (command === "emptyTrash" && (!outcome || !outcome.reportedRemoved) && emptiedPaths.length) {
                 window.operationHistory = History.pruneDeleted(window.operationHistory, emptiedPaths);
-                window.pruneClipboard(null);
-            } else if (command === "trash" || command === "deleteTrashItem" || command === "rename")
-                window.pruneClipboard(consumed);
+                window.pruneClipboard(emptiedPaths);
+            }
             const renamed = Files.dirname(consumed[0]).replace(/\/$/, "") + "/" + text;
             if (command === "rename" && !window.searchActive) window.arrival = { select: renamed };
             if (command === "rename" && window.atBeside) besidePane.arrival = renamed;
@@ -5169,7 +5212,8 @@ DesignScope {
             onPasted: window.paste()
             onPutDown: {
                 window.clipboard = null;
-                window.publishClipboard();
+                window._clipboardGeneration++;
+                window.publishClipboard(true);
                 window.setNotice("", false);
             }
             onUndone: window.undo()

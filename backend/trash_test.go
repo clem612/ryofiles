@@ -88,7 +88,7 @@ func TestHandleContextDispatchesEmptyTrash(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected the handler to report failure")
 	}
-	if _, ok := result.(struct{}); !ok {
-		t.Fatalf("result = %T, want struct{}", result)
+	if _, ok := result.(EmptyTrashResult); !ok {
+		t.Fatalf("result = %T, want EmptyTrashResult", result)
 	}
 }

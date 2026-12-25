@@ -59,6 +59,13 @@ check("parses an error reply", () => {
     assert.equal(reply.code, "read_failed");
 });
 
+check("keeps a partial operation result on an error reply", () => {
+    const reply = parseLine('{"id":9,"ok":false,"code":"operation_failed","error":"Some Trash items remain after emptying","result":{"removed":["/trash/a"],"remaining":["/trash/b"],"scanFailed":false}}');
+    assert.equal(reply.ok, false);
+    assert.deepEqual(reply.result.removed, ["/trash/a"]);
+    assert.deepEqual(reply.result.remaining, ["/trash/b"]);
+});
+
 check("rejects bad lines", () => {
     for (const line of ["", "not json", "{}", '{"id":"1","ok":true}', "[]",
         '{"id":4,"ok":false,"code":"x"}',
@@ -462,6 +469,12 @@ check("ignores stale listing replies", () => {
 
 check("validates desktop clipboard replies", () => {
     assert.deepEqual(validateClipboardStateResult({ available: true }), { available: true });
+    assert.deepEqual(validateClipboardStateResult({ available: true, own: false }), {
+        available: true, own: false
+    });
+    assert.deepEqual(validateClipboardStateResult({ available: true, own: true }), {
+        available: true, own: true
+    });
     assert.equal(validateClipboardStateResult({}), null);
     assert.deepEqual(validateClipboardResult({ available: false, own: false, hasFiles: false }), {
         available: false, own: false, hasFiles: false, mode: "", paths: [], error: ""

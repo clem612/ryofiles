@@ -5,6 +5,7 @@ import QtQuick
 import QtTest
 import Quickshell
 import "Singletons"
+import "lib/protocol.js" as Protocol
 
 ShellRoot {
     FloatingWindow {
@@ -82,8 +83,118 @@ ShellRoot {
 
                 checkShortcutsWithoutPaneFocus();
                 checkExternalDropMenu();
+                checkEmptyTrashAndPartialPrune();
                 console.log("DesktopClipboard passed");
                 Qt.quit();
+            }
+
+            function checkEmptyTrashAndPartialPrune() {
+                const docs = Quickshell.env("HOME") + "/Documents";
+                const keepTarget = docs + "/keep-target";
+                const opDialog = findChild(main, "operationDialog");
+
+                main.navigate(docs);
+                tryCompare(main, "currentPath", docs);
+                tryVerify(() => main.files.some(f => f.name === "keep.txt")
+                    && main.files.some(f => f.name === "trashed.txt")
+                    && main.files.some(f => f.name === "dispose-dir")
+                    && main.files.some(f => f.name === "partial-ok.txt"));
+
+                // Copy keep.txt, then Trash an unrelated file.
+                main.pickFile(docs + "/keep.txt", Qt.NoModifier);
+                keyClick(Qt.Key_C, Qt.ControlModifier);
+                tryVerify(() => main.clipboard !== null
+                    && main.clipboard.mode === "copy"
+                    && main.clipboard.paths.length === 1
+                    && main.clipboard.paths[0] === docs + "/keep.txt");
+
+                let listing = main.lastListingId;
+                main.pickFile(docs + "/trashed.txt", Qt.NoModifier);
+                keyClick(Qt.Key_Delete);
+                tryCompare(opDialog, "opened", true);
+                opDialog.submit();
+                tryVerify(() => !opDialog.visible && main.lastListingId > listing);
+                compare(main.clipboard.paths, [docs + "/keep.txt"]);
+
+                // Cancel Empty Trash: Trash and clipboard stay intact.
+                main.navigate(Protocol.trashLocation);
+                tryCompare(main, "atTrash", true);
+                tryVerify(() => main.files.some(f => f.name.includes("trashed")));
+                main.startOperation("emptyTrash", "");
+                tryCompare(opDialog, "opened", true);
+                compare(main.operationKind, "emptyTrash");
+                keyClick(Qt.Key_Escape);
+                tryCompare(opDialog, "visible", false);
+                verify(main.files.some(f => f.name.includes("trashed")));
+                compare(main.clipboard.paths, [docs + "/keep.txt"]);
+
+                // Confirm Empty Trash: unrelated clipboard survives and still pastes.
+                listing = main.lastListingId;
+                main.startOperation("emptyTrash", "");
+                tryCompare(opDialog, "opened", true);
+                opDialog.submit();
+                tryVerify(() => !opDialog.visible && main.lastListingId > listing && main.files.length === 0);
+                verify(main.clipboard !== null);
+                compare(main.clipboard.mode, "copy");
+                compare(main.clipboard.paths, [docs + "/keep.txt"]);
+
+                main.navigate(keepTarget);
+                tryCompare(main, "currentPath", keepTarget);
+                listing = main.lastListingId;
+                keyClick(Qt.Key_V, Qt.ControlModifier);
+                tryVerify(() => main.lastListingId > listing && main.files.some(f => f.name === "keep.txt"));
+
+                // Mixed selection including a file under a trashed folder: only
+                // the descendant under the removed folder is pruned.
+                main.navigate(docs);
+                tryCompare(main, "currentPath", docs);
+                main.setClipboard("copy", [docs + "/keep.txt", docs + "/dispose-dir/nested.txt"]);
+                listing = main.lastListingId;
+                main.pickFile(docs + "/dispose-dir", Qt.NoModifier);
+                keyClick(Qt.Key_Delete);
+                tryCompare(opDialog, "opened", true);
+                opDialog.submit();
+                tryVerify(() => !opDialog.visible && main.lastListingId > listing);
+                verify(main.clipboard !== null);
+                compare(main.clipboard.paths, [docs + "/keep.txt"]);
+
+                // Individual permanent delete preserves an unrelated selection.
+                main.navigate(Protocol.trashLocation);
+                tryCompare(main, "atTrash", true);
+                tryVerify(() => main.files.some(f => f.name.includes("dispose-dir")));
+                const trashedDir = main.files.find(f => f.name.includes("dispose-dir"));
+                listing = main.lastListingId;
+                main.pickFile(trashedDir.path, Qt.NoModifier);
+                keyClick(Qt.Key_Delete);
+                tryCompare(opDialog, "opened", true);
+                compare(main.operationKind, "deleteTrashItem");
+                opDialog.submit();
+                tryVerify(() => !opDialog.visible && main.lastListingId > listing
+                    && !main.files.some(f => f.name.includes("dispose-dir")));
+                verify(main.clipboard !== null);
+                compare(main.clipboard.paths, [docs + "/keep.txt"]);
+
+                // Partial batch failure prunes only the item that actually succeeded.
+                main.navigate(docs);
+                tryCompare(main, "currentPath", docs);
+                main.setClipboard("copy", [
+                    docs + "/keep.txt",
+                    docs + "/partial-ok.txt",
+                    docs + "/partial-missing.txt"
+                ]);
+                main.runOperations("trash", [
+                    { path: docs + "/partial-ok.txt" },
+                    { path: docs + "/partial-missing.txt" }
+                ], "Moved");
+                tryVerify(() => main.noticeIsError
+                    && main.clipboard !== null
+                    && main.clipboard.paths.length === 2);
+                compare(main.clipboard.paths, [docs + "/keep.txt", docs + "/partial-missing.txt"]);
+                listing = main.lastListingId;
+                main.refreshListing();
+                tryVerify(() => main.lastListingId > listing
+                    && !main.files.some(f => f.name === "partial-ok.txt"));
+                console.log("EmptyTrashClipboard passed");
             }
 
             function checkShortcutsWithoutPaneFocus() {

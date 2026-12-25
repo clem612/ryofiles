@@ -84,19 +84,21 @@ func deleteTrashItem(ctx context.Context, path string) *APIError {
 	if infoDir != nil {
 		defer infoDir.Close()
 	}
-	return removeTrashEntry(root, relative, infoDir)
+	_, apiErr := removeTrashEntry(root, relative, infoDir)
+	return apiErr
 }
 
 // OB-025: both single and bulk deletion stay inside the opened root.
-// Nested entries keep their top-level folder's metadata.
-func removeTrashEntry(root *os.Root, relative string, infoDir *os.File) *APIError {
+// Nested entries keep their top-level folder's metadata. The boolean reports
+// whether the entry itself was removed, even if its metadata cleanup failed.
+func removeTrashEntry(root *os.Root, relative string, infoDir *os.File) (bool, *APIError) {
 	if err := root.RemoveAll(relative); err != nil {
-		return classifyOpError(err)
+		return false, classifyOpError(err)
 	}
 	if infoDir != nil && filepath.Base(relative) == relative {
 		if err := unix.Unlinkat(int(infoDir.Fd()), relative+".trashinfo", 0); err != nil && err != unix.ENOENT {
-			return apiError(errOperation, msgTrashMetadata)
+			return true, apiError(errOperation, msgTrashMetadata)
 		}
 	}
-	return nil
+	return true, nil
 }

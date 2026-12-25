@@ -11,26 +11,48 @@ import (
 	"unicode/utf8"
 )
 
+// EmptyTrashResult reports every Trash item path confirmed removed, what
+// remains and whether a supported root could not be checked afterwards.
+type EmptyTrashResult struct {
+	Removed    []string `json:"removed"`
+	Remaining  []string `json:"remaining"`
+	ScanFailed bool     `json:"scanFailed,omitempty"`
+}
+
+// Empty Trash may remove earlier items before a later one fails, so the
+// frontend needs the removed paths even in an error reply.
+func (EmptyTrashResult) keepResultOnError() {}
+
 // A desktop service may have started with a different XDG_DATA_HOME.
 // Never ask it to empty its own selection of roots on our behalf.
 func emptyTrash(ctx context.Context) *APIError {
+	_, err := emptyTrashItems(ctx)
+	return err
+}
+
+// var so tests can simulate a change between removal and verification.
+var verifyEmptyTrashRoots = verifyTrashRoots
+
+func emptyTrashItems(ctx context.Context) (EmptyTrashResult, *APIError) {
+	out := EmptyTrashResult{Removed: make([]string, 0), Remaining: make([]string, 0)}
 	home, apiErr := trashFilesRoot()
 	if apiErr != nil {
-		return apiErr
+		return out, apiErr
 	}
 	mounts, err := os.ReadFile(mountinfoPath)
 	if err != nil {
-		return apiError(errOperation, msgTrashFolder)
+		return out, apiError(errOperation, msgTrashFolder)
 	}
 	points := parseMountPoints(mounts)
+	roots := trashRootsFor(home, points)
 	var batches []*trashBatch
-	for _, path := range trashRootsFor(home, points) {
+	for _, path := range roots {
 		if ctx.Err() != nil {
-			return apiError(errCancelled, msgCancelled)
+			return out, apiError(errCancelled, msgCancelled)
 		}
 		batch, apiErr := prepareTrashBatch(path, points)
 		if apiErr != nil {
-			return apiErr
+			return out, apiErr
 		}
 		if batch != nil {
 			defer batch.close()
@@ -38,12 +60,85 @@ func emptyTrash(ctx context.Context) *APIError {
 		}
 	}
 	// Check all roots and names before the first permanent removal.
+	var removeErr *APIError
 	for _, batch := range batches {
-		if err := batch.remove(ctx); err != nil {
-			return err
+		removed, err := batch.remove(ctx)
+		out.Removed = append(out.Removed, removed...)
+		if err != nil {
+			removeErr = err
+			break
 		}
 	}
-	return nil
+	// Reconcile the same supported roots the deletion used. A new mount or
+	// changed root is never scanned or deleted through.
+	out.Remaining, out.ScanFailed = verifyEmptyTrashRoots(roots, points)
+	if removeErr != nil {
+		return out, removeErr
+	}
+	if out.ScanFailed {
+		return out, apiError(errOperation, msgTrashScanFailed)
+	}
+	if len(out.Remaining) > 0 {
+		return out, apiError(errOperation, msgTrashRemaining)
+	}
+	return out, nil
+}
+
+func verifyTrashRoots(roots, mounts []string) (remaining []string, scanFailed bool) {
+	remaining = make([]string, 0)
+	for _, root := range roots {
+		items, ok := scanTrashRoot(root, mounts)
+		if !ok {
+			scanFailed = true
+			continue
+		}
+		remaining = append(remaining, items...)
+	}
+	return remaining, scanFailed
+}
+
+func scanTrashRoot(path string, mounts []string) ([]string, bool) {
+	info, err := os.Lstat(path)
+	if os.IsNotExist(err) {
+		return nil, true
+	}
+	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+		return nil, false
+	}
+	real, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return nil, false
+	}
+	for _, point := range mounts {
+		if point == real || strings.HasPrefix(point, real+"/") {
+			return nil, false
+		}
+	}
+	root, err := os.OpenRoot(real)
+	if err != nil {
+		return nil, false
+	}
+	defer root.Close()
+	dir, err := root.Open(".")
+	if err != nil {
+		return nil, false
+	}
+	defer dir.Close()
+	if pinned, err := dir.Stat(); err != nil || !os.SameFile(pinned, info) {
+		return nil, false
+	}
+	names, err := dir.Readdirnames(-1)
+	if err != nil {
+		return nil, false
+	}
+	items := make([]string, 0, len(names))
+	for _, name := range names {
+		if !utf8.ValidString(name) {
+			return nil, false
+		}
+		items = append(items, filepath.Join(path, name))
+	}
+	return items, true
 }
 
 type trashBatch struct {
@@ -130,26 +225,31 @@ func (b *trashBatch) stillHere() bool {
 	return err == nil && os.SameFile(current, b.expected)
 }
 
-func (b *trashBatch) remove(ctx context.Context) *APIError {
+func (b *trashBatch) remove(ctx context.Context) ([]string, *APIError) {
+	removed := make([]string, 0, len(b.items))
 	for _, item := range b.items {
 		if ctx.Err() != nil {
-			return apiError(errCancelled, msgCancelled)
+			return removed, apiError(errCancelled, msgCancelled)
 		}
-		current, err := b.root.Lstat(item.Name())
-		if err != nil || !os.SameFile(current, item) || !b.stillHere() {
-			return apiError(errOperation, msgTrashChanged)
+		current, statErr := b.root.Lstat(item.Name())
+		if statErr != nil || !os.SameFile(current, item) || !b.stillHere() {
+			return removed, apiError(errOperation, msgTrashChanged)
 		}
-		if err := removeTrashEntry(b.root, item.Name(), b.info); err != nil {
-			return err
+		removedItem, removeErr := removeTrashEntry(b.root, item.Name(), b.info)
+		if removedItem {
+			removed = append(removed, filepath.Join(b.path, item.Name()))
+		}
+		if removeErr != nil {
+			return removed, removeErr
 		}
 	}
 	dir, err := b.root.Open(".")
 	if err != nil {
-		return apiError(errOperation, msgTrashFolder)
+		return removed, apiError(errOperation, msgTrashFolder)
 	}
 	defer dir.Close()
 	if names, err := dir.Readdirnames(-1); err != nil || len(names) != 0 || !b.stillHere() {
-		return apiError(errOperation, msgTrashChanged)
+		return removed, apiError(errOperation, msgTrashChanged)
 	}
-	return nil
+	return removed, nil
 }

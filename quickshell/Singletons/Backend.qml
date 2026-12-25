@@ -494,8 +494,10 @@ Singleton {
             : Math.min(backend.previewMost, Math.ceil(size * backend.pixelRatio / 32) * 32);
     }
 
-    function setClipboard(mode, paths, callback, onFailure) {
-        backend._send(Protocol.kinds.setClipboard, { mode: mode, paths: paths },
+    function setClipboard(mode, paths, callback, onFailure, ifOwned) {
+        const fields = { mode: mode, paths: paths };
+        if (ifOwned) fields.ifOwned = true;
+        backend._send(Protocol.kinds.setClipboard, fields,
             { callback: callback, onFailure: onFailure });
     }
 
@@ -504,8 +506,9 @@ Singleton {
             { callback: callback, onFailure: onFailure });
     }
 
-    function clearClipboard(callback, onFailure) {
-        backend._send(Protocol.kinds.clearClipboard, {},
+    function clearClipboard(callback, onFailure, ifOwned) {
+        const fields = ifOwned ? { ifOwned: true } : {};
+        backend._send(Protocol.kinds.clearClipboard, fields,
             { callback: callback, onFailure: onFailure });
     }
 
@@ -811,7 +814,7 @@ Singleton {
             // a tile that waits learns there is no picture
             if (pending && pending.callbacks) for (const callback of pending.callbacks) callback("");
             if (pending && pendingKind === Protocol.kinds.operation) {
-                if (pending.callback) pending.callback(false, reply.code, reply.error, null, false, "");
+                if (pending.callback) pending.callback(false, reply.code, reply.error, reply.result, false, "");
                 return;
             }
             if (pending)

@@ -102,7 +102,7 @@ func handleCommand(ctx context.Context, req Request, h *historyGuard) (any, *API
 		path, apiErr := trashEntryWithHistory(ctx, req.Path, h)
 		return path, apiErr
 	case "emptyTrash":
-		return struct{}{}, emptyTrash(ctx)
+		return emptyTrashItems(ctx)
 	case "deleteTrashItem":
 		return struct{}{}, deleteTrashItem(ctx, req.Path)
 	case "documents":
@@ -149,11 +149,11 @@ func handleCommand(ctx context.Context, req Request, h *historyGuard) (any, *API
 	case "clearThumbnailCache":
 		return struct{}{}, clearThumbnailCache()
 	case "setClipboard":
-		return setClipboardCmd(req.Mode, req.Paths)
+		return setClipboardCmd(req.Mode, req.Paths, req.IfOwned)
 	case "getClipboard":
 		return getClipboardCmd()
 	case "clearClipboard":
-		return clearClipboardCmd()
+		return clearClipboardCmd(req.IfOwned)
 	case "setPermissions":
 		return setPermissionsEntryWithHistory(req.Path, req.Perm, h)
 	default:

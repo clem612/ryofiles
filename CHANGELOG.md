@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Keep clipboard files through Trash changes.** Empty Trash and permanent
+  deletion remove clipboard entries only for files they actually deleted.
+  Unrelated copied files remain ready to paste, and a selection owned by
+  another application is left untouched.
+- **Check that Empty Trash really emptied Trash.** Ryofiles verifies the same
+  Trash folders it listed after emptying. If items remain or a folder cannot
+  be checked, it says so instead of reporting success, and keeps Undo entries
+  for the items that remain.
 - **Permanent Trash deletion removes impossible Undo actions.** Undo and Redo
   entries tied to a permanently deleted Trash item are pruned when the
   deletion succeeds. Unrelated history and surviving group members stay

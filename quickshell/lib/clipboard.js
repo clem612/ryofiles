@@ -27,13 +27,26 @@ function commandFor(state) {
 // clipboard is now empty.
 function prune(state, paths) {
     if (!state || !state.paths || typeof state.paths.length !== "number") return state;
-    var gone = {};
+    var removed = [];
     if (paths && typeof paths.length === "number") {
-        for (var i = 0; i < paths.length; i++) gone[paths[i]] = true;
+        for (var i = 0; i < paths.length; i++) {
+            var entry = paths[i];
+            if (typeof entry === "string" && entry !== "" && removed.indexOf(entry) < 0)
+                removed.push(entry);
+        }
+    }
+    if (!removed.length) return state;
+    function matchesRemoved(candidate) {
+        for (var k = 0; k < removed.length; k++) {
+            var target = removed[k];
+            if (candidate === target) return true;
+            if (target !== "/" && candidate.indexOf(target + "/") === 0) return true;
+        }
+        return false;
     }
     var kept = [];
     for (var j = 0; j < state.paths.length; j++) {
-        if (!gone[state.paths[j]]) kept.push(state.paths[j]);
+        if (!matchesRemoved(state.paths[j])) kept.push(state.paths[j]);
     }
     if (kept.length === state.paths.length) return state;
     if (!kept.length) return null;

@@ -502,7 +502,9 @@ function validatePermissionsResult(result) {
 
 function validateClipboardStateResult(result) {
     if (!result || typeof result.available !== "boolean") return null;
-    return { available: result.available };
+    var out = { available: result.available };
+    if (typeof result.own === "boolean") out.own = result.own;
+    return out;
 }
 
 function validateClipboardResult(result) {
