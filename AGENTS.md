@@ -104,25 +104,21 @@ did not follow all of them.
 
 ## Current state of the Ryoku fork, 2026-12-25
 
-Upstream `b57eea9` (report only verified Empty Trash removals) is ported in
-the working tree on `rebase/on-ryoku-dev-unstable-dev` and awaits maintainer
-hand testing before commit. `backend/trash_empty.go`, `backend/trash_item.go`,
-`backend/protocol.go`, and `backend/handler.go` report verified removed Trash
-paths and remaining/scan-failed status even on partial error replies via
-`resultOnError`, while `backend/clipboard.go` and
-`backend/clipboard_wayland.go` support `ifOwned` and return ownership state so
-ryofiles never overwrites another application's clipboard.
-`quickshell/lib/clipboard.js`, `quickshell/Singletons/Backend.qml`, and
-`quickshell/MainWindow.qml` prune clipboard, shelf, and undo history only for
-verified removed paths (or the listing snapshot on older backends) and guard
-async clipboard syncs with `_clipboardGeneration`. Nothing was pushed.
+Upstream `1254e70` (cover the chosen Keep Both name after a clash) is ported
+in the working tree on `rebase/on-ryoku-dev-unstable-dev` and awaits maintainer
+hand testing before commit. `backend/conflict_test.go`,
+`backend/transfer_race_test.go`, `tests/Conflict.qml`, and `tests/conflict.sh`
+add backend, late-claim race, and QML regressions for Keep Both copy/move when
+the original clashing destination is renamed or removed while the conflict
+dialog is open. Nothing was pushed.
 
-Earlier on `rebase/on-ryoku-dev-unstable-dev`: upstream `e2c27ad` (prune undo
-history for permanently deleted Trash items) is committed at `18d9a49`;
-upstream `c6b525d` (replay Keep Both names in Undo and Redo) is committed at
-`f781b3a`; upstream `e368b3d` (locate and empty the configured home Trash) is
-committed at `94ed876`; upstream `584f770` (preserve hard links in folder
-transfers) is committed at `64750ac`; upstream `7eda6b3` (Undo and Redo
+Earlier on `rebase/on-ryoku-dev-unstable-dev`: upstream `b57eea9` (report only
+verified Empty Trash removals) is committed at `5f62a77`; upstream `e2c27ad`
+(prune undo history for permanently deleted Trash items) is committed at
+`18d9a49`; upstream `c6b525d` (replay Keep Both names in Undo and Redo) is
+committed at `f781b3a`; upstream `e368b3d` (locate and empty the configured home
+Trash) is committed at `94ed876`; upstream `584f770` (preserve hard links in
+folder transfers) is committed at `64750ac`; upstream `7eda6b3` (Undo and Redo
 replaced-file identity guard) is committed at `63ed5c8`; upstream fixes
 RF-QA-016, RF-QA-017 and RF-QA-021 are ported; RF-QA-020 (`091952f`) is at
 `4e778af` with `tests/BackendExitRecovery.qml` and

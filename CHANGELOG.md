@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Keep the Keep Both name you typed even after the old conflict goes away.**
+  If you rename or remove the existing destination while the conflict dialog
+  is open, Copy and Move still use the custom name you entered. If that name
+  is already taken, Ryofiles asks again instead of falling back to the source
+  name or overwriting anything.
 - **Keep clipboard files through Trash changes.** Empty Trash and permanent
   deletion remove clipboard entries only for files they actually deleted.
   Unrelated copied files remain ready to paste, and a selection owned by

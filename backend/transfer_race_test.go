@@ -172,6 +172,53 @@ func TestReplaceRollsBackOnlyVerifiedTrashItem(t *testing.T) {
 	}
 }
 
+func TestLateChosenNameClaimPreservesOtherWriter(t *testing.T) {
+	for _, move := range []bool{false, true} {
+		name := "copy"
+		if move {
+			name = "move"
+		}
+		t.Run(name, func(t *testing.T) {
+			forbidTrash(t)
+			if move {
+				forceExdev(t)
+			}
+			srcDir, target := t.TempDir(), t.TempDir()
+			src := filepath.Join(srcDir, "data")
+			writeTestFile(t, src, "source")
+			final := filepath.Join(target, "chosen.txt")
+			claimed := false
+			hookTransferSync(t, func(fd int) error {
+				if !claimed {
+					claimed = true
+					writeTestFile(t, final, "other")
+				}
+				return unix.Fsync(fd)
+			})
+			var apiErr *APIError
+			if move {
+				_, _, _, apiErr = moveEntryChecked(testCtx, src, target, false, conflictKeepBoth, "chosen.txt")
+			} else {
+				_, apiErr = copyEntryWithConflict(testCtx, src, target, conflictKeepBoth, "chosen.txt")
+			}
+			if !claimed {
+				t.Fatal("publication did not run")
+			}
+			if apiErr == nil || apiErr.Code != errExists || apiErr.Message != msgExists {
+				t.Fatalf("occupied chosen name error = %+v", apiErr)
+			}
+			checkBody(t, final, "other")
+			checkBody(t, src, "source")
+			for _, absent := range []string{"chosen (1).txt", "data"} {
+				if _, err := os.Lstat(filepath.Join(target, absent)); !os.IsNotExist(err) {
+					t.Fatalf("unexpected alternate destination %s: %v", absent, err)
+				}
+			}
+			assertNoStage(t, target)
+		})
+	}
+}
+
 func TestLateNameClaimPreservesOtherWriter(t *testing.T) {
 	for _, choice := range []string{conflictRefuse, conflictKeepBoth, conflictReplace} {
 		t.Run("choice="+choice, func(t *testing.T) {

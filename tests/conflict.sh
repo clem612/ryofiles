@@ -20,6 +20,8 @@ printf move3 > "$docs/move3.txt"
 printf move4 > "$docs/move4.txt"
 printf multi-a > "$docs/multi-a.txt"
 printf multi-b > "$docs/multi-b.txt"
+printf vanish > "$docs/vanish.txt"
+printf vanishmove > "$docs/vanish-move.txt"
 printf more-a > "$docs/more-a.txt"
 printf more-b > "$docs/more-b.txt"
 printf oldmore-a > "$docs/target/more-a.txt"
@@ -31,6 +33,9 @@ printf oldmove3 > "$docs/target/move3.txt"
 printf oldmove4 > "$docs/target/move4.txt"
 printf oldmulti-a > "$docs/target/multi-a.txt"
 printf oldmulti-b > "$docs/target/multi-b.txt"
+printf oldvanish > "$docs/target/vanish.txt"
+printf oldvanishmove > "$docs/target/vanish-move.txt"
+printf oldtaken > "$docs/target/taken.txt"
 cp -R quickshell "$scratch/"
 { grep '^//@ pragma' quickshell/shell.qml; cat tests/Conflict.qml; } > "$scratch/quickshell/shell.qml"
 (cd backend && go build -ldflags "${RYOFILES_LDFLAGS:-}" -o "$scratch/backend/ryofiles-backend" .)
@@ -65,6 +70,16 @@ grep -q 'Conflict passed' "$scratch/log"
 [[ $(cat "$docs/target/undo move.txt") == move4 ]]
 [[ $(cat "$docs/target/move4.txt") == oldmove4 ]]
 [[ ! -e "$docs/move4.txt" ]]
+[[ $(cat "$docs/vanish.txt") == vanish ]]
+[[ $(cat "$docs/target/vanish kept.txt") == vanish ]]
+[[ $(cat "$docs/target/vanish-original.txt") == oldvanish ]]
+[[ ! -e "$docs/target/vanish.txt" ]]
+[[ ! -e "$docs/vanish-move.txt" ]]
+[[ $(cat "$docs/target/vanish-move kept.txt") == vanishmove ]]
+[[ $(cat "$docs/target/vanish-move-original.txt") == oldvanishmove ]]
+[[ $(cat "$docs/target/taken.txt") == oldtaken ]]
+[[ ! -e "$docs/target/vanish-move.txt" ]]
+[[ ! -e "$docs/target/taken (1).txt" ]]
 grep -rq oldmore-b "$scratch/home/.local/share/Trash/files"
 grep -rq oldcopy "$scratch/home/.local/share/Trash/files"
 grep -rq oldmove2 "$scratch/home/.local/share/Trash/files"

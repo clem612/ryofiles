@@ -17,7 +17,7 @@ ShellRoot {
         }
 
         TestCase {
-            when: main.files.length === 10
+            when: main.files.length === 12
 
             property var conflict
 
@@ -50,6 +50,15 @@ ShellRoot {
                 main.navigate(path);
                 tryCompare(main, "currentPath", path);
                 tryVerify(() => !main.updateBusy);
+            }
+
+            function renameViaBackend(path, name) {
+                let done = false;
+                Backend.operation("rename", { path: path, name: name }, (ok, code, message) => {
+                    if (!ok) console.log("rename failed", code, message);
+                    done = ok;
+                });
+                tryVerify(() => done);
             }
 
             function test_conflicts() {
@@ -272,6 +281,40 @@ ShellRoot {
                 tryVerify(() => !main.undoBusy);
                 tryVerify(() => main.files.some(f => f.name === "undo move.txt"));
                 verify(!main.files.some(f => f.name === "move4 (1).txt"));
+
+                // 17. Keep Both uses the chosen copy name after the original clash disappears.
+                navigateTo(here);
+                main.transferFiles("copy", [here + "/vanish.txt"], target);
+                tryVerify(() => conflict.visible);
+                renameViaBackend(target + "/vanish.txt", "vanish-original.txt");
+                conflict.choose("keep-both", "vanish kept.txt");
+                tryVerify(() => !conflict.visible);
+                waitIdle();
+                verify(!main.noticeIsError, main.notice);
+                navigateTo(target);
+                tryVerify(() => main.files.some(f => f.name === "vanish kept.txt"));
+                verify(main.files.some(f => f.name === "vanish-original.txt"));
+                verify(!main.files.some(f => f.name === "vanish.txt"));
+
+                // 18. An occupied chosen move name reopens the dialog after the original clash disappears.
+                navigateTo(here);
+                main.transferFiles("move", [here + "/vanish-move.txt"], target);
+                tryVerify(() => conflict.visible);
+                compare(conflict.command, "move");
+                renameViaBackend(target + "/vanish-move.txt", "vanish-move-original.txt");
+                conflict.choose("keep-both", "taken.txt");
+                tryVerify(() => conflict.visible && conflict.failure.indexOf("already there") >= 0);
+                const moveField = deepFind(conflict, "conflictName");
+                verify(moveField !== null);
+                compare(moveField.text, "taken.txt");
+                conflict.choose("keep-both", "vanish-move kept.txt");
+                tryVerify(() => !conflict.visible);
+                waitIdle();
+                navigateTo(target);
+                tryVerify(() => main.files.some(f => f.name === "vanish-move kept.txt"));
+                verify(main.files.some(f => f.name === "vanish-move-original.txt"));
+                verify(main.files.some(f => f.name === "taken.txt"));
+                verify(!main.files.some(f => f.name === "vanish-move.txt"));
 
                 console.log("Conflict passed");
                 Qt.quit();

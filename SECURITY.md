@@ -2504,6 +2504,62 @@ all 24 JavaScript tests, the undo/redo UI suite and the desktop clipboard UI
 suite in all four designs passed. The maintainer confirmed the fix works in
 the installed build. The physical removable-media retest remains pending.
 
+<a id="rf-qa-005-keep-both"></a>
+## 2026-12-23 Honor the chosen Keep Both name on the standalone fixes branch
+
+[RF-QA-005](BUG_REPORT.md#rf-qa-005) reported that a custom Keep Both name
+was ignored when the original destination disappeared while the conflict
+dialog stayed open. `selectDestination` in `backend/transfer_destination.go`
+already validates and selects the chosen name before checking the source
+basename, and local commit `c6b525d` carried that correction. This pass adds
+explicit regressions, a new live hand-test launcher and documentation; no
+production source changed.
+
+The chosen destination keeps Ryofiles' existing policy. The backend validates
+the name, checks it for occupation before publication, and returns the pinned
+`msgExists` error instead of auto-numbering or replacing when it is taken. If
+another writer claims the path during publication, the no-overwrite publish
+step preserves the other writer's file. This matches the prior research into
+[KIO's CopyJob](https://github.com/KDE/kio/blob/master/src/core/copyjob.cpp)
+and [GNOME Files conflict handling](https://github.com/GNOME/nautilus/blob/main/src/nautilus-file-conflict-dialog.c),
+which honor the user's chosen destination and check occupation before
+publishing.
+
+`backend/conflict_test.go` adds `TestKeepBothCustomNameAfterOriginalDisappears`
+for copy and move with a free chosen name after the original destination was
+renamed away and with an occupied chosen name returning `msgExists`.
+`backend/transfer_race_test.go` adds `TestLateChosenNameClaimPreservesOtherWriter`
+for a late writer claiming the chosen path during copy and move publication.
+`tests/Conflict.qml` adds flows 15 and 16, and `tests/conflict.sh` verifies the
+fixtures and bytes, including an occupied chosen name reopening the dialog and
+a corrected chosen name completing the move.
+
+On NixOS with the pinned test tools and linker flags, all of these passed:
+
+```sh
+go test -count=1 -ldflags "$RYOFILES_TEST_LDFLAGS" ./...
+go test -race -count=1 -ldflags "$RYOFILES_TEST_LDFLAGS" ./...
+go vet ./...
+node --test quickshell/lib/*.test.mjs
+for design in lithic material adwaita fluent; do
+  for mode in dark light; do
+    LITHIC_DESIGN="$design" LITHIC_MODE="$mode" tests/conflict.sh || exit 1
+  done
+done
+```
+
+The full Backend and race suites passed, `go vet` was clean, all 24
+JavaScript tests passed, and all eight conflict UI runs printed
+`Conflict passed` with the byte assertions satisfied. The installed checkout
+build already contained the behavior from `c6b525d`. The live disposable hand
+test at `/home/ryoku/Ryofiles-005.57qBhY69/try-vanished-clash` passed both the
+copy and move flows on the installed build, including an occupied chosen name
+reopening the dialog without changing `taken.txt`. Its launcher watches the
+filesystem transitions while the conflict dialog is open and fails early if
+the app uses the source basename or auto-numbers. No personal files or Trash
+are used. Regression coverage and documentation are committed locally with
+this change; nothing was pushed.
+
 ## Still open after the 2026-11-29 pass
 
 - inotify watches only the folder currently open (not Trash or subfolders);

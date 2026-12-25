@@ -466,6 +466,98 @@ func TestKeepBothCustomNameCopy(t *testing.T) {
 	}
 }
 
+func TestKeepBothCustomNameAfterOriginalDisappears(t *testing.T) {
+	newFixture := func(t *testing.T) (string, string) {
+		t.Helper()
+		dir := t.TempDir()
+		source := filepath.Join(dir, "src", "file.txt")
+		if err := os.MkdirAll(filepath.Dir(source), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		target := filepath.Join(dir, "target")
+		if err := os.Mkdir(target, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		writeTestFile(t, source, "new")
+		original := filepath.Join(target, "file.txt")
+		writeTestFile(t, original, "old")
+		if err := os.Rename(original, filepath.Join(target, "renamed.txt")); err != nil {
+			t.Fatal(err)
+		}
+		return source, target
+	}
+
+	t.Run("copy free chosen", func(t *testing.T) {
+		source, target := newFixture(t)
+		got, apiErr := copyEntryWithConflict(testCtx, source, target, conflictKeepBoth, "Chosen.txt")
+		if apiErr != nil {
+			t.Fatal(apiErr)
+		}
+		want := filepath.Join(target, "Chosen.txt")
+		if got != want {
+			t.Fatalf("chosen destination = %q, want %q", got, want)
+		}
+		checkBody(t, want, "new")
+		checkBody(t, source, "new")
+		checkBody(t, filepath.Join(target, "renamed.txt"), "old")
+		if _, err := os.Lstat(filepath.Join(target, "file.txt")); !os.IsNotExist(err) {
+			t.Fatalf("source basename destination exists: %v", err)
+		}
+		assertNoStage(t, target)
+	})
+
+	t.Run("move free chosen", func(t *testing.T) {
+		source, target := newFixture(t)
+		got, _, cross, apiErr := moveEntryChecked(testCtx, source, target, false, conflictKeepBoth, "Chosen.txt")
+		if apiErr != nil || cross {
+			t.Fatalf("chosen move = %q %v %+v", got, cross, apiErr)
+		}
+		want := filepath.Join(target, "Chosen.txt")
+		if got != want {
+			t.Fatalf("chosen destination = %q, want %q", got, want)
+		}
+		checkBody(t, want, "new")
+		checkBody(t, filepath.Join(target, "renamed.txt"), "old")
+		if _, err := os.Stat(source); !os.IsNotExist(err) {
+			t.Fatal("chosen move left the source")
+		}
+		if _, err := os.Lstat(filepath.Join(target, "file.txt")); !os.IsNotExist(err) {
+			t.Fatalf("source basename destination exists: %v", err)
+		}
+		assertNoStage(t, target)
+	})
+
+	for _, move := range []bool{false, true} {
+		name := "copy"
+		if move {
+			name = "move"
+		}
+		t.Run(name+" occupied chosen", func(t *testing.T) {
+			source, target := newFixture(t)
+			occupied := filepath.Join(target, "Taken.txt")
+			writeTestFile(t, occupied, "existing")
+			var apiErr *APIError
+			if move {
+				_, _, _, apiErr = moveEntryChecked(testCtx, source, target, false, conflictKeepBoth, "Taken.txt")
+			} else {
+				_, apiErr = copyEntryWithConflict(testCtx, source, target, conflictKeepBoth, "Taken.txt")
+			}
+			if apiErr == nil || apiErr.Code != errExists || apiErr.Message != msgExists {
+				t.Fatalf("occupied chosen name error = %+v", apiErr)
+			}
+			checkBody(t, occupied, "existing")
+			checkBody(t, source, "new")
+			checkBody(t, filepath.Join(target, "renamed.txt"), "old")
+			for _, absent := range []string{"file.txt", "Taken (1).txt"} {
+				if _, err := os.Lstat(filepath.Join(target, absent)); !os.IsNotExist(err) {
+					t.Fatalf("unexpected destination %s: %v", absent, err)
+				}
+			}
+			assertNoStage(t, target)
+		})
+	}
+}
+
 func TestKeepBothCustomNameFolder(t *testing.T) {
 	dir := t.TempDir()
 	folder := filepath.Join(dir, "Foo")
