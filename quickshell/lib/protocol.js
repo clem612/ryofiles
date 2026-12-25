@@ -31,7 +31,10 @@ function parseLine(line) {
             return {
                 id: 0, ok: true, code: "", error: "", source: "", crossDevice: false,
                 result: null, event: "dirChanged", path: value.path, names: names,
-                listing: value.listing === true, content: value.content === true
+                listing: value.listing === true, content: value.content === true,
+                lost: value.lost === true,
+                beside: value.beside === true,
+                watchId: Number.isSafeInteger(value.watchId) && value.watchId > 0 ? value.watchId : 0
             };
         }
         if (value.event === "gitChanged") return { id: 0, ok: true, event: "gitChanged" };
@@ -477,7 +480,10 @@ function validateStartPathResult(result) {
 function validateWatchResult(result) {
     if (!result || typeof result.path !== "string"
         || typeof result.watching !== "boolean") return null;
-    return { path: result.path, watching: result.watching };
+    var out = { path: result.path, watching: result.watching };
+    if (Number.isSafeInteger(result.watchId) && result.watchId > 0)
+        out.watchId = result.watchId;
+    return out;
 }
 
 // A pause reply says whether the job is paused now; a resume reply whether it

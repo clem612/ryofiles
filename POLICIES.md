@@ -62,6 +62,9 @@ lies the user has no way to detect.
 - Recursive folder totals come from the completed walk. A partial walk can
   show a lower bound and its cause. An unavailable total carries its cause
   with no size or recursive counts.
+- A directory moved away from its displayed path stops supplying change
+  events for that path. Refresh checks the path again and can attach a
+  watch to the replacement.
 
 Enforcement: `obf1_test.go`, the thumbnail key tests, `details.test.mjs`,
 `properties.test.mjs`, `tests/preview-pane.sh`, `backend/search_test.go`,
@@ -92,6 +95,9 @@ stuck "unknown command" notice was the founding bug of this policy.
 - Older `folderSize` rows with no validity flag use their row error to
   distinguish completed and failed walks. Request failures resolve to an
   unavailable total with a cause.
+- Directory change events without watch IDs still refresh by path. Manual
+  Refresh explicitly requests a fresh watch, including against older
+  backends that cannot report a lost watch.
 
 Enforcement: the protocol node tests, and a wire probe against the built
 binary, including the previous release's binary when a command changes.

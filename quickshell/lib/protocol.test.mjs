@@ -132,6 +132,8 @@ check("rejects malformed entries", () => {
 check("validates watch results", () => {
     const watching = validateWatchResult({ path: "/home/clem", watching: true });
     assert.deepEqual(watching, { path: "/home/clem", watching: true });
+    const withId = validateWatchResult({ path: "/home/clem", watching: true, watchId: 4 });
+    assert.deepEqual(withId, { path: "/home/clem", watching: true, watchId: 4 });
     assert.equal(validateWatchResult({ path: "", watching: false }).watching, false);
     for (const bad of [null, {}, { path: "/x" }, { watching: true }, { path: "/x", watching: "yes" }]) {
         assert.equal(validateWatchResult(bad), null);
@@ -476,9 +478,18 @@ check("accepts only the reserved protocol notice at id zero", () => {
     assert.deepEqual(changed.names, ["a.txt"]);
     assert.equal(changed.listing, true);
     assert.equal(changed.content, true);
+    assert.equal(changed.lost, false);
+    assert.equal(changed.watchId, 0);
+    assert.equal(changed.beside, false);
+    const lost = parseLine('{"id":0,"event":"dirChanged","path":"/home/clem","listing":true,"lost":true,"watchId":7}');
+    assert.equal(lost.lost, true);
+    assert.equal(lost.watchId, 7);
+    assert.equal(parseLine('{"id":0,"event":"dirChanged","path":"/x","lost":true,"watchId":7,"beside":true}').beside, true);
     const bare = parseLine('{"id":0,"event":"dirChanged","path":"/home/clem","listing":true}');
     assert.deepEqual(bare.names, []);
     assert.equal(bare.content, false);
+    assert.equal(bare.lost, false);
+    assert.equal(bare.watchId, 0);
     assert.equal(parseLine('{"id":-1,"ok":true,"result":{}}'), null);
 });
 

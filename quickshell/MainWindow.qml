@@ -215,6 +215,10 @@ DesignScope {
     // a debounced listing refresh and drops cached previews for touched files.
     property string watchedPath: ""
     property bool watchUnsupported: false
+    property double _watchedId: 0
+    property double _lostWatchId: 0
+    property int _watchRequestSeq: 0
+    property bool _watchPending: false
     property bool liveRefreshPending: false
     property bool liveSelectedChanged: false
     // Home opens on the folder the reader was in last.
@@ -1165,25 +1169,39 @@ DesignScope {
         window.liveSelectedChanged = false;
     }
 
-    function syncWatch() {
+    function _invalidateWatch(unwatch = false) {
+        const hadWatch = window.watchedPath !== "";
+        window._stopLiveRefresh();
+        window.watchedPath = "";
+        window._watchPending = false;
+        window._watchRequestSeq++;
+        if (unwatch && hadWatch) Backend.unwatchDir();
+    }
+
+    function syncWatch(force = false) {
         const path = window.currentPath;
         const canWatch = !window.atTrash && typeof path === "string" && path.charAt(0) === "/";
-        if (!canWatch || window.watchedPath !== path) window._stopLiveRefresh();
         if (!canWatch) {
-            if (window.watchedPath !== "") {
-                window.watchedPath = "";
-                Backend.unwatchDir();
-            }
+            window._invalidateWatch(true);
             return;
         }
-        if (window.watchUnsupported || window.watchedPath === path) return;
+        if (window.watchUnsupported || (!force && window.watchedPath === path)) return;
+        if (window.watchedPath !== path) window._stopLiveRefresh();
         window.watchedPath = path;
+        window._watchPending = true;
+        const seq = ++window._watchRequestSeq;
         Backend.watchDir(path, result => {
-            if (window.watchedPath !== path) return;
-            if (!result || !result.watching) window.watchedPath = "";
+            if (seq !== window._watchRequestSeq || window.currentPath !== path) return;
+            const watchId = result ? (result.watchId || 0) : 0;
+            if (!result || !result.watching || (watchId > 0 && watchId <= window._lostWatchId)) {
+                window._invalidateWatch(true);
+                return;
+            }
+            window._watchPending = false;
+            window._watchedId = watchId;
         }, (message, code) => {
-            if (window.watchedPath !== path) return;
-            window.watchedPath = "";
+            if (seq !== window._watchRequestSeq || window.currentPath !== path) return;
+            window._invalidateWatch(code !== "unknown_command" && code !== "backend_exit");
             if (code === "unknown_command") window.watchUnsupported = true;
         });
     }
@@ -1196,8 +1214,10 @@ DesignScope {
             window.previewRefresh++;
             window.refreshSelectedStats();
         }
-        const id = window.refreshCurrentView(true);
-        if (id) window.partialRefresh = id;
+        // A lost watch needs the backing folder checked even during a search.
+        const id = window.searchActive && window.watchedPath === "" ? window.refreshListing() : 0;
+        const refreshed = window.refreshCurrentView(true);
+        if (id || refreshed) window.partialRefresh = id || refreshed;
     }
 
     // A refresh of the displayed folder waits for that tab's navigation.
@@ -1329,6 +1349,7 @@ DesignScope {
     }
 
     function _loadTab(tab, destination = "") {
+        if (tab.path !== window.currentPath) window._invalidateWatch(true);
         if (tab.id !== window.activeTabId && window._noticeFromListing) {
             window._tabListingErrors[window.activeTabId] = window.notice;
             window.setNotice("", false);
@@ -3820,8 +3841,18 @@ DesignScope {
             patience.interval = again ? 1500 : 150;
             patience.restart();
         }
-        function onDirChanged(path, names, listing, content) {
-            if (path !== window.watchedPath) return;
+        function onDirChanged(path, names, listing, content, lost, watchId, beside) {
+            if (path !== window.currentPath || path !== window.watchedPath) return;
+            if (!beside && watchId > 0
+                && (watchId < window._watchedId || watchId <= window._lostWatchId)) return;
+            if (!beside && lost) {
+                // A watch being replaced can report its loss before the new reply.
+                if (watchId > 0) window._lostWatchId = Math.max(window._lostWatchId, watchId);
+                if (window._watchPending && watchId <= window._watchedId) return;
+                window._invalidateWatch();
+                window.liveSelectedChanged = true;
+                listing = true;
+            }
             repository.changed();
             const base = path === "/" ? "/" : path + "/";
             if (content && names && names.length > 0) {
@@ -3840,7 +3871,10 @@ DesignScope {
             }
         }
         function onStarted() {
-            window.watchedPath = "";
+            window._invalidateWatch();
+            window._watchedId = 0;
+            window._lostWatchId = 0;
+            window.watchUnsupported = false;
             if (window.usingBackend) window.syncWatch();
             // The reading that a job waited for ended with the last one. A folder that is
             // on its way comes instead: the last one asked for is the one that opens.
@@ -3913,11 +3947,16 @@ DesignScope {
                     window.unread = tab.history[tab.historyIndex] === tab.path;
                 if (tabId === window.activeTabId && pending.navigation) window.arrival = null;
                 const cause = message || I18n.tr("This folder cannot be opened");
-                if (tabId === window.activeTabId) window._showListingError(cause);
-                else window._tabListingErrors[tabId] = cause;
+                if (tabId === window.activeTabId) {
+                    window._showListingError(cause);
+                    if (kind === Protocol.kinds.listDir && !pending.navigation && code !== "cancelled")
+                        window._invalidateWatch(true);
+                } else {
+                    window._tabListingErrors[tabId] = cause;
+                }
                 if (window.creationRefresh && window.creationRefresh.id === id)
                     window.creationRefresh = null;
-                if (pending.navigation && pending.navigation.refreshAfterFailure)
+                if (pending.navigation && pending.refreshAfterFailure)
                     window._requestListing(tab.path, tabId, null, true);
                 return;
             }
@@ -4183,7 +4222,8 @@ DesignScope {
         Backend.resetThumbnails();
         Backend.changed(null);
         window.previewRefresh++;
-        besidePane.load();
+        besidePane.load(true);
+        window.syncWatch(true);
         if (window.searchActive) window.runSearch(window.searchText, window.searchFilters, true);
         else window.refreshListing();
     }

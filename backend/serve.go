@@ -224,7 +224,7 @@ func (s *server) handleCancel(req Request) {
 // startWorkers starts both bounded pools. The general pool serves every
 // command except thumbnails; the thumbnail pool drains its own visible-first
 // queue.
-func (s *server) startWorkers(jobs, long <-chan requestJob, workers, thumbWorkersWG *sync.WaitGroup) {
+func (s *server) startWorkers(jobs, long, watches <-chan requestJob, workers, thumbWorkersWG *sync.WaitGroup) {
 	pool := func(count int, queue <-chan requestJob) {
 		for i := 0; i < count; i++ {
 			workers.Add(1)
@@ -237,6 +237,8 @@ func (s *server) startWorkers(jobs, long <-chan requestJob, workers, thumbWorker
 		}
 	}
 	pool(requestWorkers, jobs)
+	// Watch changes are ordered so an older unwatch cannot undo a new watch.
+	pool(1, watches)
 	workers.Add(1)
 	go s.dispatch(long, workers)
 	for i := 0; i < thumbWorkers; i++ {
@@ -262,6 +264,7 @@ func (s *server) startWorkers(jobs, long <-chan requestJob, workers, thumbWorker
 func serve(in io.Reader, out io.Writer, handle func(context.Context, Request) (any, *APIError)) {
 	jobs := make(chan requestJob, requestQueue)
 	long := make(chan requestJob, requestQueue)
+	watches := make(chan requestJob, requestQueue)
 	var output sync.Mutex
 	writeLine := func(raw []byte) {
 		output.Lock()
@@ -277,7 +280,10 @@ func serve(in io.Reader, out io.Writer, handle func(context.Context, Request) (a
 	})
 	defer watcher.close()
 	// the second folder, when two stand side by side
-	beside := newDirWatcher(watcher.emit)
+	beside := newDirWatcher(func(ev dirEvent) {
+		ev.Beside = true
+		watcher.emit(ev)
+	})
 	defer beside.close()
 	// a commit or a stage done elsewhere shows in the folder git keeps
 	gitWatcher := newDirWatcher(func(ev dirEvent) {
@@ -342,7 +348,7 @@ func serve(in io.Reader, out io.Writer, handle func(context.Context, Request) (a
 		},
 	}
 	var workers, thumbWorkersWG sync.WaitGroup
-	s.startWorkers(jobs, long, &workers, &thumbWorkersWG)
+	s.startWorkers(jobs, long, watches, &workers, &thumbWorkersWG)
 
 	reader := bufio.NewReader(in)
 	for {
@@ -406,7 +412,10 @@ func serve(in io.Reader, out io.Writer, handle func(context.Context, Request) (a
 			continue
 		}
 		queue := jobs
-		if longCommand(req.Cmd) {
+		switch {
+		case req.Cmd == "watchDir", req.Cmd == "unwatchDir", req.Cmd == "watchBeside":
+			queue = watches
+		case longCommand(req.Cmd):
 			queue = long
 		}
 		select {
@@ -426,6 +435,7 @@ func serve(in io.Reader, out io.Writer, handle func(context.Context, Request) (a
 	dropHere(windowToken)
 	close(jobs)
 	close(long)
+	close(watches)
 	s.thumbs.close()
 	workers.Wait()
 	thumbWorkersWG.Wait()

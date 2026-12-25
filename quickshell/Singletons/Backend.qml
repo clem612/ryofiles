@@ -16,7 +16,7 @@ Singleton {
     id: backend
 
     signal listing(id: int, path: string, entries: var, unsupportedNames: double)
-    signal dirChanged(string path, var names, bool listing, bool content)
+    signal dirChanged(string path, var names, bool listing, bool content, bool lost, double watchId, bool beside)
     signal failed(code: string, message: string, kind: string, id: int)
     signal started()
     // a file job of this window: planned, running, done, back or gone
@@ -774,7 +774,7 @@ Singleton {
         // pending request and must never retire one by id lookup.
         if (reply.id === 0) {
             if (reply.event === "dirChanged") {
-                backend.dirChanged(reply.path, reply.names, reply.listing, reply.content);
+                backend.dirChanged(reply.path, reply.names, reply.listing, reply.content, reply.lost, reply.watchId, reply.beside);
                 return;
             }
             if (reply.event === "gitChanged") {

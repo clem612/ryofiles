@@ -86,8 +86,9 @@ FocusScope {
         root.arrival = base + "/" + here.slice(base.length + 1).split("/")[0];
     }
     property int _turn: 0
-    function load() {
+    function load(reattachWatch = false) {
         if (!root.shown || root.path === "") return;
+        if (reattachWatch) Backend.watchBeside(root._watched);
         const turn = ++root._turn;
         Backend.listDir(root.path, (path, entries) => {
             if (turn !== root._turn) return;
@@ -123,8 +124,9 @@ FocusScope {
         target: Backend
         enabled: root.shown
         function onStarted() { Backend.watchBeside(root._watched); }
-        function onDirChanged(path, names) {
+        function onDirChanged(path, names, listing, content, lost, watchId, beside) {
             if (path !== root.path) return;
+            if (beside && lost) later.reattachWatch = true;
             for (const name of names || []) Backend.noteWritten((path === "/" ? "" : path) + "/" + name);
             // not longer than a second, or a running copy would hold it back
             if (!later.running) later.since = Date.now();
@@ -134,8 +136,14 @@ FocusScope {
     Timer {
         id: later
         property real since: 0
+        property bool reattachWatch: false
         interval: 150
-        onTriggered: root.transfer.active ? restart() : root.load()
+        onTriggered: {
+            if (root.transfer.active) return restart();
+            const reattach = reattachWatch;
+            reattachWatch = false;
+            root.load(reattach);
+        }
     }
 
     // ── what is chosen ──

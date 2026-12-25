@@ -214,10 +214,125 @@ func TestDirWatcherRejectsBadPaths(t *testing.T) {
 	}
 }
 
+func waitWatcherDone(t *testing.T, watcher *dirWatcher) {
+	t.Helper()
+	watcher.mu.Lock()
+	done := watcher.done
+	watcher.mu.Unlock()
+	if done == nil {
+		return
+	}
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for watcher goroutine to stop")
+	}
+}
+
+func TestDirWatcherStopsOnSelfDeleteAndRewatches(t *testing.T) {
+	parent := t.TempDir()
+	dir := filepath.Join(parent, "target")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	events := make(chan dirEvent, 32)
+	watcher := newDirWatcher(func(ev dirEvent) { events <- ev })
+	defer watcher.close()
+
+	first, apiErr := watcher.watch(dir)
+	if apiErr != nil {
+		t.Fatal(apiErr)
+	}
+	if first.WatchID <= 0 {
+		t.Fatalf("first watchId = %d, want > 0", first.WatchID)
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	lostEv := waitDirEvent(t, events, func(ev dirEvent) bool {
+		return ev.Path == dir && ev.Lost && ev.Listing
+	})
+	if lostEv.WatchID != first.WatchID {
+		t.Fatalf("lost watchId = %d, want %d", lostEv.WatchID, first.WatchID)
+	}
+	waitWatcherDone(t, watcher)
+
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	second, apiErr := watcher.watch(dir)
+	if apiErr != nil {
+		t.Fatal(apiErr)
+	}
+	if second.WatchID <= first.WatchID {
+		t.Fatalf("second watchId = %d, want > %d", second.WatchID, first.WatchID)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "after.txt"), []byte("ok"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ev := waitDirEvent(t, events, func(ev dirEvent) bool {
+		return ev.Path == dir && !ev.Lost && hasName(ev, "after.txt")
+	})
+	if ev.WatchID != second.WatchID {
+		t.Fatalf("rewatched watchId = %d, want %d", ev.WatchID, second.WatchID)
+	}
+}
+
+func TestDirWatcherStopsOnSelfMove(t *testing.T) {
+	parent := t.TempDir()
+	dir := filepath.Join(parent, "target")
+	moved := filepath.Join(parent, "moved")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	events := make(chan dirEvent, 32)
+	watcher := newDirWatcher(func(ev dirEvent) { events <- ev })
+	defer watcher.close()
+
+	first, apiErr := watcher.watch(dir)
+	if apiErr != nil {
+		t.Fatal(apiErr)
+	}
+	if err := os.Rename(dir, moved); err != nil {
+		t.Fatal(err)
+	}
+	lostEv := waitDirEvent(t, events, func(ev dirEvent) bool {
+		return ev.Path == dir && ev.Lost && ev.Listing
+	})
+	if lostEv.WatchID != first.WatchID {
+		t.Fatalf("lost watchId = %d, want %d", lostEv.WatchID, first.WatchID)
+	}
+	waitWatcherDone(t, watcher)
+
+	if err := os.WriteFile(filepath.Join(moved, "aside.txt"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	expectNoDirEvent(t, events, 250*time.Millisecond)
+
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	second, apiErr := watcher.watch(dir)
+	if apiErr != nil {
+		t.Fatal(apiErr)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "fresh.txt"), []byte("y"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ev := waitDirEvent(t, events, func(ev dirEvent) bool {
+		return ev.Path == dir && !ev.Lost && hasName(ev, "fresh.txt")
+	})
+	if ev.WatchID != second.WatchID {
+		t.Fatalf("rewatched watchId = %d, want %d", ev.WatchID, second.WatchID)
+	}
+}
+
 func TestServeSendsDirChangedEvents(t *testing.T) {
 	dir := t.TempDir()
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
+	defer inW.Close()
+	defer outR.Close()
 	done := make(chan struct{})
 	go func() {
 		serve(inR, outW, HandleContext)
@@ -233,35 +348,41 @@ func TestServeSendsDirChangedEvents(t *testing.T) {
 		close(lines)
 	}()
 
-	fmt.Fprintf(inW, "{\"id\":1,\"cmd\":\"watchDir\",\"path\":%q}\n", dir)
-	var reply Response
-	for reply.ID != 1 {
+	// The last request for the main pane wins. Both panes may watch the
+	// same directory and deliver their events over the same stream.
+	fmt.Fprintf(inW, "{\"id\":1,\"cmd\":\"unwatchDir\"}\n")
+	fmt.Fprintf(inW, "{\"id\":2,\"cmd\":\"watchDir\",\"path\":%q}\n", dir)
+	fmt.Fprintf(inW, "{\"id\":3,\"cmd\":\"watchBeside\",\"path\":%q}\n", dir)
+	for id := 1; id <= 3; id++ {
 		select {
 		case line, ok := <-lines:
 			if !ok {
 				t.Fatal("output closed before watchDir reply")
 			}
+			var reply Response
 			if err := json.Unmarshal([]byte(line), &reply); err != nil {
 				t.Fatal(err)
+			}
+			if reply.ID != id || !reply.OK {
+				t.Fatalf("watch reply out of order or failed: %+v, want id %d", reply, id)
+			}
+			if id > 1 {
+				var watch WatchResult
+				if err := json.Unmarshal(reply.Result, &watch); err != nil || !watch.Watching || watch.Path != dir || watch.WatchID <= 0 {
+					t.Fatalf("watch result = %s: %v", reply.Result, err)
+				}
 			}
 		case <-time.After(3 * time.Second):
 			t.Fatal("timed out waiting for watchDir reply")
 		}
-	}
-	if !reply.OK {
-		t.Fatalf("watchDir reply = %+v", reply)
-	}
-	var watch WatchResult
-	if err := json.Unmarshal(reply.Result, &watch); err != nil || !watch.Watching || watch.Path != dir {
-		t.Fatalf("watch result = %s: %v", reply.Result, err)
 	}
 
 	if err := os.WriteFile(filepath.Join(dir, "live.txt"), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	deadline := time.After(3 * time.Second)
-	found := false
-	for !found {
+	seen := make(map[bool]bool)
+	for len(seen) < 2 {
 		select {
 		case line, ok := <-lines:
 			if !ok {
@@ -275,7 +396,7 @@ func TestServeSendsDirChangedEvents(t *testing.T) {
 				t.Fatal(err)
 			}
 			if ev.ID == 0 && ev.Path == dir && hasName(ev, "live.txt") {
-				found = true
+				seen[ev.Beside] = true
 			}
 		case <-deadline:
 			t.Fatal("timed out waiting for dirChanged event")

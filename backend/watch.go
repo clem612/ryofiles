@@ -30,23 +30,28 @@ type dirEvent struct {
 	Names   []string `json:"names,omitempty"`
 	Listing bool     `json:"listing"`
 	Content bool     `json:"content"`
+	Lost    bool     `json:"lost,omitempty"`
+	WatchID int      `json:"watchId,omitempty"`
+	Beside  bool     `json:"beside,omitempty"`
 }
 
 // WatchResult is the reply to watchDir and unwatchDir.
 type WatchResult struct {
 	Path     string `json:"path"`
 	Watching bool   `json:"watching"`
+	WatchID  int    `json:"watchId,omitempty"`
 }
 
 // dirWatcher keeps one inotify watch on the active folder. A new watch
 // replaces the previous one, so the frontend only has to ask for the folder
 // it is showing.
 type dirWatcher struct {
-	mu   sync.Mutex
-	stop chan struct{}
-	done chan struct{}
-	path string
-	emit func(dirEvent)
+	mu     sync.Mutex
+	stop   chan struct{}
+	done   chan struct{}
+	path   string
+	nextID int
+	emit   func(dirEvent)
 }
 
 func newDirWatcher(emit func(dirEvent)) *dirWatcher {
@@ -80,17 +85,26 @@ func (w *dirWatcher) watch(rawPath string) (WatchResult, *APIError) {
 	}
 	stop := make(chan struct{})
 	done := make(chan struct{})
+	w.nextID++
+	watchID := w.nextID
 	w.stop = stop
 	w.done = done
 	w.path = clean
-	go w.run(fd, clean, stop, done)
-	return WatchResult{Path: clean, Watching: true}, nil
+	go w.run(fd, clean, watchID, stop, done)
+	return WatchResult{Path: clean, Watching: true, WatchID: watchID}, nil
 }
 
 // follow watches a folder the backend chose, or none, and does nothing if it does.
 func (w *dirWatcher) follow(path string) {
 	w.mu.Lock()
 	same := w.path == path
+	if same && w.done != nil {
+		select {
+		case <-w.done:
+			same = false
+		default:
+		}
+	}
 	w.mu.Unlock()
 	if same {
 		return
@@ -124,7 +138,7 @@ func (w *dirWatcher) stopLocked() {
 	w.path = ""
 }
 
-func (w *dirWatcher) run(fd int, path string, stop <-chan struct{}, done chan<- struct{}) {
+func (w *dirWatcher) run(fd int, path string, watchID int, stop <-chan struct{}, done chan<- struct{}) {
 	defer close(done)
 	defer unix.Close(fd)
 	buf := make([]byte, 4096)
@@ -149,7 +163,8 @@ func (w *dirWatcher) run(fd int, path string, stop <-chan struct{}, done chan<- 
 		names := make([]string, 0, 4)
 		seen := make(map[string]bool)
 		listing := false
-		for {
+		lost := false
+		for !lost {
 			nr, rerr := unix.Read(fd, buf)
 			if errors.Is(rerr, unix.EAGAIN) {
 				break
@@ -161,8 +176,16 @@ func (w *dirWatcher) run(fd int, path string, stop <-chan struct{}, done chan<- 
 				break
 			}
 			parseInotify(buf[:nr], func(mask uint32, name string) {
-				if mask&(unix.IN_Q_OVERFLOW|unix.IN_DELETE_SELF|unix.IN_MOVE_SELF|
+				// Self-removal, self-move, unmount, or kernel-ignored watches
+				// cannot report future changes at this path; stop watching so
+				// a moved-aside inode does not emit events for the old path.
+				if mask&(unix.IN_DELETE_SELF|unix.IN_MOVE_SELF|
 					unix.IN_UNMOUNT|unix.IN_IGNORED) != 0 {
+					listing = true
+					lost = true
+					return
+				}
+				if mask&unix.IN_Q_OVERFLOW != 0 {
 					listing = true
 					return
 				}
@@ -177,15 +200,23 @@ func (w *dirWatcher) run(fd int, path string, stop <-chan struct{}, done chan<- 
 				}
 			})
 		}
+		if lost {
+			names = nil
+		}
 		if listing && w.emit != nil {
 			w.emit(dirEvent{
 				ID:      0,
 				Event:   "dirChanged",
 				Path:    path,
 				Names:   names,
-				Listing: true,
+				Listing: listing,
 				Content: len(names) > 0,
+				Lost:    lost,
+				WatchID: watchID,
 			})
+		}
+		if lost {
+			return
 		}
 	}
 }

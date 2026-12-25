@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Restore live updates after a folder is replaced.** Ryofiles stops
+  following the old folder after it moves or disappears. Changes in a
+  replacement folder can appear automatically, after reopening it, or
+  after Refresh (F5).
 - **Preview uses the right words for partial counts.** When only part of a
   folder can be read, Preview now says “1 file” or “1 folder” for a count of one.
 - **Home now marks incomplete folder sizes.** When Ryofiles can read only

@@ -104,6 +104,33 @@ did not follow all of them.
 
 ## Current state of the Ryoku fork, 2026-12-26
 
+Upstream `6427be3` (reattach directory watches after moves or deletion) is
+ported and verified on `rebase/on-ryoku-dev-unstable-dev`. `backend/watch.go`
+separates `IN_Q_OVERFLOW` from self-delete, self-move, unmount, and
+`IN_IGNORED` events, emits `lost` with monotonic `watchId` and `beside` flags,
+and stops the watcher goroutine so a moved-aside inode no longer emits events
+for the old path. `backend/serve.go` serializes `watchDir`, `unwatchDir`, and
+`watchBeside` on a dedicated `watches` worker and tags `beside` events on the
+shared `dirChanged` stream. `quickshell/lib/protocol.js`,
+`quickshell/Singletons/Backend.qml`, `quickshell/BesidePane.qml`, and
+`quickshell/MainWindow.qml` invalidate lost or non-navigation failed watches
+while ignoring stale `lost` events during pending `syncWatch` replacements,
+preserve active watches during failed child visits and fork `_stepUp`
+navigation, keep `BesidePane` and `MainWindow` sharing `dirChanged` without
+cross-pane watch interference, and force watch reattachment on manual Refresh
+(F5) including against backends without watch IDs.
+
+Verified with `gofmt`, `backend` (`-count=1`, `-race`, `go vet`) and
+`updater` (`-count=1`, `go vet`) Go suites, all 41 Node test files, all eight
+offscreen style/mode runs of `tests/live-refresh.sh`, `tests/navigation.sh`,
+`tests/backend-restart.sh`, and `tests/search.sh`, private headless Weston
+Wayland (`tests/LiveRefresh.qml` across both workspace and installed files in
+`lithic/dark` and `material/dark`), and `./install.sh` at
+`/nix/store/gpjx5cjcm4kvcvlgpv25zl2pqifz8l3z-ryofiles-0.36.1` with a
+launcher smoke check. Nothing pushed.
+
+## Current state of the Ryoku fork, 2026-12-26
+
 Preview now uses the same singular and plural labels for partial and
 complete counts. A partial count keeps both numbers and the word “counted”.
 The prior test expected “1 files”. The expanded Preview test checks four
