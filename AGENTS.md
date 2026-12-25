@@ -57,6 +57,11 @@ requirement, not a final pass.
 - Fact-check claims that depend on an external API or protocol against primary
   documentation. If a behavior is shown only by a local probe, record it as
   pending verification, not verified.
+- Report everything you are doing as you do it, so the maintainer can read
+  what is going on: before each step or tool call, say in plain language what
+  you are about to do and why, then report what actually happened, including
+  failures, conflicts or unexpected changes. Do not wait until the end to
+  summarize.
 - When you finish, write a dated entry in `SECURITY.md` if security changed,
   and update the "current state" section below.
 
@@ -99,12 +104,26 @@ did not follow all of them.
 
 ## Current state of the Ryoku fork, 2026-12-25
 
-Upstream fixes RF-QA-016, RF-QA-017 and RF-QA-021 are ported onto
-`rebase/on-ryoku-dev-unstable-dev`. RF-QA-020's backend-exit recovery is in
-the working tree with `tests/BackendExitRecovery.qml` and
-`tests/backend-exit-recovery.sh` adapted to the fork's `Paper`/`FindBar` layout;
-it leaves `stage`, its watch, the git command guard and `saveText` intact.
-Nothing was pushed.
+Upstream `7eda6b3` (Undo and Redo replaced-file identity guard) is ported in
+the working tree on `rebase/on-ryoku-dev-unstable-dev` and awaits maintainer
+hand testing before commit. `backend/history.go` verifies `statx` device,
+inode, file type and birth time on `history` replay and returns `historyId`,
+`historySourceId`, and `historyIds` on `recordHistory` requests, covering
+both upstream operations and the fork's `renameAll`, `extract`, `compress`,
+`shrink`, and `recipe` steps. `_applyRecipe` propagates newly created
+`historyId`s across steps within a single Redo run while keeping replacement
+checks intact for untouched files. Verified with `backend` and `updater` Go
+tests/vet (`-count=1`, `-race`), all 41 Node tests, all 8 style/mode
+combinations of `tests/undo-redo.sh`, `tests/recipe.sh`, `tests/names.sh`,
+`tests/archive.sh`, `tests/conflict.sh`, `tests/permissions-edit.sh`,
+`tests/file-creation.sh`, `tests/old-backend.sh`, private headless Weston
+Wayland verification, and `./install.sh`. Nothing was pushed.
+
+Earlier on `rebase/on-ryoku-dev-unstable-dev`: upstream fixes RF-QA-016,
+RF-QA-017 and RF-QA-021 are ported; RF-QA-020 (`091952f`) is at `b3b47b5`
+with `tests/BackendExitRecovery.qml` and `tests/backend-exit-recovery.sh`
+adapted to the fork's `Paper`/`FindBar` layout, leaving `stage`, its watch,
+the git command guard and `saveText` intact.
 
 ## Current state of the Ryoku fork, 2026-12-24
 

@@ -340,6 +340,10 @@ func checkSourceExists(clean string) *APIError {
 
 // renameEntry renames within the same folder. It never overwrites.
 func renameEntry(path, name string) (string, *APIError) {
+	return renameEntryWithHistory(path, name, nil)
+}
+
+func renameEntryWithHistory(path, name string, h *historyGuard) (string, *APIError) {
 	clean, pathErr := expandTargetPath(path)
 	if pathErr != nil {
 		return "", pathErr
@@ -356,6 +360,9 @@ func renameEntry(path, name string) (string, *APIError) {
 		return "", apiError(errBadSource, msgBadSource)
 	}
 	defer unix.Close(dirFd)
+	if err := h.check(dirFd, filepath.Base(clean)); err != nil {
+		return "", err
+	}
 	if err := renameNoReplaceAt(dirFd, filepath.Base(clean), dirFd, name); err != nil {
 		return "", renameError(err)
 	}
@@ -399,6 +406,10 @@ func copyEntry(ctx context.Context, path, target string) (string, *APIError) {
 // name. A skipped copy returns an empty path and nil error. chosenName is the
 // requested keep-both name, empty for auto-numbering.
 func copyEntryWithConflict(ctx context.Context, path, target, conflict, chosenName string) (_ string, failure *APIError) {
+	return copyEntryWithHistory(ctx, path, target, conflict, chosenName, nil)
+}
+
+func copyEntryWithHistory(ctx context.Context, path, target, conflict, chosenName string, h *historyGuard) (_ string, failure *APIError) {
 	if conflictErr := validConflict(conflict); conflictErr != nil {
 		return "", conflictErr
 	}
@@ -443,8 +454,14 @@ func copyEntryWithConflict(ctx context.Context, path, target, conflict, chosenNa
 	sourceBase := filepath.Base(clean)
 	for {
 		// OB-004: walk by pinned directory fd, never by reopened path strings.
+		if err := h.check(sourceFd, sourceBase); err != nil {
+			return "", err
+		}
+		if h != nil {
+			h.sourceID = h.id
+		}
 		log := &copyLog{copied: map[string]copiedStamp{}}
-		created, err := copyPathAt(ctx, sourceFd, sourceBase, root, name, log)
+		created, err := copyPathAtWithHistory(ctx, sourceFd, sourceBase, root, name, log, h)
 		if err != nil {
 			if conflict == conflictKeepBoth && chosenName == "" && !created && errors.Is(err, unix.EEXIST) {
 				// A racing writer took the chosen name; pick the next one.
@@ -557,6 +574,10 @@ func applyDirModes(root *os.Root, dirs []pendingDirMode) {
 // copyPathAt copies one entry into root. The boolean reports whether it
 // created the entry, so copyEntry can remove a failed top-level copy.
 func copyPathAt(ctx context.Context, dirFd int, name string, root *os.Root, relative string, log *copyLog) (bool, error) {
+	return copyPathAtWithHistory(ctx, dirFd, name, root, relative, log, nil)
+}
+
+func copyPathAtWithHistory(ctx context.Context, dirFd int, name string, root *os.Root, relative string, log *copyLog, h *historyGuard) (bool, error) {
 	if err := waitWhilePaused(ctx); err != nil {
 		return false, err
 	}
@@ -584,6 +605,7 @@ func copyPathAt(ctx context.Context, dirFd int, name string, root *os.Root, rela
 		if err := root.Symlink(target, relative); err != nil {
 			return false, err
 		}
+		h.createdChild(root, relative)
 		return true, nil
 	case unix.S_IFDIR:
 		// OB-029: create the directory writable so its children can land even
@@ -592,6 +614,7 @@ func copyPathAt(ctx context.Context, dirFd int, name string, root *os.Root, rela
 		if err := root.Mkdir(relative, perm|0o700); err != nil {
 			return false, err
 		}
+		h.createdChild(root, relative)
 		log.dirs = append(log.dirs, pendingDirMode{path: relative, perm: perm, mtime: mtime})
 		childFd, err := unix.Openat2(dirFd, name, &unix.OpenHow{
 			Flags:   uint64(unix.O_RDONLY | unix.O_DIRECTORY | unix.O_CLOEXEC),
@@ -633,6 +656,7 @@ func copyPathAt(ctx context.Context, dirFd int, name string, root *os.Root, rela
 		if err != nil {
 			return false, err
 		}
+		h.created(int(out.Fd()), "")
 		// btrfs and xfs can share the data until one side changes: a copy of
 		// any size in milliseconds. Elsewhere this fails and the bytes are read.
 		if unix.IoctlFileClone(int(out.Fd()), fd) != nil {
@@ -667,6 +691,10 @@ func moveEntry(ctx context.Context, path, target string) (string, *APIError) {
 }
 
 func moveEntryChecked(ctx context.Context, path, target string, noCrossDevice bool, conflict, chosenName string) (_, _ string, _ bool, failure *APIError) {
+	return moveEntryWithHistory(ctx, path, target, noCrossDevice, conflict, chosenName, nil)
+}
+
+func moveEntryWithHistory(ctx context.Context, path, target string, noCrossDevice bool, conflict, chosenName string, h *historyGuard) (_, _ string, _ bool, failure *APIError) {
 	if conflictErr := validConflict(conflict); conflictErr != nil {
 		return "", "", false, conflictErr
 	}
@@ -714,6 +742,9 @@ func moveEntryChecked(ctx context.Context, path, target string, noCrossDevice bo
 	sourceBase := filepath.Base(clean)
 	resolvedSource := filepath.Join(sourceDir, sourceBase)
 	for {
+		if err := h.check(sourceFd, sourceBase); err != nil {
+			return "", "", false, err
+		}
 		err = renameNoReplaceAt(sourceFd, sourceBase, destFd, filepath.Base(full))
 		if err == nil {
 			return full, resolvedSource, false, nil
@@ -736,7 +767,7 @@ func moveEntryChecked(ctx context.Context, path, target string, noCrossDevice bo
 		return "", "", false, apiError(errBadTarget, msgCrossDeviceMove)
 	}
 	for {
-		moved, apiErr := moveAcrossDevices(ctx, clean, sourceFd, root, name, full)
+		moved, apiErr := moveAcrossDevicesWithHistory(ctx, clean, sourceFd, root, name, full, h)
 		if apiErr == nil {
 			return moved, resolvedSource, true, nil
 		}
@@ -759,9 +790,16 @@ func moveEntryChecked(ctx context.Context, path, target string, noCrossDevice bo
 // cancel arrived meanwhile, because stopping there would silently leave a
 // duplicate. A removal that fails says so instead of claiming a clean move.
 func moveAcrossDevices(ctx context.Context, clean string, sourceFd int, root *os.Root, name, full string) (string, *APIError) {
+	return moveAcrossDevicesWithHistory(ctx, clean, sourceFd, root, name, full, nil)
+}
+
+func moveAcrossDevicesWithHistory(ctx context.Context, clean string, sourceFd int, root *os.Root, name, full string, h *historyGuard) (string, *APIError) {
 	defer measure(ctx, clean)()
 	log := &copyLog{copied: map[string]copiedStamp{}}
-	created, err := copyPathAt(ctx, sourceFd, filepath.Base(clean), root, name, log)
+	if err := h.check(sourceFd, filepath.Base(clean)); err != nil {
+		return "", err
+	}
+	created, err := copyPathAtWithHistory(ctx, sourceFd, filepath.Base(clean), root, name, log, h)
 	if err != nil {
 		if created {
 			_ = root.RemoveAll(name)
@@ -779,6 +817,9 @@ func moveAcrossDevices(ctx context.Context, clean string, sourceFd int, root *os
 	// drive after "moved" could lose both.
 	if err := syncDestination(root); err != nil {
 		return "", apiError(errOperation, msgMoveCopyLeftOriginal)
+	}
+	if h != nil && h.expected != "" && historyIDAt(sourceFd, filepath.Base(clean)) != h.expected {
+		return "", historyChanged()
 	}
 	if err := removeCopiedAt(sourceFd, filepath.Base(clean), name, log.copied); err != nil {
 		return "", apiError(errOperation, msgMoveCopyLeftOriginal)
@@ -851,6 +892,10 @@ func removeCopiedAt(parentFd int, name, relative string, copied map[string]copie
 var errChangedSinceCopy = errors.New("changed since it was copied")
 
 func trashEntry(ctx context.Context, path string) (string, *APIError) {
+	return trashEntryWithHistory(ctx, path, nil)
+}
+
+func trashEntryWithHistory(ctx context.Context, path string, h *historyGuard) (string, *APIError) {
 	clean, pathErr := expandTargetPath(path)
 	if pathErr != nil {
 		return "", pathErr
@@ -859,10 +904,17 @@ func trashEntry(ctx context.Context, path string) (string, *APIError) {
 	// OB-010: a stuck gio call must release its worker on cancel or timeout.
 	timed, cancel := gioContext(ctx)
 	defer cancel()
+	if err := h.check(unix.AT_FDCWD, clean); err != nil {
+		return "", err
+	}
 	if err := gioRunner(timed, "trash", "--", clean); err != nil {
 		return "", gioError(timed, err)
 	}
-	return findNewTrashEntry(clean, before), nil
+	trashed := findNewTrashEntry(clean, before)
+	if h != nil && (trashed == "" || historyIDAt(unix.AT_FDCWD, trashed) != h.id) {
+		h.id = ""
+	}
+	return trashed, nil
 }
 
 // unsafeToOpen returns the path GIO should actually open, or the reason the

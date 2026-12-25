@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Protect Undo and Redo against replaced files.** Ryofiles now checks each
+  file's identity before undoing or redoing renames, moves, copies, links,
+  Trash, Restore, permissions, batch renames, extracts, compresses, image
+  shrinks, and recipes. If an item was replaced externally, Ryofiles leaves
+  the replacement untouched, explains why, and keeps only verified items on
+  the inverse stack.
+
 - **Recover cleanly when the file service exits.** Ryofiles now waits longer
   before each automatic restart, stops after three failed restarts and offers
   Retry instead of restarting forever. Once the helper is healthy again, only

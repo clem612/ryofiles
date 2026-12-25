@@ -973,8 +973,9 @@ DesignScope {
         delete window._taskStops[id];
         window._recipeFor = null;
         if (report.stopped) window.dismissTask(id); else window.finishTask(id, report.ok);
+        let undoAvailable = true;
         if (report.parts.length) {
-            window.record({ kind: "recipe", name: name, items: report.parts });
+            undoAvailable = window.rememberEntry({ kind: "recipe", name: name, items: report.parts });
             window._recipeTold(report.parts);
         }
         besidePane.load();
@@ -984,7 +985,8 @@ DesignScope {
         const listing = window.refreshCurrentView();
         if (!window.searchActive && report.finals.length) window.arrival = { select: report.finals };
         if (report.ok) {
-            window.setNotice(report.count === 1 ? I18n.tr("%1: 1 file done").arg(name) : I18n.tr("%1: %2 files done").arg(name).arg(report.count), false);
+            const doneText = report.count === 1 ? I18n.tr("%1: 1 file done").arg(name) : I18n.tr("%1: %2 files done").arg(name).arg(report.count);
+            window.setNotice(undoAvailable ? doneText : I18n.tr("%1. %2").arg(doneText).arg(window.historyUnavailable()), !undoAvailable);
         } else {
             const at = window.recipeSteps[report.failed] ? report.failed + 1 : 0;
             window.setNotice(report.stopped ? I18n.tr("Stopped at step %1").arg(at) : I18n.tr("Step %1 stopped: %2").arg(at).arg(report.message || I18n.tr("Operation failed")), !report.stopped);
@@ -1620,31 +1622,38 @@ DesignScope {
         };
         if (Progress.pausableCommand(command)) window._taskPauses[taskId] = hold;
 
-        function noteSuccess(fields, result, crossDevice, source) {
+        function noteSuccess(fields, result, crossDevice, source, reply) {
             completed++;
             if (command === "move") moved.push(fields.path);
-            if (recordHistory && command === "rename") {
+            if (!recordHistory || !History.recordsCommand(command)
+                || (command === "move" && crossDevice)) return;
+            const answer = reply || {};
+            let from = fields.path;
+            let to = typeof result === "string" ? result : "";
+            if (command === "rename") {
                 const dir = Files.dirname(fields.path);
-                const fallback = (dir === "/" ? "" : dir) + "/" + fields.name;
-                const to = (typeof result === "string" && result) ? result : fallback;
+                if (!to) to = (dir === "/" ? "" : dir) + "/" + fields.name;
                 shelf.follow([{ from: fields.path, to: to }]);
-                recorded.push({ from: fields.path, to: to });
-            } else if (recordHistory && command === "move" && !crossDevice) {
-                const from = (typeof source === "string" && source) ? source : fields.path;
-                const destDir = fields.target === "/" ? "" : fields.target;
-                const fallback = destDir + "/" + Files.basename(fields.path);
-                const to = (typeof result === "string" && result) ? result : fallback;
-                recorded.push({ from: from, to: to });
-            } else if (recordHistory && (command === "trash" || command === "restoreTrashItem")
-                && typeof result === "string" && result) {
-                recorded.push({ from: fields.path, to: result });
-            } else if (recordHistory && (command === "copy" || command === "link")
-                && typeof result === "string" && result) {
-                recorded.push({ from: fields.path, to: result });
-            } else if ((command === "extract" || command === "compress") && typeof result === "string" && result) {
-                // a password is not kept
-                recorded.push({ from: fields.path || fields.paths[0], to: result, fields: Object.assign({}, fields, { text: undefined }) });
+            } else if (command === "move") {
+                from = typeof source === "string" && source ? source : fields.path;
+                if (!to) {
+                    const destDir = fields.target === "/" ? "" : fields.target;
+                    to = destDir + "/" + Files.basename(fields.path);
+                }
+            } else if (command === "extract" || command === "compress" || command === "shrink") {
+                recorded.push({
+                    from: fields.path || (fields.paths && fields.paths[0]) || "",
+                    to: to,
+                    fields: Object.assign({}, fields, { text: undefined }),
+                    historyId: answer.historyId || ""
+                });
+                return;
             }
+            recorded.push({
+                from: from, to: to,
+                historyId: answer.historyId || "",
+                historySourceId: answer.historySourceId || ""
+            });
         }
 
         function finish(ok, failed) {
@@ -1659,9 +1668,10 @@ DesignScope {
             }
             if (stopped) window.dismissTask(taskId);
             else if (tracked) window.finishTask(taskId, ok);
-            if (recordHistory && recorded.length) {
+            let undoAvailable = true;
+            if (recordHistory && completed > 0 && History.recordsCommand(command)) {
                 const historyKind = command === "restoreTrashItem" ? "restore" : command;
-                window.record({ kind: historyKind, items: recorded });
+                undoAvailable = window.rememberOperation(historyKind, recorded);
             }
             let shown = success;
             if (stopped) {
@@ -1684,12 +1694,15 @@ DesignScope {
                 }
                 shown = base ? I18n.tr("%1; %2").arg(base).arg(skippedText) : skippedText;
             }
+            if (ok && !undoAvailable)
+                shown = shown ? I18n.tr("%1. %2").arg(shown).arg(window.historyUnavailable())
+                    : window.historyUnavailable();
             // Opening a file changes nothing here: the selection and the place stay.
             if (ok && command === "open") {
                 window.setNotice(shown, false);
                 return;
             }
-            window.finishOperation(ok, failed, shown, ok && (stopped || skipped > 0));
+            window.finishOperation(ok, failed, shown, ok && (stopped || skipped > 0 || !undoAvailable));
             // What just landed in this folder is what you want to act on next.
             if (ok && !window.searchActive && ["copy", "move", "link", "extract", "compress"].includes(command))
                 window.arrival = { select: recorded.map(item => item.to) };
@@ -1734,10 +1747,10 @@ DesignScope {
                     const retry = Object.assign({}, fields, { conflict: choice });
                     if (choice === "keep-both" && name) retry.name = name;
                     send(retry,
-                        (ok, code, message, result, crossDevice, source) => {
+                        (ok, code, message, result, crossDevice, source, reply) => {
                             if (ok) {
                                 advance();
-                                noteSuccess(fields, result, crossDevice, source);
+                                noteSuccess(fields, result, crossDevice, source, reply);
                                 done();
                                 next();
                                 return;
@@ -1786,7 +1799,7 @@ DesignScope {
 
         // RF-004: one request per file overflowed the 256-slot backend queue.
         Operations.runBatched(fieldsList, 4,
-            (fields, callback) => send(fields, (ok, code, message, result, crossDevice, source) => {
+            (fields, callback) => send(fields, (ok, code, message, result, crossDevice, source, reply) => {
                 if (stopped && code === "cancelled") {
                     callback(true, "", "");
                     return;
@@ -1804,7 +1817,7 @@ DesignScope {
                     return;
                 }
                 if (ok) {
-                    noteSuccess(fields, result, crossDevice, source);
+                    noteSuccess(fields, result, crossDevice, source, reply);
                 } else if (!failedText) {
                     failedText = message || I18n.tr("Operation failed");
                 }
@@ -1831,9 +1844,39 @@ DesignScope {
             });
     }
 
+    function historyUnavailable() {
+        return I18n.tr("Undo is unavailable for some changes because the backend could not verify the items.");
+    }
+
+    function _historyItems(entry) {
+        if (!entry || !entry.items) return 0;
+        if (entry.kind === "recipe") {
+            let total = 0;
+            for (let i = 0; i < entry.items.length; i++) total += window._historyItems(entry.items[i]);
+            return total;
+        }
+        return entry.items.length;
+    }
+
     // An undo rewrites the top of the history when it ends, so work that
     // finishes meanwhile waits its turn or it would be taken for the undone one.
     property var _lateHistory: []
+    function rememberEntry(entry, expected) {
+        if (!entry || !entry.items) return false;
+        const previous = History.peekUndo(window.operationHistory);
+        const trial = History.push(window.operationHistory, entry);
+        const current = History.peekUndo(trial);
+        const accepted = !entry.items.length || (current !== previous && current
+            && window._historyItems(current) === (expected === undefined ? window._historyItems(entry) : expected)
+            && window._historyItems(entry) > 0);
+        if (accepted) window.record(entry);
+        return accepted;
+    }
+
+    function rememberOperation(kind, items) {
+        return window.rememberEntry({ kind: kind, items: items });
+    }
+
     function record(entry) {
         if (window.undoBusy)
             window._lateHistory.push(entry);
@@ -1845,26 +1888,8 @@ DesignScope {
 
     // What one undone or redone step leaves for the history: the items that
     // went through. The shelf and the clipboard hear of what moved.
-    function _stepDone(plan, direction, step, result, pruned) {
-        let items;
-        if (step.items) {
-            items = step.items.slice();
-        } else if (step.record) {
-            const record = Object.assign({}, step.record);
-            // made again, it may have got another free name
-            if (step.record.fields && plan.command === plan.kind && typeof result === "string" && result) record.to = result;
-            items = [record];
-        } else {
-            let itemFrom = step.from;
-            let itemTo = step.to;
-            if (plan.command === "trash" && typeof result === "string" && result) {
-                // A fresh trash action creates a new Trash path, so
-                // keep the endpoint current for the next undo/redo.
-                if (plan.kind === "trash" && direction === "redo") itemTo = result;
-                else if (plan.kind === "restore" && direction === "undo") itemFrom = result;
-            }
-            items = [{ from: itemFrom, to: itemTo }];
-        }
+    function _stepDone(plan, direction, step, result, reply, pruned) {
+        const items = History.nextItems(plan, step, direction, result, reply || {});
         if (plan.kind === "rename") shelf.follow(step.renamed || [{ from: step.source, to: step.dest }]);
         if (step.renamed) {
             window.pruneCarried(step.fields.paths);
@@ -1898,14 +1923,17 @@ DesignScope {
         let completed = 0;
 
         Operations.runBatched(plan.steps, 4,
-            (step, callback) => Backend.operation(command, step.fields, (ok, code, message, result) => {
-                if (ok) {
-                    completed++;
-                    succeeded.push(...window._stepDone(plan, direction, step, result, pruned));
-                }
-                if (tracked) window.advanceTask(taskId, 1);
-                callback(ok, code, message);
-            }),
+            (step, callback) => Backend.operation("history", step.fields,
+                (ok, code, message, result, crossDevice, source, reply) => {
+                    if (ok) {
+                        completed++;
+                        succeeded.push(...window._stepDone(plan, direction, step, result, reply, pruned));
+                    }
+                    if (tracked) window.advanceTask(taskId, 1);
+                    if (!ok && code === "unknown_command")
+                        message = I18n.tr("Update the Ryofiles backend to use Undo and Redo safely.");
+                    callback(ok, code, message);
+                }),
             text => window.setNotice(text, true),
             (ok, failed) => {
                 window.undoBusy = false;
@@ -1928,37 +1956,37 @@ DesignScope {
                     } else if (plan.kind === "trash" || plan.kind === "restore") {
                         const restoring = (plan.kind === "trash") === (direction === "undo");
                         if (restoring) {
-                            success = succeeded.length === 1
+                            success = completed === 1
                                 ? I18n.tr("Restored 1 item")
-                                : I18n.tr("Restored %1 items").arg(succeeded.length);
+                                : I18n.tr("Restored %1 items").arg(completed);
                         } else {
-                            success = succeeded.length === 1
+                            success = completed === 1
                                 ? I18n.tr("Moved 1 item to trash")
-                                : I18n.tr("Moved %1 items to trash").arg(succeeded.length);
+                                : I18n.tr("Moved %1 items to trash").arg(completed);
                         }
                     } else if (plan.kind === "copy") {
-                        if (succeeded.length === 1) {
+                        if (completed === 1) {
                             success = direction === "undo"
                                 ? I18n.tr("Undid copy of 1 item")
                                 : I18n.tr("Redid copy of 1 item");
                         } else {
                             success = direction === "undo"
-                                ? I18n.tr("Undid copy of %1 items").arg(succeeded.length)
-                                : I18n.tr("Redid copy of %1 items").arg(succeeded.length);
+                                ? I18n.tr("Undid copy of %1 items").arg(completed)
+                                : I18n.tr("Redid copy of %1 items").arg(completed);
                         }
                     } else if (plan.kind === "link") {
-                        if (succeeded.length === 1) {
+                        if (completed === 1) {
                             success = direction === "undo"
                                 ? I18n.tr("Undid link of 1 item")
                                 : I18n.tr("Redid link of 1 item");
                         } else {
                             success = direction === "undo"
-                                ? I18n.tr("Undid link of %1 items").arg(succeeded.length)
-                                : I18n.tr("Redid link of %1 items").arg(succeeded.length);
+                                ? I18n.tr("Undid link of %1 items").arg(completed)
+                                : I18n.tr("Redid link of %1 items").arg(completed);
                         }
-                    } else if (plan.kind === "extract" || plan.kind === "compress") {
-                        success = direction === "undo" ? I18n.tr("Moved %1 to trash").arg(Files.basename(succeeded[0].to))
-                            : I18n.tr("Made %1 again").arg(Files.basename(succeeded[0].to));
+                    } else if (plan.kind === "extract" || plan.kind === "compress" || plan.kind === "shrink") {
+                        success = direction === "undo" ? I18n.tr("Moved %1 to trash").arg(Files.basename(succeeded[0] ? succeeded[0].to : plan.steps[0].to))
+                            : I18n.tr("Made %1 again").arg(Files.basename(succeeded[0] ? succeeded[0].to : plan.steps[0].to));
                     } else if (plan.kind === "create") {
                         success = direction === "undo"
                             ? I18n.tr("Undid create")
@@ -1967,17 +1995,24 @@ DesignScope {
                         success = direction === "undo"
                             ? I18n.tr("Restored previous permissions")
                             : I18n.tr("Reapplied permissions");
-                    } else if (succeeded.length === 1) {
+                    } else if (completed === 1) {
                         success = direction === "undo"
                             ? I18n.tr("Undid move of 1 item")
                             : I18n.tr("Redid move of 1 item");
                     } else {
                         success = direction === "undo"
-                            ? I18n.tr("Undid move of %1 items").arg(succeeded.length)
-                            : I18n.tr("Redid move of %1 items").arg(succeeded.length);
+                            ? I18n.tr("Undid move of %1 items").arg(completed)
+                            : I18n.tr("Redid move of %1 items").arg(completed);
                     }
                 }
-                window.finishOperation(ok, failed, success);
+                const inverseUnavailable = ok && succeeded.length < completed;
+                if (inverseUnavailable) {
+                    const warning = direction === "undo"
+                        ? I18n.tr("Redo is unavailable for some changes because the backend could not verify the items.")
+                        : window.historyUnavailable();
+                    success = I18n.tr("%1. %2").arg(success).arg(warning);
+                }
+                window.finishOperation(ok, failed, success, inverseUnavailable);
                 if (ok && !window.searchActive && command === "renameAll")
                     window.arrival = { select: plan.steps[0].renamed.map(item => item.to) };
                 if (ok && !window.searchActive && plan.kind === "trash" && direction === "undo")
@@ -2016,6 +2051,7 @@ DesignScope {
         const forward = undo ? plan.parts.slice().reverse() : plan.parts;
         const outcome = forward.map(one => ({ done: [], left: one.part.items.slice() }));
         const pruned = [];
+        const knownIds = {};
         let failed = "", slot = 0;
         window.undoBusy = true;
         const taskId = window.startTask("recipe", undo ? I18n.tr("Taking back %1").arg(name) : I18n.tr("Doing %1 again").arg(name), plan.parts.length);
@@ -2044,12 +2080,33 @@ DesignScope {
             const send = () => {
                 if (at >= steps.length) { window.advanceTask(taskId, 1); return next(); }
                 const step = steps[at++];
-                const took = items => { mine.done.push(...items); mine.left = step.items ? [] : mine.left.slice(1); send(); };
-                const go = () => Backend.operation(one.plan.command, step.fields, (ok, code, message, result) => {
-                    // a folder that is there again is what was asked for
-                    if (!ok && !(code === "exists" && one.plan.kind === "create" && !undo)) { failed = message || I18n.tr("Operation failed"); return over(); }
-                    took(ok ? window._stepDone(one.plan, direction, step, result, pruned) : [step.record]);
-                });
+                const took = items => {
+                    items.forEach(item => {
+                        if (!undo && item) {
+                            if (one.plan.kind === "move" || one.plan.kind === "rename" || one.plan.kind === "trash")
+                                delete knownIds[item.from];
+                            const target = item.to || item.path;
+                            if (target && item.historyId) knownIds[target] = item.historyId;
+                        }
+                    });
+                    mine.done.push(...items);
+                    mine.left = step.items ? [] : mine.left.slice(1);
+                    send();
+                };
+                if (!undo) {
+                    if (step.fields.path && knownIds[step.fields.path])
+                        step.fields.historyId = knownIds[step.fields.path];
+                    else if (Array.isArray(step.fields.paths) && Array.isArray(step.fields.historyIds))
+                        step.fields.historyIds = step.fields.paths.map((p, idx) => knownIds[p] || step.fields.historyIds[idx]);
+                }
+                const go = () => Backend.operation("history", step.fields,
+                    (ok, code, message, result, crossDevice, source, reply) => {
+                        if (!ok && code === "unknown_command")
+                            message = I18n.tr("Update the Ryofiles backend to use Undo and Redo safely.");
+                        // a folder that is there again is what was asked for
+                        if (!ok && !(code === "exists" && one.plan.kind === "create" && !undo)) { failed = message || I18n.tr("Operation failed"); return over(); }
+                        took(ok ? window._stepDone(one.plan, direction, step, result, reply, pruned) : (step.record ? [step.record] : step.items));
+                    });
                 // a folder the recipe made is only taken back while nothing else is in it
                 if (one.plan.kind === "create" && undo) Backend.listDir(step.fields.path, (path, entries) => entries.length ? took([step.record]) : go(), () => took([step.record]));
                 else go();
@@ -2863,17 +2920,19 @@ DesignScope {
     function renameAll(paths, names) {
         const there = window._named !== null;
         renamePane.busy = true;
-        Backend.operation("renameAll", { paths: paths, names: names }, (ok, code, message, result) => {
+        Backend.operation("renameAll", { paths: paths, names: names }, (ok, code, message, result, crossDevice, source, reply) => {
             renamePane.busy = false;
             if (!ok) return window.finishOperation(false, code === "unknown_command" ? I18n.tr("Update the Ryofiles backend to rename many files") : message);
-            const items = paths.map((path, at) => ({ from: path, to: result[at] }));
+            const ids = reply && Array.isArray(reply.historyIds) ? reply.historyIds : [];
+            const items = paths.map((path, at) => ({ from: path, to: result[at], historyId: ids[at] || "" }));
             shelf.follow(items);
             window.pruneCarried(paths);
-            window.record({ kind: "rename", items: items });
+            const undoAvailable = window.rememberOperation("rename", items);
             if (there) besidePane.arrival = result;
             if (window.drawer === "names") window.closeDrawer();
             if (there && window.drawer === "beside") besidePane.forceActiveFocus();
-            window.finishOperation(true, "", items.length === 1 ? I18n.tr("Renamed to %1").arg(names[0]) : I18n.tr("Renamed %1 items").arg(items.length));
+            const renamedText = items.length === 1 ? I18n.tr("Renamed to %1").arg(names[0]) : I18n.tr("Renamed %1 items").arg(items.length);
+            window.finishOperation(true, "", undoAvailable ? renamedText : I18n.tr("%1. %2").arg(renamedText).arg(window.historyUnavailable()), !undoAvailable);
             if (!there && !window.searchActive) window.arrival = { select: result };
         });
     }
@@ -2915,16 +2974,19 @@ DesignScope {
         const targetPaths = paths.slice();
         const fieldsList = window.pathFields(targetPaths, { perm: mode });
         const updated = [];
+        let completed = 0;
         let firstError = "";
 
         Operations.runBatched(fieldsList, 4,
-            (fields, callback) => Backend.operation("setPermissions", fields, (ok, code, message, result) => {
+            (fields, callback) => Backend.operation("setPermissions", fields, (ok, code, message, result, crossDevice, source, reply) => {
                 if (ok) {
+                    completed++;
                     const parsed = Protocol.validatePermissionsResult(result);
                     if (parsed) updated.push({
                         path: fields.path,
                         mode: parsed.mode,
-                        permissions: parsed.permissions
+                        permissions: parsed.permissions,
+                        historyId: (reply && reply.historyId) || ""
                     });
                 } else if (!firstError) {
                     firstError = code === "unknown_command"
@@ -2935,12 +2997,14 @@ DesignScope {
             }),
             () => {},
             () => {
-                if (recordHistory && updated.length) {
+                if (recordHistory && completed > 0) {
                     const items = updated
                         .filter(item => item.mode !== previousMode)
-                        .map(item => ({ path: item.path, from: previousMode, to: item.mode }));
-                    if (items.length)
-                        window.record({ kind: "permissions", items: items });
+                        .map(item => ({ path: item.path, from: previousMode, to: item.mode,
+                            historyId: item.historyId }));
+                    const undoAvailable = window.rememberOperation("permissions", items);
+                    if (!firstError && (!undoAvailable || updated.length < completed))
+                        firstError = window.historyUnavailable();
                 }
                 const finish = () => {
                     propertiesDialog.permissionsBusy = false;
@@ -3461,14 +3525,19 @@ DesignScope {
     // search or hidden-file filter can legitimately exclude the new name.
     property var creationRefresh: null
     function showCreated(request) {
+        function showStatus(message) {
+            const text = request.undoAvailable ? message
+                : I18n.tr("%1. %2").arg(message).arg(window.historyUnavailable());
+            window.setNotice(text, false);
+        }
         window.clearSelection();
         if (request.parentPath !== window.currentPath) {
-            window.setNotice(request.folder ? I18n.tr("Folder created") : I18n.tr("File created"), false);
+            showStatus(request.folder ? I18n.tr("Folder created") : I18n.tr("File created"));
             return;
         }
         const entry = window.shownFiles.find(file => file.name === request.name);
         if (!entry) {
-            window.setNotice(I18n.tr("Created, but the item is not visible in this view"), false);
+            showStatus(I18n.tr("Created, but the item is not visible in this view"));
             return;
         }
         window.selectShown(entry);
@@ -5494,14 +5563,18 @@ DesignScope {
 
     CreateDialog {
         id: createDialog
-        onCreated: (parentPath, name, command, createdPath) => {
+        onCreated: (parentPath, name, command, createdPath, historyId) => {
             if (window.atTrash) return;
-            if (createdPath && command)
-                window.record({ kind: "create", items: [{ path: createdPath, command: command }] });
+            const undoAvailable = window.rememberOperation("create",
+                [{ path: createdPath, command: command, historyId: historyId }]);
             window.creationRefresh = {
                 id: window._requestListing(window.currentPath), name: name,
-                parentPath: parentPath, folder: createDialog.folder
+                parentPath: parentPath, folder: createDialog.folder, undoAvailable: undoAvailable
             };
+            if (!undoAvailable) {
+                window.setNotice(window.historyUnavailable(), false);
+                window.partialRefresh = window.creationRefresh.id;
+            }
         }
     }
 

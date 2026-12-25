@@ -10,10 +10,19 @@ var KINDS = ["rename", "move", "trash", "restore", "copy", "link", "create", "pe
 
 // what these made says how in its fields
 var MADE = ["extract", "compress", "commit", "branch", "shrink"];
+var MADE_FILES = ["extract", "compress", "shrink"];
 
 // A recipe is the parts of its steps, each one the entry that step would have made
 // by itself. Git is no part of one, nor is a recipe.
 function inRecipe(kind) { return kind !== "recipe" && kind !== "commit" && kind !== "branch" && kind !== "job"; }
+
+function recordsCommand(command) {
+    return command === "rename" || command === "move" || command === "trash"
+        || command === "restoreTrashItem" || command === "copy" || command === "link"
+        || command === "setPermissions" || command === "renameAll"
+        || command === "extract" || command === "compress" || command === "shrink"
+        || validCreateCommand(command);
+}
 
 function make() {
     return { undo: [], redo: [] };
@@ -33,29 +42,47 @@ function validCreateCommand(command) {
         || command === "createDocument";
 }
 
-function validItem(kind, item) {
+function validId(value) {
+    return typeof value === "string" && value.length <= 160
+        && /^[a-f0-9]+(?::[a-f0-9]+)*$/.test(value);
+}
+
+function validItem(kind, item, direction) {
     if (!item) return false;
+    if (kind === "commit" || kind === "branch")
+        return isPath(item.from) && isPath(item.to) && !!item.fields && typeof item.fields === "object";
+    var fresh = MADE_FILES.indexOf(kind) >= 0;
+    if (direction === "redo" && (kind === "copy" || kind === "link")) {
+        if (!validId(item.historySourceId)) return false;
+    } else if (!(direction === "redo" && (kind === "create" || fresh)) && !validId(item.historyId)) {
+        return false;
+    }
     if (kind === "create")
         return isPath(item.path) && validCreateCommand(item.command);
     if (kind === "permissions")
         return isPath(item.path) && isMode(item.from) && isMode(item.to)
             && item.from !== item.to;
-    if (MADE.indexOf(kind) >= 0 && !item.fields) return false;
+    if (fresh && (!item.fields || typeof item.fields !== "object")) return false;
     return isPath(item.from) && isPath(item.to) && item.from !== item.to;
 }
 
 function normalizeItem(kind, item) {
+    if (kind === "commit" || kind === "branch")
+        return { from: item.from, to: item.to, fields: Object.assign({}, item.fields) };
+    var historyId = validId(item.historyId) ? item.historyId : "";
     if (kind === "create")
-        return { path: item.path, command: item.command };
+        return { path: item.path, command: item.command, historyId: historyId };
     if (kind === "permissions")
-        return { path: item.path, from: item.from, to: item.to };
-    // a new thing made from others: the request that makes it again
-    if (MADE.indexOf(kind) >= 0)
-        return { from: item.from, to: item.to, fields: item.fields };
-    return { from: item.from, to: item.to };
+        return { path: item.path, from: item.from, to: item.to, historyId: historyId };
+    if (MADE_FILES.indexOf(kind) >= 0)
+        return { from: item.from, to: item.to, historyId: historyId, fields: Object.assign({}, item.fields) };
+    var clean = { from: item.from, to: item.to, historyId: historyId };
+    if (kind === "copy" || kind === "link")
+        clean.historySourceId = validId(item.historySourceId) ? item.historySourceId : "";
+    return clean;
 }
 
-function normalizeEntry(entry) {
+function normalizeEntry(entry, direction) {
     if (!entry || KINDS.indexOf(entry.kind) < 0) return null;
     // a file job keeps its own record: its number, and what it did for the words
     if (entry.kind === "job")
@@ -64,14 +91,14 @@ function normalizeEntry(entry) {
     if (entry.kind === "recipe") {
         var made = [];
         for (var p = 0; p < entry.items.length; p++) {
-            var part = entry.items[p] && inRecipe(entry.items[p].kind) ? normalizeEntry(entry.items[p]) : null;
+            var part = entry.items[p] && inRecipe(entry.items[p].kind) ? normalizeEntry(entry.items[p], direction || "undo") : null;
             if (part) made.push(part);
         }
         return made.length ? { kind: "recipe", name: typeof entry.name === "string" ? entry.name : "", items: made } : null;
     }
     var clean = [];
     for (var i = 0; i < entry.items.length; i++) {
-        if (validItem(entry.kind, entry.items[i]))
+        if (validItem(entry.kind, entry.items[i], direction))
             clean.push(normalizeItem(entry.kind, entry.items[i]));
     }
     if (!clean.length) return null;
@@ -81,8 +108,8 @@ function normalizeEntry(entry) {
 
 function push(state, entry) {
     var base = state || make();
-    var normalized = normalizeEntry(entry);
-    if (!normalized) return base;
+    var normalized = normalizeEntry(entry, "undo");
+    if (!normalized) return { undo: base.undo, redo: [] };
     // one job stands there once and keeps its place, however often it is told of
     if (normalized.kind === "job" && base.undo.some(function (other) { return other.id === normalized.id; })) return base;
     var nextUndo = base.undo.slice();
@@ -112,6 +139,13 @@ function basename(path) {
     return String(path).split("/").pop();
 }
 
+function dirname(path) {
+    var text = String(path);
+    var cut = text.lastIndexOf("/");
+    if (cut <= 0) return "/";
+    return text.slice(0, cut);
+}
+
 // The request that puts source where dest was. A name taken there gave it another
 // one on the way, and it gets its own back.
 function placing(source, dest, more) {
@@ -120,19 +154,11 @@ function placing(source, dest, more) {
     return Object.assign(fields, more);
 }
 
-function dirname(path) {
-    var text = String(path);
-    var cut = text.lastIndexOf("/");
-    if (cut <= 0) return "/";
-    return text.slice(0, cut);
-}
-
 // Build the backend command and per-item fields for undoing or redoing entry.
-// Each step preserves `from` and `to` in the forward orientation so partial
-// batches only place items that actually succeeded onto the opposite stack.
-// Create and permissions steps carry an explicit `record` for that same reason.
+// Only the guarded history command goes onto the wire. An older backend will
+// reject it rather than silently ignoring the identity check.
 function stepsFor(entry, direction) {
-    var normalized = normalizeEntry(entry);
+    var normalized = normalizeEntry(entry, direction);
     if (!normalized) return null;
     var isUndo = direction === "undo";
     if (!isUndo && direction !== "redo") return null;
@@ -157,9 +183,9 @@ function stepsFor(entry, direction) {
             source: created.path,
             dest: created.path,
             fields: isUndo
-                ? { path: created.path }
-                : { path: dirname(created.path), name: basename(created.path) },
-            record: { path: created.path, command: created.command },
+                ? { path: created.path, historyCmd: "trash", historyId: created.historyId }
+                : { path: dirname(created.path), name: basename(created.path), historyCmd: created.command },
+            record: created,
             prune: isUndo ? created.path : null
         });
         return { kind: kind, command: command, steps: steps };
@@ -175,15 +201,18 @@ function stepsFor(entry, direction) {
                 source: isUndo ? copyItem.to : copyItem.from,
                 dest: isUndo ? copyItem.from : copyItem.to,
                 fields: isUndo
-                    ? { path: copyItem.to }
-                    : kind === "copy" ? placing(copyItem.from, copyItem.to) : { path: copyItem.from, target: dirname(copyItem.to) },
+                    ? { path: copyItem.to, historyCmd: "trash", historyId: copyItem.historyId }
+                    : kind === "copy"
+                        ? Object.assign(placing(copyItem.from, copyItem.to), { historyCmd: kind, historyId: copyItem.historySourceId })
+                        : { path: copyItem.from, target: dirname(copyItem.to), historyCmd: kind, historyId: copyItem.historySourceId },
+                record: copyItem,
                 prune: isUndo ? copyItem.to : null
             });
         }
         return { kind: kind, command: command, steps: steps };
     }
 
-    if (kind === "extract" || kind === "compress" || kind === "shrink") {
+    if (MADE_FILES.indexOf(kind) >= 0) {
         command = isUndo ? "trash" : kind;
         for (var m = 0; m < normalized.items.length; m++) {
             var made = normalized.items[m];
@@ -192,8 +221,10 @@ function stepsFor(entry, direction) {
                 to: made.to,
                 source: isUndo ? made.to : made.from,
                 dest: isUndo ? made.from : made.to,
-                fields: isUndo ? { path: made.to } : made.fields,
-                record: { from: made.from, to: made.to, fields: made.fields },
+                fields: isUndo
+                    ? { path: made.to, historyCmd: "trash", historyId: made.historyId }
+                    : Object.assign({}, made.fields, { historyCmd: kind }),
+                record: made,
                 prune: isUndo ? made.to : null
             });
         }
@@ -209,9 +240,11 @@ function stepsFor(entry, direction) {
                 dest: permItem.path,
                 fields: {
                     path: permItem.path,
-                    perm: isUndo ? permItem.from : permItem.to
+                    perm: isUndo ? permItem.from : permItem.to,
+                    historyCmd: "setPermissions",
+                    historyId: permItem.historyId
                 },
-                record: { path: permItem.path, from: permItem.from, to: permItem.to },
+                record: permItem,
                 prune: null
             });
         }
@@ -228,7 +261,9 @@ function stepsFor(entry, direction) {
             dest: renamed[0].to,
             fields: {
                 paths: renamed.map(function (item) { return item.from; }),
-                names: renamed.map(function (item) { return basename(item.to); })
+                names: renamed.map(function (item) { return basename(item.to); }),
+                historyCmd: "renameAll",
+                historyIds: normalized.items.map(function (item) { return item.historyId; })
             },
             renamed: renamed,
             items: normalized.items
@@ -240,22 +275,14 @@ function stepsFor(entry, direction) {
         var item = normalized.items[i];
         var source = isUndo ? item.to : item.from;
         var dest = isUndo ? item.from : item.to;
+        var fields = { path: source, historyCmd: command, historyId: item.historyId };
         if (kind === "rename") {
-            steps.push({
-                from: item.from,
-                to: item.to,
-                source: source,
-                dest: dest,
-                fields: { path: source, name: basename(dest) }
-            });
+            command = "rename";
+            fields.historyCmd = command;
+            fields.name = basename(dest);
         } else if (kind === "move") {
-            steps.push({
-                from: item.from,
-                to: item.to,
-                source: source,
-                dest: dest,
-                fields: placing(source, dest, { noCrossDevice: true })
-            });
+            command = "move";
+            fields = placing(source, dest, { noCrossDevice: true, historyCmd: command, historyId: item.historyId });
         } else {
             // Trash entries store from = original path and to = trash path;
             // restore entries store the reverse. Restoring always acts on
@@ -264,16 +291,65 @@ function stepsFor(entry, direction) {
             var originalPath = kind === "trash" ? item.from : item.to;
             var restoring = (kind === "trash") === isUndo;
             command = restoring ? "restoreTrashItem" : "trash";
-            steps.push({
-                from: item.from,
-                to: item.to,
-                source: source,
-                dest: dest,
-                fields: { path: restoring ? trashPath : originalPath }
-            });
+            fields = { path: restoring ? trashPath : originalPath, historyCmd: command, historyId: item.historyId };
+            if (restoring) fields.historyDestination = originalPath;
         }
+        steps.push({
+            from: item.from,
+            to: item.to,
+            source: source,
+            dest: dest,
+            fields: fields,
+            record: item,
+            prune: source
+        });
     }
     return { kind: kind, command: command, steps: steps };
+}
+
+function nextItem(plan, step, direction, result, reply) {
+    var answer = reply || {};
+    var item = Object.assign({}, step.record, { historyId: answer.historyId || "" });
+    var undo = direction === "undo";
+    var kind = plan.kind;
+    if (kind === "trash" || kind === "restore") {
+        if (!isPath(result)) return null;
+        if (plan.command === "trash") {
+            if (kind === "trash") item.to = result;
+            else item.from = result;
+        } else if (result !== step.dest) {
+            return null;
+        }
+    }
+    if (!undo && (kind === "copy" || kind === "link")) {
+        if (!isPath(result)) return null;
+        item.to = result;
+        item.historySourceId = answer.historySourceId || "";
+    }
+    if (!undo && MADE_FILES.indexOf(kind) >= 0) {
+        if (!isPath(result)) return null;
+        item.to = result;
+    }
+    var nextDirection = undo ? "redo" : "undo";
+    return validItem(kind, item, nextDirection) ? normalizeItem(kind, item) : null;
+}
+
+function nextItems(plan, step, direction, result, reply) {
+    if (plan.command === "renameAll" && step.items) {
+        var answer = reply || {};
+        var ids = answer.historyIds;
+        if (!step.items.length || !Array.isArray(ids) || ids.length !== step.items.length) return [];
+        var out = [];
+        var nextDirection = direction === "undo" ? "redo" : "undo";
+        for (var i = 0; i < step.items.length; i++) {
+            var item = Object.assign({}, step.items[i], { historyId: ids[i] });
+            if (!validItem("rename", item, nextDirection)) return [];
+            out.push(normalizeItem("rename", item));
+        }
+        return out;
+    }
+    var one = nextItem(plan, step, direction, result, reply);
+    return one ? [one] : [];
 }
 
 function applyResult(state, direction, succeededItems) {
@@ -291,11 +367,12 @@ function applyResult(state, direction, succeededItems) {
     var clean = [];
     if (succeededItems && typeof succeededItems.length === "number") {
         for (var i = 0; i < succeededItems.length; i++) {
-            if (validItem(entry.kind, succeededItems[i]))
+            if (validItem(entry.kind, succeededItems[i], isUndo ? "redo" : "undo"))
                 clean.push(normalizeItem(entry.kind, succeededItems[i]));
         }
     }
-    if (clean.length > 0 && (entry.kind !== "create" || clean.length === 1)) {
+    var single = entry.kind === "create";
+    if (clean.length > 0 && (!single || clean.length === 1)) {
         nextTarget.push({ kind: entry.kind, items: clean });
         if (nextTarget.length > MAX_ENTRIES)
             nextTarget = nextTarget.slice(nextTarget.length - MAX_ENTRIES);
@@ -321,8 +398,8 @@ function applyRecipe(state, direction, done, left) {
     var entry = source[source.length - 1];
     var nextSource = source.slice(0, source.length - 1);
     var nextTarget = target ? target.slice() : [];
-    var rest = normalizeEntry({ kind: "recipe", name: entry.name, items: left });
-    var went = normalizeEntry({ kind: "recipe", name: entry.name, items: done });
+    var rest = normalizeEntry({ kind: "recipe", name: entry.name, items: left }, direction);
+    var went = normalizeEntry({ kind: "recipe", name: entry.name, items: done }, isUndo ? "redo" : "undo");
     if (rest) nextSource.push(rest);
     if (went) nextTarget.push(went);
     if (nextTarget.length > MAX_ENTRIES) nextTarget = nextTarget.slice(nextTarget.length - MAX_ENTRIES);
@@ -357,6 +434,8 @@ function putBack(state, id) {
 if (typeof module !== "undefined" && module.exports) {
     module.exports = {
         MAX_ENTRIES: MAX_ENTRIES,
+        recordsCommand: recordsCommand,
+        validId: validId,
         make: make,
         push: push,
         canUndo: canUndo,
@@ -364,6 +443,8 @@ if (typeof module !== "undefined" && module.exports) {
         peekUndo: peekUndo,
         peekRedo: peekRedo,
         stepsFor: stepsFor,
+        nextItem: nextItem,
+        nextItems: nextItems,
         applyResult: applyResult,
         applyRecipe: applyRecipe,
         moveJob: moveJob,

@@ -59,9 +59,9 @@ QtObject {
             begin: at => { root.part = 0; among = 0; of = 1; root.step = at; root.done = at; },
             part: (at, count) => { among = at; of = count; root.part = at / count; },
             run: (command, fields, finish) => {
-                const id = Backend.operation(command, fields, (ok, code, message, result) => {
+                const id = Backend.operation(command, fields, (ok, code, message, result, crossDevice, source, reply) => {
                     delete root._live[id];
-                    finish(ok, result, code, message);
+                    finish(ok, result, code, message, reply);
                 }, part => { root.part = (among + part) / of; });
                 root._live[id] = true;
             }

@@ -270,7 +270,7 @@ assert.equal(recipe.stamp(stamp(2026, 12, 3), "year"), "2026");
     assert.deepEqual(host.tree().filter(path => path.startsWith("/q")).sort(), ["/q", "/q/2026-11", "/q/2026-11/b.png", "/q/2026-12", "/q/2026-12/a.jpg"]);
     // the folders that were made are told of, before the files that went in
     assert.deepEqual(out.parts.map(part => part.kind), ["create", "create", "move"]);
-    assert.deepEqual(out.parts[0].items, [{ path: "/q/2026-12", command: "createFolder" }]);
+    assert.deepEqual(out.parts[0].items, [{ path: "/q/2026-12", command: "createFolder", historyId: "" }]);
     // a folder that is there is not made again
     const again = run([{ do: "move", to: "/q", under: "month" }], files(["/q/2026-11/b.png", "image", stamp(2026, 12, 3)]), host);
     assert.ok(again.result.ok);
@@ -295,7 +295,7 @@ assert.equal(recipe.stamp(stamp(2026, 12, 3), "year"), "2026");
         files(["/p/a.jpg", "image", 1], ["/p/b.png", "image", 1]), host);
     assert.ok(out.result.ok, JSON.stringify(out.result));
     assert.deepEqual(out.parts.map(part => part.kind), ["rename", "shrink", "move", "compress", "trash"]);
-    assert.deepEqual(out.parts[0].items, [{ from: "/p/a.jpg", to: "/p/r a.jpg" }, { from: "/p/b.png", to: "/p/r b.png" }]);
+    assert.deepEqual(out.parts[0].items, [{ from: "/p/a.jpg", to: "/p/r a.jpg", historyId: "" }, { from: "/p/b.png", to: "/p/r b.png", historyId: "" }]);
     assert.deepEqual(out.parts[1].items.map(item => item.to), ["/p/r a 1920.jpg", "/p/r b 1920.jpg"]);
     assert.deepEqual(out.parts[2].items.map(item => item.to), ["/q/r a 1920.jpg", "/q/r b 1920.jpg"]);
     // the originals were renamed, so they are trashed under their new names

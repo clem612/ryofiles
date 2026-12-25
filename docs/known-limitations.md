@@ -65,6 +65,10 @@ than fixed ad hoc.
   app closes. They cover renames, same-filesystem moves, Trash and Restore,
   Create New, Copy, Link and permission edits. Permanent delete, Empty Trash
   and cross-filesystem moves are never undoable.
+- Undo and Redo require a backend and filesystem that can identify the
+  item, including its creation time. If a file has been replaced, Ryofiles
+  skips it and explains why. Other items in the group can still succeed.
+  Editing the same file in place does not make it a different item.
 - Permissions editing covers only the basic Owner, Group and Others
   Read, Write and Execute bits. Ownership and special bits (setuid, setgid,
   sticky) are preserved but cannot be changed here. Symlinks, Trash entries,

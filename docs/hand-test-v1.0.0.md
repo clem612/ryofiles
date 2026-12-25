@@ -216,11 +216,11 @@ Use a fresh destination name so it is clear which file this move created.
 ## Undo and Redo
 
 - [ ] Ctrl+Z undoes and Ctrl+Shift+Z redoes; the menus show descriptive labels and disable unavailable actions
-- [ ] Undo and Redo work for Rename and same-filesystem Move
+- [ ] Undo and Redo work for Rename and same-filesystem Move. After a rename, move the file aside externally and put another file at the renamed path. Ctrl+Z should warn and leave both files in place.
 - [ ] Undo Trash puts an item back in Trash; Redo Trash trashes it again
 - [ ] Undo Restore and Redo Restore update the Trash path and listing
 - [ ] Undo Create moves the created item to Trash; Redo Create recreates it with the same type and name
-- [ ] Undo Copy and Undo Link move the created item to Trash; Redo recreates it from the original source
+- [ ] Undo Copy and Undo Link trash the new item and Redo recreates it from the original source. Replace one of two copies externally. Undo and Redo should affect only the untouched copy.
 - [ ] Undo and Redo Permissions restore and reapply the previous and new mode, and Properties shows it
 - [ ] Permanent delete and Empty Trash are never offered as undoable
 - [ ] Undo or Redo of a cross-device move is refused with a plain message

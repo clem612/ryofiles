@@ -33,12 +33,16 @@ func renameAll(paths, names []string) ([]string, *APIError) {
 			return nil, nameErr
 		}
 	}
-	return renameMany(paths, names)
+	return renameAllWithHistory(paths, names, nil)
 }
 
 // renameMany is renameAll for names files had already, which may hold what a
 // new name may not.
 func renameMany(paths, names []string) ([]string, *APIError) {
+	return renameAllWithHistory(paths, names, nil)
+}
+
+func renameAllWithHistory(paths, names []string, h *historyGuard) ([]string, *APIError) {
 	if len(paths) == 0 || len(paths) != len(names) {
 		return nil, apiError(errBadRequest, msgNoPaths)
 	}
@@ -85,6 +89,13 @@ func renameMany(paths, names []string) ([]string, *APIError) {
 		holds[job.place], wants[target] = job, job
 		job.done = job.name == job.to
 		jobs[i], result[i] = job, filepath.Join(folder, job.to)
+	}
+	if h != nil && h.expectedList != nil {
+		for i, job := range jobs {
+			if id := historyIDAt(job.dir, job.name); id == "" || id != h.expectedList[i] {
+				return nil, historyChanged()
+			}
+		}
 	}
 
 	type step struct {
@@ -142,6 +153,12 @@ func renameMany(paths, names []string) ([]string, *APIError) {
 			}
 		}
 		return nil, renameError(err)
+	}
+	if h != nil {
+		h.ids = make([]string, len(jobs))
+		for i, job := range jobs {
+			h.ids[i] = historyIDAt(job.dir, job.to)
+		}
 	}
 	return result, nil
 }

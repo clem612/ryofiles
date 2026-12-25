@@ -59,6 +59,10 @@ function parseLine(line) {
         error: typeof value.error === "string" ? value.error : "",
         source: typeof value.source === "string" ? value.source : "",
         crossDevice: value.crossDevice === true,
+        historyId: typeof value.historyId === "string" ? value.historyId : "",
+        historySourceId: typeof value.historySourceId === "string" ? value.historySourceId : "",
+        historyIds: Array.isArray(value.historyIds) && value.historyIds.every(id => typeof id === "string")
+            ? value.historyIds.slice() : [],
         result: value.result === undefined ? null : value.result
     };
 }

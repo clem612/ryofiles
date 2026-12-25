@@ -17,6 +17,10 @@ import (
 // Ancestors and the final component are pinned without following symlinks so a
 // swapped link can never redirect chmod onto another target.
 func setPermissionsEntry(path string, perm *int) (PermissionsResult, *APIError) {
+	return setPermissionsEntryWithHistory(path, perm, nil)
+}
+
+func setPermissionsEntryWithHistory(path string, perm *int, h *historyGuard) (PermissionsResult, *APIError) {
 	if perm == nil || *perm < 0 || *perm > 0o777 {
 		return PermissionsResult{}, apiError(errBadRequest, msgInvalidPerm)
 	}
@@ -64,6 +68,9 @@ func setPermissionsEntry(path string, perm *int) (PermissionsResult, *APIError) 
 	// Preserve any special mode bits (setuid/setgid/sticky) and update only 0o777.
 	targetMode := (st.Mode & 0o7000) | (uint32(*perm) & 0o777)
 	procFD := fmt.Sprintf("/proc/self/fd/%d", entryFd)
+	if err := h.check(entryFd, ""); err != nil {
+		return PermissionsResult{}, err
+	}
 	if err := unix.Chmod(procFD, targetMode); err != nil {
 		return PermissionsResult{}, permError(err)
 	}

@@ -412,7 +412,41 @@ ShellRoot {
                 tryVerify(() => main.lastListingId > listing);
                 tryVerify(() => !main.files.some(f => f.name === "made"));
 
-                // 7. Copy is undoable by trashing the copy; redo copies again.
+                // 7. A changed destination in a copied group is preserved on undo.
+                // Copy into the current folder, then replace just one copy.
+                created = false;
+                Backend.operation("createFile", { path: here + "/target", name: "copy-a.txt" }, ok => { created = ok; });
+                tryVerify(() => created);
+                created = false;
+                Backend.operation("createFile", { path: here + "/target", name: "copy-b.txt" }, ok => { created = ok; });
+                tryVerify(() => created);
+                main.setClipboard("copy", [here + "/target/copy-a.txt", here + "/target/copy-b.txt"]);
+                listing = main.lastListingId;
+                main.paste();
+                tryVerify(() => main.lastListingId > listing
+                    && main.files.some(f => f.name === "copy-a.txt")
+                    && main.files.some(f => f.name === "copy-b.txt"));
+                let replaced = false;
+                Backend.operation("rename", { path: here + "/copy-a.txt", name: "copy-a-original.txt" }, ok => { replaced = ok; });
+                tryVerify(() => replaced);
+                replaced = false;
+                Backend.operation("createFile", { path: here, name: "copy-a.txt" }, ok => { replaced = ok; });
+                tryVerify(() => replaced);
+                listing = main.lastListingId;
+                keyClick(Qt.Key_Z, Qt.ControlModifier);
+                tryVerify(() => !main.undoBusy && main.noticeIsError && main.canRedo);
+                tryCompare(main, "notice", "The item changed since the original operation");
+                tryVerify(() => main.lastListingId > listing
+                    && main.files.some(f => f.name === "copy-a-original.txt")
+                    && main.files.some(f => f.name === "copy-a.txt")
+                    && !main.files.some(f => f.name === "copy-b.txt"));
+                compare(main.redoLabel, "Redo Copy");
+                keyClick(Qt.Key_Z, Qt.ControlModifier | Qt.ShiftModifier);
+                tryVerify(() => !main.undoBusy && main.files.some(f => f.name === "copy-b.txt"));
+                verify(!main.noticeIsError);
+                verify(main.files.some(f => f.name === "copy-a.txt"));
+
+                // 8. Copy is undoable by trashing the copy; redo copies again.
                 main.navigate(here + "/target");
                 tryCompare(main, "currentPath", here + "/target");
                 main.setClipboard("copy", [here + "/target/gamma.txt"]);
@@ -443,7 +477,7 @@ ShellRoot {
                 tryVerify(() => !main.files.some(f => f.name === "gamma.txt"));
                 tryCompare(main, "redoLabel", "Redo Copy");
 
-                // 8. Link is undoable by trashing the created link; redo creates it again.
+                // 9. Link is undoable by trashing the created link; redo creates it again.
                 main.transferFiles("link", [here + "/created.txt"], here + "/target");
                 tryCompare(main, "undoLabel", "Undo Link");
                 main.navigate(here + "/target");
@@ -468,7 +502,7 @@ ShellRoot {
                 tryVerify(() => !main.files.some(f => f.name === "created.txt"));
                 tryCompare(main, "redoLabel", "Redo Link");
 
-                // 9. Permission edits restore the previous mode on undo and reapply on redo.
+                // 10. Permission edits restore the previous mode on undo and reapply on redo.
                 main.navigate(here);
                 tryCompare(main, "currentPath", here);
                 const propertiesDialog = findChild(main, "propertiesDialog");
@@ -544,7 +578,7 @@ ShellRoot {
                 // Work that finishes while an undo runs keeps its own entry.
                 main.applyHistory("undo");
                 verify(main.undoBusy);
-                main.record({ kind: "create", items: [{ path: here + "/late.txt", command: "createFile" }] });
+                main.record({ kind: "create", items: [{ path: here + "/late.txt", command: "createFile", historyId: "1:1:1:8000:1:0" }] });
                 tryVerify(() => !main.undoBusy);
                 tryCompare(main, "undoLabel", "Undo Create");
                 compare(main.operationHistory.undo.filter(entry => entry.kind === "permissions").length, 0);

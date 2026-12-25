@@ -19,6 +19,10 @@ import (
 // folder must be a real directory and the original name must be free, so a
 // restore can never overwrite an existing entry.
 func restoreTrashItem(ctx context.Context, path string) (string, *APIError) {
+	return restoreTrashItemWithHistory(ctx, path, nil)
+}
+
+func restoreTrashItemWithHistory(ctx context.Context, path string, h *historyGuard) (string, *APIError) {
 	if strings.Contains(path, "\x00") {
 		return "", apiError(errBadPath, msgBadPath)
 	}
@@ -52,6 +56,9 @@ func restoreTrashItem(ctx context.Context, path string) (string, *APIError) {
 		return "", apiError(errTrashInfo, msgTrashInfo)
 	}
 	original := info.OriginalPath
+	if h != nil && h.destination != "" && original != h.destination {
+		return "", historyChanged()
+	}
 	originalName := filepath.Base(original)
 
 	if apiErr := checkSourceExists(clean); apiErr != nil {
@@ -106,9 +113,12 @@ func restoreTrashItem(ctx context.Context, path string) (string, *APIError) {
 	}
 
 	restored := original
+	if err := h.check(sourceFd, relative); err != nil {
+		return "", err
+	}
 	err = renameNoReplaceAt(sourceFd, relative, destFd, originalName)
 	if err != nil && errors.Is(err, unix.EXDEV) {
-		moved, apiErr := moveAcrossDevices(ctx, clean, sourceFd, destRoot, originalName, original)
+		moved, apiErr := moveAcrossDevicesWithHistory(ctx, clean, sourceFd, destRoot, originalName, original, h)
 		if apiErr != nil {
 			return "", apiErr
 		}

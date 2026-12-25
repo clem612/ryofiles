@@ -8,6 +8,7 @@ import Quickshell.Io
 import Ryoku.Ui.Singletons
 import "../lib/prefetch.js" as Prefetch
 import "../lib/protocol.js" as Protocol
+import "../lib/history.js" as History
 
 // The one process bridge to the Go backend. Requests go out as one JSON line
 // each; replies come back on stdout and are matched by id.
@@ -671,6 +672,11 @@ Singleton {
     // long one is, from 0 to 1.
     function operation(cmd, fields, callback, onPart) {
         const request = Object.assign({ cmd: cmd }, fields);
+        if (History.recordsCommand(cmd)) request.recordHistory = true;
+        if (cmd === "history") {
+            request.cmd = "history";
+            request.historyCmd = fields.historyCmd;
+        }
         return backend._send(Protocol.kinds.operation, request, { cmd: cmd, callback: callback, onPart: onPart || null });
     }
 
@@ -816,7 +822,7 @@ Singleton {
 
         if (pendingKind === Protocol.kinds.operation) {
             if (pending.callback)
-                pending.callback(true, "", "", reply.result, reply.crossDevice, reply.source);
+                pending.callback(true, "", "", reply.result, reply.crossDevice, reply.source, reply);
             return;
         }
 

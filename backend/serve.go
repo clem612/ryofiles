@@ -366,8 +366,8 @@ func serve(in io.Reader, out io.Writer, handle func(context.Context, Request) (a
 		var entry *activeRequest
 		if req.ID > 0 {
 			jobCtx, cancel = context.WithCancel(context.Background())
-			entry = &activeRequest{cancel: cancel, cancelable: cancelableCommand(req.Cmd), kind: req.Cmd}
-			if pausableCommand(req.Cmd) {
+			entry = &activeRequest{cancel: cancel, cancelable: cancelableCommand(req.operation()), kind: req.operation()}
+			if pausableCommand(req.operation()) {
 				jobCtx = withPause(jobCtx)
 				entry.gate = pauseOf(jobCtx)
 			}

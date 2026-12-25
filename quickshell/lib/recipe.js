@@ -176,8 +176,8 @@ function flow(draft, files, host, told, finished) {
         if (state.made[where]) return done(null);
         state.made[where] = true;
         if (host.stopped()) return done({ stopped: true });
-        host.run("createFolder", { path: _dir(where), name: _base(where) }, (ok, result, code, message) => {
-            if (ok) { told("create", { path: where, command: "createFolder" }, at); note(at, "made", { folder: where }); return done(null); }
+        host.run("createFolder", { path: _dir(where), name: _base(where) }, (ok, result, code, message, reply) => {
+            if (ok) { told("create", { path: where, command: "createFolder", historyId: reply && reply.historyId || "" }, at); note(at, "made", { folder: where }); return done(null); }
             done(code === "exists" ? null : _bad(message, code));
         });
     }
@@ -203,11 +203,12 @@ function flow(draft, files, host, told, finished) {
         const wanted = rows.map((row, i) => ({ item: items[i], next: row.next })).filter((row, i) => rows[i].state === "");
         if (!wanted.length) { note(at, "rename-same"); return done(null); }
         if (host.stopped()) return done({ stopped: true });
-        host.run("renameAll", { paths: wanted.map(row => row.item.path), names: wanted.map(row => row.next) }, (ok, result, code, message) => {
+        host.run("renameAll", { paths: wanted.map(row => row.item.path), names: wanted.map(row => row.next) }, (ok, result, code, message, reply) => {
             if (!ok) return done(_bad(message, code));
             if (!Array.isArray(result) || result.length !== wanted.length || !result.every(_answer)) return done(_bad());
+            const ids = reply && Array.isArray(reply.historyIds) ? reply.historyIds : [];
             wanted.forEach((row, i) => {
-                told("rename", { from: row.item.path, to: result[i] }, at);
+                told("rename", { from: row.item.path, to: result[i], historyId: ids[i] || "" }, at);
                 Object.assign(row.item, _item(result[i], row.item.kind, row.item.mod, row.item.src, row.item.own));
                 if (row.item.own) state.loc[row.item.src[0]].path = result[i];
             });
@@ -221,10 +222,10 @@ function flow(draft, files, host, told, finished) {
         if (pictures.length < state.items.length) note(at, "passes", { count: state.items.length - pictures.length });
         const out = state.items.slice();
         each(pictures, (item, i, next) => {
-            host.run("shrink", { path: item.path, longest: one.longest, quality: one.quality }, (ok, result, code, message) => {
+            host.run("shrink", { path: item.path, longest: one.longest, quality: one.quality }, (ok, result, code, message, reply) => {
                 const path = ok ? _answer(result) : null;
                 if (!path) return next(_bad(ok ? "" : message, code));
-                told("shrink", { from: item.path, to: path, fields: { path: item.path, longest: one.longest, quality: one.quality } }, at);
+                told("shrink", { from: item.path, to: path, historyId: reply && reply.historyId || "", fields: { path: item.path, longest: one.longest, quality: one.quality } }, at);
                 out[out.indexOf(item)] = _item(path, "image", item.mod, item.src, false);
                 next(null);
             });
@@ -254,10 +255,10 @@ function flow(draft, files, host, told, finished) {
             if (failure) return done(failure);
             each(wanted, (row, i, next) => {
                 const fields = move ? { path: row.item.path, target: row.where, conflict: "keep-both", noCrossDevice: true } : { path: row.item.path, target: row.where, conflict: "keep-both" };
-                host.run(one.do, fields, (ok, result, code, message) => {
+                host.run(one.do, fields, (ok, result, code, message, reply) => {
                     const path = ok ? _answer(result) : null;
                     if (!path) return next(_bad(ok ? "" : message, code));
-                    told(one.do, { from: row.item.path, to: path }, at);
+                    told(one.do, { from: row.item.path, to: path, historyId: reply && reply.historyId || "", historySourceId: reply && reply.historySourceId || "" }, at);
                     if (_base(path) !== row.item.name) note(at, "taken", { from: row.item.name, to: _base(path) });
                     const at2 = out.indexOf(row.item);
                     if (move) {
@@ -275,10 +276,10 @@ function flow(draft, files, host, told, finished) {
         if (!items.length) return done(null);
         const name = zipName(one, items), target = items[0].folder;
         if (host.stopped()) return done({ stopped: true });
-        host.run("compress", { paths: items.map(item => item.path), name: name, target: target }, (ok, result, code, message) => {
+        host.run("compress", { paths: items.map(item => item.path), name: name, target: target }, (ok, result, code, message, reply) => {
             const path = ok ? _answer(result) : null;
             if (!path) return done(_bad(ok ? "" : message, code));
-            told("compress", { from: items[0].path, to: path, fields: { paths: items.map(item => item.path), name: name, target: target } }, at);
+            told("compress", { from: items[0].path, to: path, historyId: reply && reply.historyId || "", fields: { paths: items.map(item => item.path), name: name, target: target } }, at);
             if (_base(path) !== name) note(at, "taken", { from: name, to: _base(path) });
             state.items = [_item(path, "archive", Math.max.apply(null, items.map(item => item.mod)), [].concat.apply([], items.map(item => item.src)), false)];
             done(null);
@@ -291,10 +292,10 @@ function flow(draft, files, host, told, finished) {
         if (archives.length < state.items.length) note(at, "passes", { count: state.items.length - archives.length });
         const out = state.items.slice();
         each(archives, (item, i, next) => {
-            host.run("extract", { path: item.path, target: item.folder }, (ok, result, code, message) => {
+            host.run("extract", { path: item.path, target: item.folder }, (ok, result, code, message, reply) => {
                 const path = ok ? _answer(result) : null;
                 if (!path) return next(_bad(ok ? "" : message, code));
-                told("extract", { from: item.path, to: path, fields: { path: item.path, target: item.folder } }, at);
+                told("extract", { from: item.path, to: path, historyId: reply && reply.historyId || "", fields: { path: item.path, target: item.folder } }, at);
                 out[out.indexOf(item)] = _item(path, "dir", item.mod, item.src, false);
                 next(null);
             });
@@ -305,10 +306,10 @@ function flow(draft, files, host, told, finished) {
         const wanted = state.loc.map((there, i) => ({ there: there, i: i })).filter(row => !row.there.trashed);
         if (!wanted.length) { note(at, "nothing"); return done(null); }
         each(wanted, (row, i, next) => {
-            host.run("trash", { path: row.there.path }, (ok, result, code, message) => {
+            host.run("trash", { path: row.there.path }, (ok, result, code, message, reply) => {
                 const path = ok ? _answer(result) : null;
                 if (!path) return next(_bad(ok ? "" : message, code));
-                told("trash", { from: row.there.path, to: path }, at);
+                told("trash", { from: row.there.path, to: path, historyId: reply && reply.historyId || "" }, at);
                 row.there.trashed = true;
                 state.items = state.items.filter(item => !(item.own && item.src[0] === row.i));
                 next(null);

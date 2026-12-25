@@ -25,50 +25,58 @@ const (
 // Request is one line in. Every request carries an id so replies can be
 // matched up when several are in flight.
 type Request struct {
-	ID             int       `json:"id"`
-	Cmd            string    `json:"cmd"`
-	Path           string    `json:"path,omitempty"`
-	Dates          bool      `json:"dates,omitempty"`
-	Paths          []string  `json:"paths,omitempty"`
-	Names          []string  `json:"names,omitempty"`
-	Mode           string    `json:"mode,omitempty"`
-	Perm           *int      `json:"perm,omitempty"`
-	Name           string    `json:"name,omitempty"`
-	Target         string    `json:"target,omitempty"`
-	Conflict       string    `json:"conflict,omitempty"`
-	NoCrossDevice  bool      `json:"noCrossDevice,omitempty"`
-	Device         string    `json:"device,omitempty"`
-	Size           int       `json:"size,omitempty"`
-	Priority       int       `json:"priority,omitempty"`
-	CancelID       int       `json:"cancelId,omitempty"`
-	CancelKind     string    `json:"cancelKind,omitempty"`
-	Query          string    `json:"query,omitempty"`
-	FilterType     string    `json:"filterType,omitempty"`
-	MinSize        int64     `json:"minSize,omitempty"`
-	MaxSize        int64     `json:"maxSize,omitempty"`
-	MaxSizeSet     bool      `json:"maxSizeSet,omitempty"` // explicit maximum, including zero
-	ModifiedAfter  int64     `json:"modifiedAfter,omitempty"`
-	ModifiedBefore int64     `json:"modifiedBefore,omitempty"`
-	Content        string    `json:"content,omitempty"`
-	ShowHidden     bool      `json:"showHidden,omitempty"`
-	Text           string    `json:"text,omitempty"`
-	Stamp          string    `json:"stamp,omitempty"`
-	From           int       `json:"from,omitempty"`
-	Longest        int       `json:"longest,omitempty"`
-	Quality        int       `json:"quality,omitempty"`
-	Box            []float64 `json:"box,omitempty"`
+	RecordHistory      bool      `json:"recordHistory,omitempty"`
+	HistoryCmd         string    `json:"historyCmd,omitempty"`
+	HistoryID          string    `json:"historyId,omitempty"`
+	HistoryDestination string    `json:"historyDestination,omitempty"`
+	HistoryIDs         []string  `json:"historyIds,omitempty"`
+	ID                 int       `json:"id"`
+	Cmd                string    `json:"cmd"`
+	Path               string    `json:"path,omitempty"`
+	Dates              bool      `json:"dates,omitempty"`
+	Paths              []string  `json:"paths,omitempty"`
+	Names              []string  `json:"names,omitempty"`
+	Mode               string    `json:"mode,omitempty"`
+	Perm               *int      `json:"perm,omitempty"`
+	Name               string    `json:"name,omitempty"`
+	Target             string    `json:"target,omitempty"`
+	Conflict           string    `json:"conflict,omitempty"`
+	NoCrossDevice      bool      `json:"noCrossDevice,omitempty"`
+	Device             string    `json:"device,omitempty"`
+	Size               int       `json:"size,omitempty"`
+	Priority           int       `json:"priority,omitempty"`
+	CancelID           int       `json:"cancelId,omitempty"`
+	CancelKind         string    `json:"cancelKind,omitempty"`
+	Query              string    `json:"query,omitempty"`
+	FilterType         string    `json:"filterType,omitempty"`
+	MinSize            int64     `json:"minSize,omitempty"`
+	MaxSize            int64     `json:"maxSize,omitempty"`
+	MaxSizeSet         bool      `json:"maxSizeSet,omitempty"` // explicit maximum, including zero
+	ModifiedAfter      int64     `json:"modifiedAfter,omitempty"`
+	ModifiedBefore     int64     `json:"modifiedBefore,omitempty"`
+	Content            string    `json:"content,omitempty"`
+	ShowHidden         bool      `json:"showHidden,omitempty"`
+	Text               string    `json:"text,omitempty"`
+	Stamp              string    `json:"stamp,omitempty"`
+	From               int       `json:"from,omitempty"`
+	Longest            int       `json:"longest,omitempty"`
+	Quality            int       `json:"quality,omitempty"`
+	Box                []float64 `json:"box,omitempty"`
 }
 
 // Response is one line out. Result stays raw so a new command never has to
 // change this envelope.
 type Response struct {
-	ID          int             `json:"id"`
-	OK          bool            `json:"ok"`
-	Error       string          `json:"error,omitempty"`
-	Code        string          `json:"code,omitempty"`
-	Source      string          `json:"source,omitempty"`
-	CrossDevice bool            `json:"crossDevice,omitempty"`
-	Result      json.RawMessage `json:"result,omitempty"`
+	HistoryID       string          `json:"historyId,omitempty"`
+	HistorySourceID string          `json:"historySourceId,omitempty"`
+	HistoryIDs      []string        `json:"historyIds,omitempty"`
+	ID              int             `json:"id"`
+	OK              bool            `json:"ok"`
+	Error           string          `json:"error,omitempty"`
+	Code            string          `json:"code,omitempty"`
+	Source          string          `json:"source,omitempty"`
+	CrossDevice     bool            `json:"crossDevice,omitempty"`
+	Result          json.RawMessage `json:"result,omitempty"`
 }
 
 type moveResult struct {
@@ -114,7 +122,12 @@ func okResponse(id int, result any) ([]byte, error) {
 	payload := result
 	var source string
 	var crossDevice bool
-	if moved, ok := result.(moveResult); ok {
+	var historyID, historySourceID string
+	var historyIDs []string
+	if recorded, ok := result.(historyResult); ok {
+		payload, historyID, historySourceID, historyIDs = recorded.value, recorded.id, recorded.sourceID, recorded.ids
+	}
+	if moved, ok := payload.(moveResult); ok {
 		payload = moved.path
 		source = moved.source
 		crossDevice = moved.crossDevice
@@ -124,11 +137,14 @@ func okResponse(id int, result any) ([]byte, error) {
 		return nil, fmt.Errorf("marshal result: %w", err)
 	}
 	return encodeResponse(Response{
-		ID:          id,
-		OK:          true,
-		Source:      source,
-		CrossDevice: crossDevice,
-		Result:      raw,
+		HistoryID:       historyID,
+		HistorySourceID: historySourceID,
+		HistoryIDs:      historyIDs,
+		ID:              id,
+		OK:              true,
+		Source:          source,
+		CrossDevice:     crossDevice,
+		Result:          raw,
 	})
 }
 

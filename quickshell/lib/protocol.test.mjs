@@ -76,6 +76,23 @@ check("parses a string result from copy or move", () => {
     assert.equal(reply.result, "/home/clem/Notes/file.txt");
 });
 
+check("keeps file operation replies usable without history metadata", () => {
+    const oldReply = parseLine('{"id":4,"ok":true,"result":"/docs/a.txt"}');
+    assert.equal(oldReply.historyId, "");
+    assert.equal(oldReply.historySourceId, "");
+    assert.deepEqual(oldReply.historyIds, []);
+    assert.equal(oldReply.result, "/docs/a.txt");
+    const newReply = parseLine('{"id":5,"ok":true,"historyId":"a:1","historySourceId":"b:2","historyIds":["c:3"]}');
+    assert.equal(newReply.historyId, "a:1");
+    assert.equal(newReply.historySourceId, "b:2");
+    assert.deepEqual(newReply.historyIds, ["c:3"]);
+    const malformed = parseLine('{"id":6,"ok":true,"historyId":13,"historySourceId":{},"historyIds":["a:1",2]}');
+    assert.equal(malformed.ok, true);
+    assert.equal(malformed.historyId, "");
+    assert.equal(malformed.historySourceId, "");
+    assert.deepEqual(malformed.historyIds, []);
+});
+
 check("validates entries", () => {
     const list = validateListResult({
         path: "/home/clem",

@@ -16,6 +16,13 @@ func Handle(req Request) (any, *APIError) {
 // HandleContext runs one request. A cancel command can stop a decoder through
 // the context passed here.
 func HandleContext(ctx context.Context, req Request) (any, *APIError) {
+	if req.Cmd == "history" || req.RecordHistory {
+		return handleHistory(ctx, req)
+	}
+	return handleCommand(ctx, req, nil)
+}
+
+func handleCommand(ctx context.Context, req Request, h *historyGuard) (any, *APIError) {
 	switch req.Cmd {
 	case "ping":
 		return PingResult{Pong: true, API: apiVersion, Window: windowToken}, nil
@@ -41,21 +48,31 @@ func HandleContext(ctx context.Context, req Request) (any, *APIError) {
 		path, apiErr := startPath()
 		return StartPathResult{Path: path}, apiErr
 	case "rename":
-		return renameEntry(req.Path, req.Name)
+		return renameEntryWithHistory(req.Path, req.Name, h)
 	case "renameAll":
-		return renameAll(req.Paths, req.Names)
+		if h == nil {
+			return renameAll(req.Paths, req.Names)
+		}
+		if h.expectedList == nil {
+			for _, name := range req.Names {
+				if nameErr := validNewName(name); nameErr != nil {
+					return nil, nameErr
+				}
+			}
+		}
+		return renameAllWithHistory(req.Paths, req.Names, h)
 	case "createFile", "createFolder", "createDocument":
-		return createEntry(req)
+		return createEntryWithHistory(req, h)
 	case "copy":
-		return copyEntryWithConflict(ctx, req.Path, req.Target, req.Conflict, req.Name)
+		return copyEntryWithHistory(ctx, req.Path, req.Target, req.Conflict, req.Name, h)
 	case "listArchive":
 		return listArchive(ctx, req.Path)
 	case "extract":
-		return extractArchive(ctx, req.Path, req.Target, req.Name, req.Text)
+		return extractArchiveWithHistory(ctx, req.Path, req.Target, req.Name, req.Text, h)
 	case "lookInto":
 		return lookInto(ctx, req.Path, req.Name, req.Text)
 	case "compress":
-		return compressEntries(ctx, req.Paths, req.Target, req.Name)
+		return compressEntriesWithHistory(ctx, req.Paths, req.Target, req.Name, h)
 	case "gitStatus":
 		return gitStatus(ctx, req.Path)
 	case "gitDiff":
@@ -71,17 +88,17 @@ func HandleContext(ctx context.Context, req Request) (any, *APIError) {
 	case "gitSwitch", "gitBranch":
 		return gitSwitch(ctx, req.Path, req.Name, req.Cmd == "gitBranch", req.Mode)
 	case "shrink":
-		return shrinkPicture(ctx, req.Path, req.Longest, req.Quality)
+		return shrinkPictureWithHistory(ctx, req.Path, req.Longest, req.Quality, h)
 	case "link":
-		return linkEntry(req.Path, req.Target)
+		return linkEntryWithHistory(req.Path, req.Target, h)
 	case "move":
-		full, source, crossDevice, apiErr := moveEntryChecked(ctx, req.Path, req.Target, req.NoCrossDevice, req.Conflict, req.Name)
+		full, source, crossDevice, apiErr := moveEntryWithHistory(ctx, req.Path, req.Target, req.NoCrossDevice, req.Conflict, req.Name, h)
 		if apiErr != nil {
 			return nil, apiErr
 		}
 		return moveResult{path: full, source: source, crossDevice: crossDevice}, nil
 	case "trash":
-		path, apiErr := trashEntry(ctx, req.Path)
+		path, apiErr := trashEntryWithHistory(ctx, req.Path, h)
 		return path, apiErr
 	case "emptyTrash":
 		return struct{}{}, emptyTrash(ctx)
@@ -90,7 +107,7 @@ func HandleContext(ctx context.Context, req Request) (any, *APIError) {
 	case "documents":
 		return documentsSetting(req.Mode)
 	case "restoreTrashItem":
-		return restoreTrashItem(ctx, req.Path)
+		return restoreTrashItemWithHistory(ctx, req.Path, h)
 	case "jobAsk":
 		return jobAsk(ctx, req)
 	case "jobView":
@@ -137,7 +154,7 @@ func HandleContext(ctx context.Context, req Request) (any, *APIError) {
 	case "clearClipboard":
 		return clearClipboardCmd()
 	case "setPermissions":
-		return setPermissionsEntry(req.Path, req.Perm)
+		return setPermissionsEntryWithHistory(req.Path, req.Perm, h)
 	default:
 		return nil, apiError(errUnknownCommand, msgUnknownCommand)
 	}

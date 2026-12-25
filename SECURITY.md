@@ -2388,6 +2388,28 @@ exits with backoff and Retry, refused mutation not replayed, and reset after
 successful replies) plus `tests/live-refresh.sh` and `tests/old-backend.sh`
 offscreen in Lithic dark.
 
+### 2026-12-25, Undo and Redo file identity guard (`7eda6b3`)
+
+- `backend/history.go` verifies `statx` device, inode, file type and birth time
+  (`STATX_INO | STATX_TYPE | STATX_BTIME`) across `rename`, `renameAll`,
+  `move`, `copy`, `link`, `setPermissions`, `trash`, `restoreTrashItem`,
+  `createFile`, `createFolder`, `createDocument`, `extract`, `compress`, and
+  `shrink` when `recordHistory` is requested, and verifies the expected identity
+  on the guarded `history` wire command before mutating.
+- `quickshell/lib/history.js`, `quickshell/Singletons/Backend.qml`,
+  `quickshell/MainWindow.qml`, `quickshell/CreateDialog.qml`,
+  `quickshell/RecipeRun.qml`, and `quickshell/lib/recipe.js` carry `historyId`,
+  `historySourceId`, and `historyIds` from backend replies and retain only
+  verified inverse items on the Undo/Redo stacks. Older backends without
+  `history` refuse replay with an update notice instead of silently skipping
+  the identity check. No new path authority, decoder or network code is added.
+
+Verified with `go test -count=1 ./...`, `go test -count=1 -race ./...`,
+`go vet ./...`, all 41 Node tests, offscreen QML tests (`undo-redo.sh`,
+`recipe.sh`, `names.sh`, `archive.sh`, `conflict.sh`, `permissions-edit.sh`,
+`file-creation.sh`, `old-backend.sh`), and a private headless Weston Wayland
+run of `tests/UndoRedo.qml`.
+
 ## Still open after the 2026-11-29 pass
 
 - inotify watches only the folder currently open (not Trash or subfolders);
