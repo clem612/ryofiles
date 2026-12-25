@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"unicode/utf8"
 
 	"golang.org/x/sys/unix"
 )
@@ -169,9 +170,18 @@ func trashInSight(dir string) bool {
 // the spec gates, because any writable mount point could carry a planted
 // trash directory.
 func trashRoots() []string {
+	home, _ := trashFilesRoot()
+	data, _ := os.ReadFile(mountinfoPath)
+	return trashRootsFor(home, parseMountPoints(data))
+}
+
+func trashRootsFor(home string, mounts []string) []string {
 	roots := make([]string, 0, 4)
 	seen := make(map[string]bool)
 	add := func(root string) {
+		if root == "" {
+			return
+		}
 		// one Trash can be reached by two names, when a folder above it is a link
 		real, err := filepath.EvalSymlinks(root)
 		if err != nil {
@@ -183,19 +193,9 @@ func trashRoots() []string {
 		seen[real] = true
 		roots = append(roots, root)
 	}
-	if home, err := trashFilesRoot(); err == nil {
-		add(home)
-	}
-	// gio puts things here when the person's data folder is elsewhere
-	if data := os.Getenv("XDG_DATA_HOME"); filepath.IsAbs(data) {
-		add(filepath.Join(filepath.Clean(data), "Trash", "files"))
-	}
+	add(home)
 	uid := os.Getuid()
-	data, err := os.ReadFile(mountinfoPath)
-	if err != nil {
-		return roots
-	}
-	for _, mount := range parseMountPoints(data) {
+	for _, mount := range mounts {
 		for _, root := range mountTrashFilesRoots(mount, uid) {
 			add(root)
 		}
@@ -216,7 +216,15 @@ func listTrash() (ListResult, *APIError) {
 		if err != nil {
 			continue
 		}
+		if !utf8.ValidString(root) {
+			result.UnsupportedNames += len(entries)
+			continue
+		}
 		for _, entry := range entries {
+			if !utf8.ValidString(entry.Name()) {
+				result.UnsupportedNames++
+				continue
+			}
 			result.Entries = append(result.Entries, Entry{
 				Name: entry.Name(),
 				Path: filepath.Join(root, entry.Name()),
@@ -298,7 +306,7 @@ func findNewTrashEntry(clean string, before map[string]bool) string {
 		if infoErr == nil {
 			for _, entry := range entries {
 				path := filepath.Join(root, entry.Name())
-				if before[path] {
+				if before[path] || !utf8.ValidString(path) {
 					continue
 				}
 				info, ok := readTrashInfoAt(infoDir, entry.Name(), root)

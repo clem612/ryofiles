@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"syscall"
+	"unicode/utf8"
 )
 
 // listDir reads one directory. os.ReadDir gets the entry type from the
@@ -34,6 +35,10 @@ func listDir(path string, dates bool) (ListResult, *APIError) {
 
 	result := ListResult{Path: clean, Dated: dates, Entries: make([]Entry, 0, len(entries))}
 	for _, entry := range entries {
+		if !utf8.ValidString(entry.Name()) {
+			result.UnsupportedNames++
+			continue
+		}
 		row := Entry{
 			Name: entry.Name(),
 			Path: filepath.Join(clean, entry.Name()),

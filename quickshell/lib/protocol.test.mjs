@@ -108,6 +108,9 @@ check("validates entries", () => {
     assert.equal(list.entries[1].kind, "link");
     assert.equal(list.entries[1].linkKind, "dir");
     assert.equal(list.entries[0].modified, undefined);
+    assert.equal(list.unsupportedNames, 0);
+    assert.equal(validateListResult({ path: "/x", entries: [], unsupportedNames: 2 }).unsupportedNames, 2);
+    assert.equal(validateListResult({ path: "/x", entries: [], unsupportedNames: -1 }).unsupportedNames, 0);
     // a listing with dates has one for every file, 0 where none could be read
     const dated = validateListResult({ path: "/", dated: true, entries: [{ name: "a", path: "/a", kind: "text", modified: 1700000000 }, { name: "b", path: "/b", kind: "text" }] });
     assert.deepEqual(dated.entries.map(entry => entry.modified), [1700000000, 0]);
@@ -146,6 +149,8 @@ check("validates search results", () => {
     assert.equal(search.contentSkipped, 2);
     assert.equal(validateSearchResult({ path: "/x", entries: [] }).truncated, false);
     assert.equal(validateSearchResult({ path: "/x", entries: [], contentSkipped: -1 }).contentSkipped, 0);
+    assert.equal(validateSearchResult({ path: "/x", entries: [], unsupportedNames: 3 }).unsupportedNames, 3);
+    assert.equal(validateSearchResult({ path: "/x", entries: [], unsupportedNames: "bad" }).unsupportedNames, 0);
     for (const bad of [null, {}, { path: "/x" }, { entries: [] }, { path: "/x", entries: [{ name: "x" }] }]) {
         assert.equal(validateSearchResult(bad), null);
     }

@@ -195,7 +195,7 @@ Use a fresh destination name so it is clear which file this move created.
 
 - [ ] Delete moves selected items to the Trash after confirmation
 - [ ] The Trash view shows items from the home trash and another mounted disk
-- [ ] Properties in Trash shows the original location
+- [ ] In a disposable profile with spaces in `XDG_DATA_HOME`, trash same-named files from different folders. Check both original locations, Undo and Redo, then restart and restore each file. Verify both contents.
 - [ ] Right-click Restore on one item or a group puts it back in its original folder and name without overwriting
 - [ ] Restore explains itself when the original folder is gone or the Trash record is missing or corrupt
 - [ ] Delete in Trash permanently deletes selected items after confirmation

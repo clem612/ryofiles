@@ -24,6 +24,7 @@ FocusScope {
     property Item submenu: null
     property int selectionCount: 0
     property bool atTrash: false
+    property bool canEmptyTrash: false
     property bool canRestore: false
     // The target is a real folder that can be pinned, and whether the tree
     // already shows it.
@@ -68,7 +69,8 @@ FocusScope {
                 list.push({ divider: true });
                 // OB-024: blank space in Trash offers Empty Trash, not a second trash action.
                 list.push({
-                    label: I18n.tr("Empty Trash"), action: "emptyTrash", danger: true
+                    label: I18n.tr("Empty Trash"), action: "emptyTrash", danger: true,
+                    disabled: !fileMenu.canEmptyTrash
                 });
             }
             return list;

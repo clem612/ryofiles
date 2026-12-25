@@ -105,7 +105,12 @@ function validateListResult(result) {
         // only a listing that was asked for the dates has them, and then for all
         if (result.dated === true) entries[i].modified = Number(entry.modified) || 0;
     }
-    return { path: typeof result.path === "string" ? result.path : "", entries: entries };
+    return {
+        path: typeof result.path === "string" ? result.path : "",
+        entries: entries,
+        unsupportedNames: Number.isSafeInteger(result.unsupportedNames) && result.unsupportedNames >= 0
+            ? result.unsupportedNames : 0
+    };
 }
 
 // A recursive search result into entries with their relative paths, or null
@@ -132,7 +137,9 @@ function validateSearchResult(result) {
         truncated: result.truncated === true,
         contentSkipped: typeof result.contentSkipped === "number"
             && Number.isInteger(result.contentSkipped) && result.contentSkipped >= 0
-            ? result.contentSkipped : 0
+            ? result.contentSkipped : 0,
+        unsupportedNames: Number.isSafeInteger(result.unsupportedNames) && result.unsupportedNames >= 0
+            ? result.unsupportedNames : 0
     };
 }
 

@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"golang.org/x/sys/unix"
 )
@@ -146,6 +147,14 @@ func searchFiles(ctx context.Context, req Request) (SearchResult, *APIError) {
 		if visited > searchMaxVisited {
 			result.Truncated = true
 			return fs.SkipAll
+		}
+
+		if !utf8.ValidString(name) {
+			result.UnsupportedNames++
+			if entry.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
 		}
 
 		kind := kindOf(entry)

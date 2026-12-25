@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Locate and empty the configured home Trash.** Ryofiles now resolves the
+  home Trash from an absolute `XDG_DATA_HOME` (falling back to
+  `~/.local/share` otherwise), pins `XDG_DATA_HOME` when invoking `gio trash`,
+  empties the exact Trash roots it lists without trusting symlinks or nested
+  mounts, displays non-UTF-8 skipped-name warnings (blocking Empty Trash while
+  hidden entries exist), and lists affected paths in Trash/Delete confirmation
+  dialogs.
+
 - **Preserve hard links and stage folder transfers safely.** Copying, moving
   across disks, or restoring a folder across disks now stages the tree in a
   private directory, preserves hard-linked names inside that tree, checks

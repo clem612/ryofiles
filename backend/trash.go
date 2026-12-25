@@ -23,6 +23,15 @@ func runGio(ctx context.Context, args ...string) error {
 	if lock, ok := ctx.Value(gioLock{}).(*os.File); ok {
 		cmd.ExtraFiles = []*os.File{lock}
 	}
+	if len(args) > 0 && args[0] == "trash" {
+		// A relative XDG_DATA_HOME can otherwise make GIO trash into the
+		// working directory. Give only this child the directory we browse.
+		files, err := trashFilesRoot()
+		if err != nil {
+			return err
+		}
+		cmd.Env = append(cmd.Environ(), "XDG_DATA_HOME="+trashBaseDir(files))
+	}
 	return cmd.Run()
 }
 
@@ -44,16 +53,8 @@ func gioError(ctx context.Context, err error) *APIError {
 		ctx.Err() != nil {
 		return apiError(errCancelled, msgCancelled)
 	}
-	return apiError(errOperation, msgOperation)
-}
-
-// emptyTrash permanently deletes the contents of the desktop Trash. The
-// location is chosen by GIO, not by a path from the UI.
-func emptyTrash(ctx context.Context) *APIError {
-	timed, cancel := context.WithTimeout(ctx, emptyTimeout)
-	defer cancel()
-	if err := gioRunner(timed, "trash", "--empty"); err != nil {
-		return gioError(timed, err)
+	if apiErr, ok := err.(*APIError); ok {
+		return apiErr
 	}
-	return nil
+	return apiError(errOperation, msgOperation)
 }

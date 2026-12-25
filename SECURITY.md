@@ -2431,6 +2431,28 @@ Verified with `backend` Go tests (`-count=1`, `-count=1 -race`, `go vet`),
 QML transfer/undo tests (`undo-redo.sh`, `conflict.sh`, `pause.sh`,
 `file-gestures.sh`, `recipe.sh`), and private headless Weston Wayland testing.
 
+### 2026-12-25, configured home Trash and Empty Trash (`e368b3d`)
+
+- `backend/trash_item.go` resolves the home Trash strictly from an absolute
+  `XDG_DATA_HOME` (falling back to `~/.local/share` when missing, empty, or
+  relative) and refuses symlinked/non-directory `Trash` or `files` roots.
+- `backend/trash.go` passes `XDG_DATA_HOME` explicitly to `gio trash` so GIO
+  and the Trash listing agree even with spaces or a custom data directory.
+- `backend/trash_empty.go` empties the exact Trash roots listed by
+  `trashRootsFor`, verifies no nested mount points beneath each opened
+  `os.Root`, snapshots entries and rejects non-UTF-8 names before permanent
+  deletion, and re-checks entry identity and root stability during removal.
+- `backend/list.go`, `backend/search.go`, `backend/trash_roots.go`,
+  `quickshell/lib/protocol.js`, `quickshell/Singletons/Backend.qml`, and
+  `quickshell/MainWindow.qml` surface `unsupportedNames`, block Empty Trash
+  when unsupported names exist, refuse unmapped Trash paths for Undo/Redo,
+  and show affected paths in `OperationDialog.qml` / `ConfirmationPaths.qml`.
+
+Verified with `backend` and `updater` Go tests (`-count=1`, `-race`,
+`go vet`), all 41 Node tests, `tests/undo-redo.sh` (with spaces in
+`XDG_DATA_HOME`), `tests/keyboard.sh`, `tests/file-gestures.sh`,
+`tests/search.sh`, and private headless Weston Wayland testing.
+
 ## Still open after the 2026-11-29 pass
 
 - inotify watches only the folder currently open (not Trash or subfolders);

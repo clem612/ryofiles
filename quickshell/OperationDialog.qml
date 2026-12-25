@@ -18,6 +18,8 @@ Dialog {
     property string cancelLabel: I18n.tr("Cancel")
     property bool needsText: true
     property bool busy: false
+    property bool confirmEnabled: true
+    property var paths: []
     // the field takes a password
     property bool secret: false
     property string help: ""
@@ -39,20 +41,22 @@ Dialog {
     closePolicy: dialog.busy ? 0 : (Controls.Popup.CloseOnEscape | Controls.Popup.CloseOnPressOutside)
     actions: [
         { text: dialog.cancelLabel, kind: "quiet", enabled: !dialog.busy },
-        { text: dialog.confirmLabel, kind: "gold", enabled: !dialog.busy && (!dialog.needsText || field.text.length > 0), closeOnTrigger: false }
+        { text: dialog.confirmLabel, kind: "gold", enabled: dialog.confirmEnabled
+            && !dialog.busy && (!dialog.needsText || field.text.length > 0), closeOnTrigger: false }
     ]
     onActionTriggered: index => {
         if (index === 1)
             dialog.submit();
     }
 
-    function openFor(prompt, label, initial, confirm, withField, cancel, selected) {
+    function openFor(prompt, label, initial, confirm, withField, cancel, selected, paths = []) {
         dialog.prompt = prompt;
         dialog.fieldLabel = label;
         dialog.initialText = initial || "";
         dialog.confirmLabel = confirm;
         dialog.cancelLabel = cancel || I18n.tr("Cancel");
         dialog.needsText = withField !== false;
+        dialog.paths = paths;
         field.text = dialog.initialText;
         field.errorText = "";
         dialog.open();
@@ -66,6 +70,7 @@ Dialog {
     function complain(text) { field.errorText = text; }
 
     function submit() {
+        if (!dialog.confirmEnabled || dialog.busy) return;
         if (dialog.needsText && field.text !== dialog.initialText && dialog.taken.includes(field.text)) {
             field.errorText = I18n.tr("Something with that name is already there");
             field.forceActiveFocus();
@@ -92,6 +97,7 @@ Dialog {
         dialog.secret = false;
         dialog.help = "";
         dialog.taken = [];
+        dialog.paths = [];
         field.text = "";
         if (!dialog._submitted)
             dialog.dismissed();
@@ -105,6 +111,7 @@ Dialog {
         Label {
             width: parent.width
             text: dialog.fieldLabel
+            textFormat: Text.PlainText
             typeRole: "body"
             inkRole: "fg2"
             // RF-003: confirmations have no field, so show the label when it has text.
@@ -112,6 +119,11 @@ Dialog {
             visible: dialog.fieldLabel.length > 0 && !dialog.needsText
             wrapMode: Text.Wrap
             elide: Text.ElideNone
+        }
+
+        ConfirmationPaths {
+            model: dialog.paths
+            visible: count > 0
         }
 
         TextField {

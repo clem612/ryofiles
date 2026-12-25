@@ -40,19 +40,21 @@ type Entry struct {
 // ListResult is the reply to listDir. Dated means every entry has Modified, in
 // Unix seconds; it is 0 for one that could not be read.
 type ListResult struct {
-	Path    string  `json:"path"`
-	Entries []Entry `json:"entries"`
-	Dated   bool    `json:"dated,omitempty"`
+	Path             string  `json:"path"`
+	Entries          []Entry `json:"entries"`
+	Dated            bool    `json:"dated,omitempty"`
+	UnsupportedNames int     `json:"unsupportedNames,omitempty"`
 }
 
 // SearchResult is the reply to search. Truncated means an additional matching
 // entry was omitted or the visited-entry cap stopped the walk; ContentSkipped
 // counts files too large for content search.
 type SearchResult struct {
-	Path           string  `json:"path"`
-	Entries        []Entry `json:"entries"`
-	Truncated      bool    `json:"truncated"`
-	ContentSkipped int     `json:"contentSkipped"`
+	Path             string  `json:"path"`
+	Entries          []Entry `json:"entries"`
+	Truncated        bool    `json:"truncated"`
+	ContentSkipped   int     `json:"contentSkipped"`
+	UnsupportedNames int     `json:"unsupportedNames,omitempty"`
 }
 
 // FileStat is metadata for one path. Times are Unix seconds so the frontend

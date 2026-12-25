@@ -104,27 +104,27 @@ did not follow all of them.
 
 ## Current state of the Ryoku fork, 2026-12-25
 
-Upstream `584f770` (preserve hard links in folder transfers) is ported in the
-working tree on `rebase/on-ryoku-dev-unstable-dev` and awaits maintainer hand
-testing before commit. Folder copy, cross-device move, and cross-device Trash
-restore now run through the staged transfer pipeline (`backend/transfer*.go`,
-`backend/copy_tree.go`, `backend/copy_metadata.go`, `backend/move_cleanup.go`,
-`backend/transfer_hardlink.go`), preserving hard links inside a staged tree,
-verifying metadata/xattrs/ACLs, checking link-count and `ctime` transitions,
-and staging replacements before `gio trash`. Fork `waitWhilePaused`,
-`measure`/byte progress, `staysInFolder` undo names, and `msgReplaceHoldsSource`
-are preserved; `tests/transfer_cancel_test.go` drains `id: 0` progress events
-on the wire, and `tests/Pause.qml` / `tests/pause.sh` inspect the staging
-folder during copy with 1,000 files (~3s under per-file `fsync`). Verified
-with `backend` Go tests (`-count=1`, `-count=1 -race`, `go vet`), `updater`
-tests/vet, `tests/transfer-storage.sh`, all 41 Node tests, `tests/undo-redo.sh`,
-`tests/conflict.sh`, `tests/pause.sh`, `tests/file-gestures.sh`,
-`tests/recipe.sh`, private headless Weston Wayland verification, and `./install.sh`. Nothing was pushed.
+Upstream `e368b3d` (locate and empty the configured home Trash) is ported in
+the working tree on `rebase/on-ryoku-dev-unstable-dev` and awaits maintainer
+hand testing before commit. `backend/trash_item.go` resolves the home Trash
+strictly from an absolute `XDG_DATA_HOME` (falling back to `~/.local/share`),
+`backend/trash.go` passes `XDG_DATA_HOME` to `gio trash` while keeping the
+fork's `gioLock`, `backend/trash_empty.go` empties the exact Trash roots listed
+by `trashRootsFor` without following symlinks or nested mounts, and
+`backend/{list,search,trash_roots}.go` + `quickshell/` surface
+`unsupportedNames` warnings, block Empty Trash when non-UTF-8 entries exist,
+guard unmapped Trash paths in Undo/Redo, and show affected paths in
+`OperationDialog.qml` / `ConfirmationPaths.qml`. The fork's Trash discovery and
+safety gates (`trashTops`, `safeTrashTop`, `mountTrashFilesRoots`,
+`trashInSight`) and its fast `listTrash` / on-demand `trashedFrom` split are
+preserved; the custom data-home restore check reads the original path through
+`statPaths` as the fork's Trash view does. Nothing was pushed.
 
-Earlier on `rebase/on-ryoku-dev-unstable-dev`: upstream `7eda6b3` (Undo and
-Redo replaced-file identity guard) is committed at `63ed5c8`; upstream fixes
-RF-QA-016, RF-QA-017 and RF-QA-021 are ported; RF-QA-020 (`091952f`) is at
-`4e778af` with `tests/BackendExitRecovery.qml` and
+Earlier on `rebase/on-ryoku-dev-unstable-dev`: upstream `584f770` (preserve
+hard links in folder transfers) is committed at `4db3506`; upstream `7eda6b3`
+(Undo and Redo replaced-file identity guard) is committed at `63ed5c8`;
+upstream fixes RF-QA-016, RF-QA-017 and RF-QA-021 are ported; RF-QA-020
+(`091952f`) is at `4e778af` with `tests/BackendExitRecovery.qml` and
 `tests/backend-exit-recovery.sh` adapted to the fork's `Paper`/`FindBar`
 layout, leaving `stage`, its watch, the git command guard and `saveText`
 intact.

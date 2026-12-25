@@ -123,15 +123,29 @@ DesignScope {
     property var folderCounts: ({})
     property string currentPath: "~"
     readonly property bool atTrash: window.currentPath === Protocol.trashLocation
+    property double listingUnsupportedNames: 0
+    property bool trashListingReady: false
+    readonly property bool canEmptyTrash: window.atTrash && window.trashListingReady
+        && window.listingUnsupportedNames === 0
+    readonly property double visibleUnsupportedNames: window.searchActive
+        ? window.searchUnsupportedNames : window.listingUnsupportedNames
+    readonly property string unsupportedNamesNotice: {
+        const count = window.visibleUnsupportedNames;
+        if (count === 0) return "";
+        const skipped = count === 1
+            ? I18n.tr("1 entry was skipped because its name is not valid UTF-8.")
+            : I18n.tr("%1 entries were skipped because their names are not valid UTF-8.").arg(count);
+        return window.atTrash ? skipped + " " + I18n.tr("Empty Trash is unavailable.") : skipped;
+    }
     // Each tab keeps its own folder, history, listing, filter and selection.
     // The live properties above are the active tab's copy; _syncActiveTab
     // writes them back whenever they change.
     property var tabs: [{
         id: 1, title: "Home", path: "~",
-        history: ["~"], historyIndex: 0, files: [],
+        history: ["~"], historyIndex: 0, files: [], listingUnsupportedNames: 0,
         searchText: "", searchBarOpen: false, selectedPaths: [], selectionAnchor: "",
         searchActive: false, searchResults: [], searchRoot: "",
-        searchTruncated: false, searchContentSkipped: 0, searchPending: false,
+        searchTruncated: false, searchContentSkipped: 0, searchUnsupportedNames: 0, searchPending: false,
         searchFilters: { type: "any", minSize: "", maxSize: "", date: "any", content: "" }
     }]
     property int activeTabId: 1
@@ -173,6 +187,7 @@ DesignScope {
     property string searchRoot: ""
     property bool searchTruncated: false
     property int searchContentSkipped: 0
+    property double searchUnsupportedNames: 0
     property bool searchPending: false
     property var searchFilters: ({ type: "any", minSize: "", maxSize: "", date: "any", content: "" })
     readonly property string searchScope: Config.searchScope
@@ -1018,7 +1033,8 @@ DesignScope {
             searchActive: true, searchPending: false, searchResults: decorated,
             searchRoot: result.path || window.searchRoot,
             searchTruncated: !!result.truncated,
-            searchContentSkipped: result.contentSkipped || 0
+            searchContentSkipped: result.contentSkipped || 0,
+            searchUnsupportedNames: result.unsupportedNames || 0
         };
         if (ownerId === window.activeTabId) {
             window.searchPending = false;
@@ -1026,6 +1042,7 @@ DesignScope {
             window.searchRoot = state.searchRoot;
             window.searchTruncated = state.searchTruncated;
             window.searchContentSkipped = state.searchContentSkipped;
+            window.searchUnsupportedNames = state.searchUnsupportedNames;
             window.searchActive = true;
             if (window._pickFirst && !window.asking) window.moveCursor("home", false);
             window._pickFirst = false;
@@ -1044,7 +1061,7 @@ DesignScope {
         delete window._tabSearchPending[ownerId];
         const state = {
             searchActive: false, searchPending: false, searchResults: [],
-            searchRoot: "", searchTruncated: false, searchContentSkipped: 0
+            searchRoot: "", searchTruncated: false, searchContentSkipped: 0, searchUnsupportedNames: 0
         };
         if (ownerId === window.activeTabId) {
             window.searchActive = false;
@@ -1053,6 +1070,7 @@ DesignScope {
             window.searchRoot = "";
             window.searchTruncated = false;
             window.searchContentSkipped = 0;
+            window.searchUnsupportedNames = 0;
             if (code !== "cancelled") window.setNotice(message || I18n.tr("Search failed"), true);
             window._syncActiveTab();
             return;
@@ -1081,6 +1099,7 @@ DesignScope {
         window.searchRoot = "";
         window.searchTruncated = false;
         window.searchContentSkipped = 0;
+        window.searchUnsupportedNames = 0;
         window.searchPending = false;
         window.searchFilters = window.emptySearchFilters();
         window.searchText = "";
@@ -1102,6 +1121,7 @@ DesignScope {
         window.searchRoot = "";
         window.searchTruncated = false;
         window.searchContentSkipped = 0;
+        window.searchUnsupportedNames = 0;
         window.searchPending = false;
         window.searchFilters = window.emptySearchFilters();
         window.searchBarOpen = false;
@@ -1173,6 +1193,8 @@ DesignScope {
             delete window._listingRequests[previous];
         }
         window._backendReadPending = null;
+        if (owner === window.activeTabId && (window.atTrash || target === Protocol.trashLocation))
+            window.trashListingReady = false;
         const id = target === Protocol.trashLocation ? Backend.listTrash()
             : Backend.listDir(target, null, (message, code) => {
                 if (code === "backend_exit") {
@@ -1243,6 +1265,7 @@ DesignScope {
                 history: window.history.slice(),
                 historyIndex: window.historyIndex,
                 files: window.files,
+                listingUnsupportedNames: window.listingUnsupportedNames,
                 searchText: window.searchText,
                 searchBarOpen: window.searchBarOpen,
                 selectedPaths: window.selectedPaths.slice(),
@@ -1252,6 +1275,7 @@ DesignScope {
                 searchRoot: window.searchRoot,
                 searchTruncated: window.searchTruncated,
                 searchContentSkipped: window.searchContentSkipped,
+                searchUnsupportedNames: window.searchUnsupportedNames,
                 searchPending: window.searchPending,
                 searchFilters: Object.assign({}, window.searchFilters),
                 searchPlace: window.searchPlace
@@ -1272,6 +1296,7 @@ DesignScope {
         window.history = (tab.history && tab.history.length ? tab.history : [tab.path]).slice();
         window.historyIndex = Math.max(0, Math.min(tab.historyIndex || 0, window.history.length - 1));
         window.files = tab.files || [];
+        window.listingUnsupportedNames = tab.listingUnsupportedNames || 0;
         window.searchText = tab.searchText || "";
         window.searchBarOpen = !!tab.searchBarOpen;
         window.searchActive = !!tab.searchActive;
@@ -1279,6 +1304,7 @@ DesignScope {
         window.searchRoot = tab.searchRoot || "";
         window.searchTruncated = !!tab.searchTruncated;
         window.searchContentSkipped = tab.searchContentSkipped || 0;
+        window.searchUnsupportedNames = tab.searchUnsupportedNames || 0;
         window.searchPending = !!tab.searchPending;
         window.searchFilters = Object.assign({}, tab.searchFilters || window.emptySearchFilters());
         window.searchPlace = tab.searchActive && tab.searchPlace ? tab.searchPlace : null;
@@ -1312,10 +1338,10 @@ DesignScope {
         const id = window.nextTabId++;
         const tab = {
             id: id, title: window.placeTitle(dest), path: dest,
-            history: [dest], historyIndex: 0, files: seed,
+            history: [dest], historyIndex: 0, files: seed, listingUnsupportedNames: dest === window.currentPath ? window.listingUnsupportedNames : 0,
             searchText: "", searchBarOpen: false, selectedPaths: [], selectionAnchor: "",
             searchActive: false, searchResults: [], searchRoot: "",
-            searchTruncated: false, searchContentSkipped: 0, searchPending: false,
+            searchTruncated: false, searchContentSkipped: 0, searchUnsupportedNames: 0, searchPending: false,
             searchFilters: window.emptySearchFilters(), searchPlace: null
         };
         window.tabs = window.tabs.concat([tab]);
@@ -1548,6 +1574,7 @@ DesignScope {
         const conflicts = [];
         let completed = 0;
         let skipped = 0;
+        let trashPathMissing = false;
         let failedText = "";
         let finished = false;
         let stopped = false;
@@ -1624,6 +1651,10 @@ DesignScope {
 
         function noteSuccess(fields, result, crossDevice, source, reply) {
             completed++;
+            if (command === "trash" && !window.usableTrashPath(result)) {
+                trashPathMissing = true;
+                return;
+            }
             if (command === "move") moved.push(fields.path);
             if (!recordHistory || !History.recordsCommand(command)
                 || (command === "move" && crossDevice)) return;
@@ -1702,7 +1733,8 @@ DesignScope {
                 window.setNotice(shown, false);
                 return;
             }
-            window.finishOperation(ok, failed, shown, ok && (stopped || skipped > 0 || !undoAvailable));
+            if (trashPathMissing) window.finishUnmappedTrash(ok, failed);
+            else window.finishOperation(ok, failed, shown, ok && (stopped || skipped > 0 || !undoAvailable));
             // What just landed in this folder is what you want to act on next.
             if (ok && !window.searchActive && ["copy", "move", "link", "extract", "compress"].includes(command))
                 window.arrival = { select: recorded.map(item => item.to) };
@@ -1848,6 +1880,22 @@ DesignScope {
         return I18n.tr("Undo is unavailable for some changes because the backend could not verify the items.");
     }
 
+    function trashRecoveryNotice() {
+        return I18n.tr("Moved to Trash. Check desktop Trash to recover missing items.");
+    }
+
+    function finishUnmappedTrash(ok, failed) {
+        const warning = failed
+            ? I18n.tr("%1 %2").arg(window.trashRecoveryNotice()).arg(failed)
+            : window.trashRecoveryNotice();
+        window.finishOperation(ok, warning, warning, true);
+    }
+
+    function usableTrashPath(path) {
+        return typeof path === "string" && path.length > 1 && path[0] === "/"
+            && !path.endsWith("/");
+    }
+
     function _historyItems(entry) {
         if (!entry || !entry.items) return 0;
         if (entry.kind === "recipe") {
@@ -1920,6 +1968,7 @@ DesignScope {
         const taskId = tracked ? window.startTask(command, window.operationLabel(command), plan.steps.length) : 0;
         const succeeded = [];
         const pruned = [];
+        let trashPathMissing = false;
         let completed = 0;
 
         Operations.runBatched(plan.steps, 4,
@@ -1927,7 +1976,15 @@ DesignScope {
                 (ok, code, message, result, crossDevice, source, reply) => {
                     if (ok) {
                         completed++;
-                        succeeded.push(...window._stepDone(plan, direction, step, result, reply, pruned));
+                        const missingTrashPath = plan.command === "trash"
+                            && !window.usableTrashPath(result);
+                        if (missingTrashPath && (plan.kind === "trash" || plan.kind === "restore")) {
+                            trashPathMissing = true;
+                            if (step.prune) pruned.push(step.prune);
+                        } else {
+                            succeeded.push(...window._stepDone(plan, direction, step, result, reply, pruned));
+                            if (missingTrashPath) trashPathMissing = true;
+                        }
                     }
                     if (tracked) window.advanceTask(taskId, 1);
                     if (!ok && code === "unknown_command")
@@ -2012,7 +2069,8 @@ DesignScope {
                         : window.historyUnavailable();
                     success = I18n.tr("%1. %2").arg(success).arg(warning);
                 }
-                window.finishOperation(ok, failed, success, inverseUnavailable);
+                if (trashPathMissing) window.finishUnmappedTrash(ok, failed);
+                else window.finishOperation(ok, failed, success, inverseUnavailable);
                 if (ok && !window.searchActive && command === "renameAll")
                     window.arrival = { select: plan.steps[0].renamed.map(item => item.to) };
                 if (ok && !window.searchActive && plan.kind === "trash" && direction === "undo")
@@ -2807,26 +2865,25 @@ DesignScope {
         window.selectionAnchor = window.selectedPaths.length ? window.selectedPaths[0] : "";
     }
 
-    function confirmDestructive(title, label, undoable) {
+    function confirmDestructive(title, label, undoable, paths = []) {
         operationDialog.undoable = !!undoable;
-        operationDialog.openFor(title, label, "", title, false);
+        operationDialog.openFor(title, label, "", title, false, "", 0, paths);
     }
 
     function startTrash(paths) {
         if (!paths.length) return;
         const label = paths.length > 1
             ? I18n.tr("Move %1 items to the trash?").arg(paths.length)
-            : I18n.tr("Move %1 to the trash?").arg(Files.basename(paths[0]));
-        window.confirmDestructive(I18n.tr("Move to Trash"), label, true);
+            : I18n.tr("Move this item to the trash?");
+        window.confirmDestructive(I18n.tr("Move to Trash"), label, true, paths);
     }
 
     function startTrashDelete(paths) {
         if (!paths.length) return;
         const label = paths.length > 1
             ? I18n.tr("Permanently delete %1 items from Trash? This cannot be undone.").arg(paths.length)
-            : I18n.tr("Permanently delete %1 from Trash? This cannot be undone.")
-                .arg(Files.basename(paths[0]));
-        window.confirmDestructive(I18n.tr("Delete permanently"), label);
+            : I18n.tr("Permanently delete this item from Trash? This cannot be undone.");
+        window.confirmDestructive(I18n.tr("Delete permanently"), label, false, paths);
     }
 
     // ── archives ──
@@ -2887,7 +2944,7 @@ DesignScope {
         const name = Files.basename(sole);
         const entry = window.atBeside ? besidePane.find(sole) : window.selectedEntry;
         operationDialog.taken = window.namesIn(Files.dirname(sole));
-        operationDialog.openFor(I18n.tr("Rename"), I18n.tr("New name for %1").arg(name),
+        operationDialog.openFor(I18n.tr("Rename"), I18n.tr("New name for %1").arg(Drop.displayPath(name)),
             name, I18n.tr("Rename"), true, "",
             entry && entry.kind !== "dir" && name.lastIndexOf(".") > 0
                 ? name.lastIndexOf(".") : name.length);
@@ -3077,6 +3134,7 @@ DesignScope {
         window.operationPath = path;
 
         if (kind === "emptyTrash") {
+            if (!window.canEmptyTrash) return;
             window.confirmDestructive(I18n.tr("Empty Trash"),
                 I18n.tr("Permanently delete everything in Trash? This cannot be undone."));
             return;
@@ -3171,7 +3229,7 @@ DesignScope {
                 fieldsList: window.pathFields(paths),
                 success: paths.length > 1
                     ? I18n.tr("Moved %1 items to trash").arg(paths.length)
-                    : I18n.tr("Moved %1 to trash").arg(Files.basename(paths[0]))
+                    : I18n.tr("Moved %1 to trash").arg(Drop.displayPath(Files.basename(paths[0])))
             };
         }
         if (command === "emptyTrash")
@@ -3181,6 +3239,7 @@ DesignScope {
 
     function submitOperation(text) {
         const command = window.operationKind;
+        if (command === "emptyTrash" && !window.canEmptyTrash) return;
         if (command === "extract" && window._locked.look)
             return window.lookIntoArchive(window._locked.fields.path, window._locked.look, text);
         if (command === "extract") {
@@ -3444,7 +3503,7 @@ DesignScope {
     }
 
     Timer { id: patience; property var over: null; interval: 150; onTriggered: over() }
-    function _showListing(ownerId, id, path, entries) {
+    function _showListing(ownerId, id, path, entries, unsupportedNames) {
         if (window._tabListingPending[ownerId] !== id) return;
         let ownerTab = null;
         for (let i = 0; i < window.tabs.length; i++) {
@@ -3455,7 +3514,8 @@ DesignScope {
         if (ownerId !== window.activeTabId) {
             window.tabs = window.tabs.map(tab => tab.id === ownerId
                 ? Object.assign({}, tab, {
-                    path: path, title: window.placeTitle(path), files: decorated
+                    path: path, title: window.placeTitle(path), files: decorated,
+                    listingUnsupportedNames: unsupportedNames || 0
                 })
                 : tab);
             if (window.creationRefresh && window.creationRefresh.id === id)
@@ -3481,6 +3541,8 @@ DesignScope {
         window.unread = false;
         window.files = decorated;
         window.currentPath = path;
+        window.listingUnsupportedNames = unsupportedNames || 0;
+        window.trashListingReady = path === Protocol.trashLocation;
         window.folderCounts = Object.assign({}, window.folderCounts, { [path]: decorated.filter(file => window.showHidden || !file.hidden).length });
         window.history[window.historyIndex] = path;
         window.usingBackend = true;
@@ -3555,7 +3617,7 @@ DesignScope {
 
     Connections {
         target: Backend
-        function onListing(id, path, entries) {
+        function onListing(id, path, entries, unsupportedNames) {
             const owner = window._listingOwners[id];
             delete window._listingOwners[id];
             delete window._listingRequests[id];
@@ -3574,7 +3636,7 @@ DesignScope {
                 if (shown) return;
                 shown = true;
                 if (here) fileDetails.ahead = facts;
-                window._showListing(ownerId, id, path, entries);
+                window._showListing(ownerId, id, path, entries, unsupportedNames);
             };
             const come = () => { if (--left === 0) show(); };
             for (const paths of Details.batches(unknown, Backend.shapesBatch, Infinity)) {
@@ -3832,6 +3894,7 @@ DesignScope {
             history: raw.history.slice(),
             historyIndex: raw.historyIndex,
             files: [],
+            listingUnsupportedNames: 0,
             searchText: raw.searchText,
             searchBarOpen: raw.searchBarOpen,
             selectedPaths: raw.selectedPaths.slice(),
@@ -3841,6 +3904,7 @@ DesignScope {
             searchRoot: "",
             searchTruncated: false,
             searchContentSkipped: 0,
+            searchUnsupportedNames: 0,
             searchPending: false,
             searchFilters: Object.assign({}, raw.searchFilters),
             searchPlace: raw.searchPlace
@@ -4320,13 +4384,32 @@ DesignScope {
                     : window.tabs.length > 1 ? window.closeTab(window.activeTabId) : window.navigate(window.homePath)
             }
 
-            // over the files: the table, the box you draw, and the wheel
-            Item {
-                id: listingPane
+            Label {
+                id: unsupportedNamesLabel
+                objectName: "unsupportedNamesLabel"
                 x: frame.place.x
                 y: window.lid
                 width: frame.place.width
-                height: frame.place.height - y
+                z: 5
+                leftPadding: LithicTokens.space.s4
+                rightPadding: LithicTokens.space.s4
+                bottomPadding: LithicTokens.space.s2
+                visible: text.length > 0 && !window.overview
+                text: window.unsupportedNamesNotice
+                typeRole: "body"
+                inkRole: "jasper"
+                wrapMode: Text.Wrap
+                elide: Text.ElideNone
+            }
+
+            // over the files: the table, the box you draw, and the wheel
+            Item {
+                id: listingPane
+                readonly property real warningHeight: unsupportedNamesLabel.visible ? unsupportedNamesLabel.height : 0
+                x: frame.place.x
+                y: window.lid + warningHeight
+                width: frame.place.width
+                height: Math.max(0, frame.place.height - y)
                 visible: !window.overview
                 property real sizeWheelRemainder: 0
 
@@ -4514,9 +4597,11 @@ DesignScope {
             // First, so the others keep their place when Trash opens.
             BarButton {
                 id: emptyTrashButton
+                objectName: "emptyTrashButton"
                 glyph: "delete_forever"
                 accessibleName: I18n.tr("Empty Trash")
                 visible: window.atTrash
+                enabled: window.canEmptyTrash
                 onClicked: window.startOperation("emptyTrash", "")
             }
             BarButton {
@@ -5115,6 +5200,7 @@ DesignScope {
                 canCreate: window.canCreate
                 canUndo: window.canUndo
                 canRedo: window.canRedo
+                canEmptyTrash: window.canEmptyTrash
                 undoLabel: window.undoLabel
                 redoLabel: window.redoLabel
                 visible: false
@@ -5366,7 +5452,7 @@ DesignScope {
         sequence: "Delete"
         context: Qt.WindowShortcut
         enabled: window.fileShortcutsEnabled
-            && (window.chosenPaths.length > 0 || (window.atTrash && window.files.length > 0))
+            && (window.chosenPaths.length > 0 || (window.canEmptyTrash && window.files.length > 0))
         onActivated: {
             if (!window.atTrash) {
                 window.startOperation("trash", window.chosenPath);
@@ -5581,6 +5667,7 @@ DesignScope {
     OperationDialog {
         id: operationDialog
         objectName: "operationDialog"
+        confirmEnabled: window.operationKind !== "emptyTrash" || window.canEmptyTrash
         onConfirmed: text => window.submitOperation(text)
     }
 

@@ -60,6 +60,8 @@ than fixed ad hoc.
 - Ryofiles preserves hard links within one transferred folder. Separate
   selections are independent transfers. A name outside the folder stays
   on its original filesystem and cannot share the new file across disks.
+- Names that cannot be represented as UTF-8 are omitted with a warning.
+  Empty Trash is unavailable while Trash contains such names.
 - Copy and move have no detailed progress dialog with pause and resume. The
   bar at the foot shows running work and can stop it.
 - There is no bulk rename, duplicate, open-with chooser or
@@ -79,8 +81,9 @@ than fixed ad hoc.
 - Create New offers text, empty, Markdown and CSV files, folders, and blank
   Word and Excel documents. Word and Excel creation needs a filesystem that
   supports unnamed temporary files.
-- The merged Trash view covers the home trash and the trash on every mounted
-  filesystem. A trash on unmounted media appears once that media is mounted.
+- The home Trash uses an absolute `XDG_DATA_HOME`, falling back to
+  `~/.local/share` for missing, empty or relative values. The merged view
+  also includes supported per-user Trash directories on mounted volumes.
   Two items with the same name from different trashes show as separate rows.
 - Restore puts an item back under its original name without overwriting. It
   refuses when the original folder is gone or the Trash record is missing or
@@ -189,6 +192,7 @@ than fixed ad hoc.
   `ryoku-shell icons` through `PATH` from QML. The process-wide
   `QML_XHR_ALLOW_FILE_READ` flag is kept for Lithic startup and guarded
   against untrusted QML paths.
-- Emptying a removable volume's trash when it contains a symlink has not been
-  verified against GLib's behaviour. How `gio trash --empty` treats such a
-  link is UNVERIFIED.
+- Empty Trash checks the supported folders it lists. A change during
+  deletion can interrupt the operation after some entries are gone.
+  A shortcut target survived testing on a private temporary filesystem.
+  The equivalent physical removable-drive test remains open.

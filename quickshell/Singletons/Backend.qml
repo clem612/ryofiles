@@ -15,7 +15,7 @@ import "../lib/history.js" as History
 Singleton {
     id: backend
 
-    signal listing(id: int, path: string, entries: var)
+    signal listing(id: int, path: string, entries: var, unsupportedNames: double)
     signal dirChanged(string path, var names, bool listing, bool content)
     signal failed(code: string, message: string, kind: string, id: int)
     signal started()
@@ -870,7 +870,7 @@ Singleton {
         }
         if (pendingKind === Protocol.kinds.listDir || pendingKind === Protocol.kinds.listTrash) {
             if (pending.callback) pending.callback(result.path || pending.path, result.entries);
-            else backend.listing(reply.id, result.path || pending.path, result.entries);
+            else backend.listing(reply.id, result.path || pending.path, result.entries, result.unsupportedNames);
             return;
         }
         if (pending.callback) pending.callback(result);

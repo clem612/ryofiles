@@ -14,6 +14,7 @@ func trashTestHome(t *testing.T) (string, string) {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("XDG_DATA_HOME", "")
 	root := filepath.Join(home, ".local", "share", "Trash", "files")
 	if err := os.MkdirAll(root, 0o700); err != nil {
 		t.Fatal(err)
@@ -21,7 +22,8 @@ func trashTestHome(t *testing.T) (string, string) {
 	// Keep the live kernel mount table out of the tests: the trash roots are
 	// the home trash plus whatever fixture a test mounts.
 	original := mountinfoPath
-	mountinfoPath = filepath.Join(home, "no-mountinfo")
+	mountinfoPath = filepath.Join(home, "mountinfo")
+	writeTestFile(t, mountinfoPath, "")
 	t.Cleanup(func() { mountinfoPath = original })
 	return home, root
 }
