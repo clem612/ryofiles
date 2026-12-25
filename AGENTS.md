@@ -104,27 +104,31 @@ did not follow all of them.
 
 ## Current state of the Ryoku fork, 2026-12-25
 
-Upstream `1254e70` (cover the chosen Keep Both name after a clash) is ported
-in the working tree on `rebase/on-ryoku-dev-unstable-dev` and awaits maintainer
-hand testing before commit. `backend/conflict_test.go`,
-`backend/transfer_race_test.go`, `tests/Conflict.qml`, and `tests/conflict.sh`
-add backend, late-claim race, and QML regressions for Keep Both copy/move when
-the original clashing destination is renamed or removed while the conflict
-dialog is open. Nothing was pushed.
+Upstream `7ea0232` (empty Trash on exFAT and FAT drives) is ported in the
+working tree on `rebase/on-ryoku-dev-unstable-dev` and awaits maintainer hand
+testing before commit. `backend/trash_roots.go` adds `trashFSMagic` and
+`mountTrashModeAllowed` so top-level mount Trash directories on exFAT and FAT
+accept owner-rwx permissions without group or other write access while every
+other filesystem keeps the exact 0700 rule; the fork's shared `.Trash`,
+symlink-aware dedupe and `trashInSight` gates remain in place.
+`backend/trash_roots_test.go` and `backend/trash_empty_test.go` cover the
+permission-synthesized cases, and `docs/known-limitations.md` is updated.
+Nothing was pushed.
 
-Earlier on `rebase/on-ryoku-dev-unstable-dev`: upstream `b57eea9` (report only
-verified Empty Trash removals) is committed at `5f62a77`; upstream `e2c27ad`
-(prune undo history for permanently deleted Trash items) is committed at
-`18d9a49`; upstream `c6b525d` (replay Keep Both names in Undo and Redo) is
-committed at `f781b3a`; upstream `e368b3d` (locate and empty the configured home
-Trash) is committed at `94ed876`; upstream `584f770` (preserve hard links in
-folder transfers) is committed at `64750ac`; upstream `7eda6b3` (Undo and Redo
-replaced-file identity guard) is committed at `63ed5c8`; upstream fixes
-RF-QA-016, RF-QA-017 and RF-QA-021 are ported; RF-QA-020 (`091952f`) is at
-`4e778af` with `tests/BackendExitRecovery.qml` and
-`tests/backend-exit-recovery.sh` adapted to the fork's `Paper`/`FindBar`
-layout, leaving `stage`, its watch, the git command guard and `saveText`
-intact.
+Earlier on `rebase/on-ryoku-dev-unstable-dev`: upstream `1254e70` (cover the
+chosen Keep Both name after a clash) is committed at `d446714`; upstream
+`b57eea9` (report only verified Empty Trash removals) is committed at
+`5f62a77`; upstream `e2c27ad` (prune undo history for permanently deleted
+Trash items) is committed at `18d9a49`; upstream `c6b525d` (replay Keep Both
+names in Undo and Redo) is committed at `f781b3a`; upstream `e368b3d` (locate
+and empty the configured home Trash) is committed at `94ed876`; upstream
+`584f770` (preserve hard links in folder transfers) is committed at
+`64750ac`; upstream `7eda6b3` (Undo and Redo replaced-file identity guard) is
+committed at `63ed5c8`; upstream fixes RF-QA-016, RF-QA-017 and RF-QA-021 are
+ported; RF-QA-020 (`091952f`) is at `4e778af` with
+`tests/BackendExitRecovery.qml` and `tests/backend-exit-recovery.sh` adapted
+to the fork's `Paper`/`FindBar` layout, leaving `stage`, its watch, the git
+command guard and `saveText` intact.
 
 ## Current state of the Ryoku fork, 2026-12-24
 

@@ -196,5 +196,8 @@ than fixed ad hoc.
   against untrusted QML paths.
 - Empty Trash checks the supported folders it lists. A change during
   deletion can interrupt the operation after some entries are gone.
-  A shortcut target survived testing on a private temporary filesystem.
-  The equivalent physical removable-drive test remains open.
+  A shortcut target survived testing on a private temporary filesystem;
+  exFAT cannot store symlinks, so that case cannot be repeated there.
+  Listing, Restore, single deletion and Empty Trash were verified on a
+  physical exFAT removable volume with the permission-synthesized Trash
+  root fix.

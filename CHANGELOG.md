@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Show and empty Trash on exFAT and FAT removable drives.** On drives whose
+  filesystem cannot store Unix permissions, Ryofiles now finds GIO's
+  `.Trash-$uid` folder instead of skipping it, so its items appear and Empty
+  Trash removes them along with the home Trash.
 - **Keep the Keep Both name you typed even after the old conflict goes away.**
   If you rename or remove the existing destination while the conflict dialog
   is open, Copy and Move still use the custom name you entered. If that name

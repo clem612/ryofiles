@@ -102,6 +102,45 @@ func trashTops(mount string, uid int) []string {
 	return tops
 }
 
+// Linux filesystem magic numbers from include/uapi/linux/magic.h.
+const (
+	exfatSuperMagic = 0x2011BAB0
+	msdosSuperMagic = 0x4d44
+)
+
+// trashFSMagic is a var so tests can simulate a permission-synthesizing
+// filesystem on a temporary directory.
+var trashFSMagic = func(path string) uint32 {
+	var stat unix.Statfs_t
+	if err := unix.Statfs(path, &stat); err != nil {
+		return 0
+	}
+	return uint32(stat.Type)
+}
+
+// mountTrashModeAllowed applies the 0700 requirement to a top trash directory.
+// On exFAT and FAT the kernel synthesizes permissions from mount options and
+// chmod cannot change them, so GIO's .Trash-uid is often 0755. Those
+// filesystems pass only when the directory is owner-rwx and nobody else can
+// write it; every other filesystem still requires exactly 0700.
+func mountTrashModeAllowed(path string, mode os.FileMode) bool {
+	perm := mode.Perm()
+	if perm == 0o700 {
+		return true
+	}
+	if perm&0o700 != 0o700 || perm&0o022 != 0 {
+		return false
+	}
+	if plainDrive(path) {
+		return true
+	}
+	switch trashFSMagic(path) {
+	case exfatSuperMagic, msdosSuperMagic:
+		return true
+	}
+	return false
+}
+
 // safeTrashTop applies the spec's safety rules to one of those places: a real
 // directory, never a symlink, owned by this user, mode 0700. A plain drive
 // cannot keep that mode, so there it is enough that no one else may write.
@@ -113,8 +152,7 @@ func safeTrashTop(top string, uid int) bool {
 	if stat, ok := info.Sys().(*syscall.Stat_t); ok && stat.Uid != uint32(uid) {
 		return false
 	}
-	mode := info.Mode().Perm()
-	return mode == 0o700 || mode&0o022 == 0 && plainDrive(top)
+	return mountTrashModeAllowed(top, info.Mode())
 }
 
 // mountTrashFilesRoots are the files directories of one mount's Trash. This

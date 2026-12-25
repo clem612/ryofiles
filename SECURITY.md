@@ -2560,6 +2560,41 @@ the app uses the source basename or auto-numbers. No personal files or Trash
 are used. Regression coverage and documentation are committed locally with
 this change; nothing was pushed.
 
+<a id="rf-qa-008-exfat-trash"></a>
+## 2026-12-23 Physical RF-QA-008 retest on an exFAT removable volume
+
+The pending physical retest found that the 0700 top-directory gate skipped a
+real removable Trash. On the exFAT drive mounted at
+`/run/media/ryoku/PASSPORT`, `gio trash` created and used `.Trash-1000` with
+mode 0755, and `chmod 700` had no effect because the kernel synthesizes
+permissions from the mount's `uid`, `fmask` and `dmask` options. The app
+therefore listed only the home Trash and never deleted the drive Trash,
+recreating the visibility gap RF-QA-008 fixed for permission-supporting
+filesystems.
+
+`mountTrashModeAllowed` keeps the exact 0700 requirement on ordinary
+filesystems. On exFAT and FAT (`EXFAT_SUPER_MAGIC` and `MSDOS_SUPER_MAGIC`
+from the Linux statfs interface), it also accepts a top directory owned by
+the running uid when it is owner-rwx and no group or other user can write it.
+The real-directory, non-symlink, owner and `files` subdirectory checks are
+unchanged. This avoids trusting an arbitrary loose mode while matching the
+only mode GIO can create on those volumes. No network or new path authority
+is introduced.
+
+Tests add `TestTrashRootsPermissionSynthesizedMounts` (exFAT and vfat accepted;
+group/world-writable, owner-read-only and ext4 0755 rejected) and
+`TestEmptyTrashOnPermissionSynthesizedMount`. On NixOS with the pinned test
+tools, the full backend and race suites, `go vet` and all 24 JavaScript tests
+passed. On the physical drive, a direct backend run with a disposable home
+listed both the home and drive entries, Empty Trash returned and removed both
+paths and verified no remaining items, and the follow-up listing was empty.
+Restore and single permanent deletion also worked on the drive. The exFAT
+volume cannot store symlinks, so the shortcut-target case remains covered
+only on the private temporary filesystem. The local Nix package was rebuilt
+with this change, installed at `.nix-ryofiles`, and its backend passed the
+same physical list, Empty Trash and follow-up listing check. Committed
+locally; nothing was pushed.
+
 ## Still open after the 2026-11-29 pass
 
 - inotify watches only the folder currently open (not Trash or subfolders);

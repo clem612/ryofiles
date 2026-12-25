@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"testing"
 )
 
@@ -141,6 +142,57 @@ func TestEmptyTrashItemsReportsRemovedPaths(t *testing.T) {
 	}
 	if len(emptyRes.Remaining) != 0 || emptyRes.ScanFailed {
 		t.Fatalf("second empty result = %+v, want verified empty", emptyRes)
+	}
+}
+
+func TestEmptyTrashOnPermissionSynthesizedMount(t *testing.T) {
+	home, files := trashTestHome(t)
+	first := makeTrashedItem(t, files, "one", "/docs/one")
+	mount := t.TempDir()
+	top := filepath.Join(mount, ".Trash-"+strconv.Itoa(os.Getuid()))
+	second := filepath.Join(top, "files")
+	if err := os.MkdirAll(second, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// exFAT and FAT mount options make GIO's top trash directory 0755, and
+	// chmod cannot change it.
+	if err := os.Chmod(top, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(second, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	withTrashFSMagic(t, top, exfatSuperMagic)
+	writeMountinfo(t, home, mount)
+	mountedItem := makeTrashedItem(t, second, "two", "/mnt/two")
+
+	res, err := emptyTrashItems(context.Background())
+	if err != nil {
+		t.Fatalf("emptyTrashItems: %v", err)
+	}
+	want := map[string]bool{first: false, mountedItem: false}
+	if len(res.Removed) != len(want) {
+		t.Fatalf("removed = %v, want %d items", res.Removed, len(want))
+	}
+	for _, p := range res.Removed {
+		if _, ok := want[p]; !ok {
+			t.Fatalf("unexpected removed path %q in %v", p, res.Removed)
+		}
+		want[p] = true
+	}
+	for p, seen := range want {
+		if !seen {
+			t.Fatalf("missing removed path %q in %v", p, res.Removed)
+		}
+	}
+	if len(res.Remaining) != 0 || res.ScanFailed {
+		t.Fatalf("verified result = %+v, want no remaining items", res)
+	}
+	if _, err := os.Lstat(mountedItem); !os.IsNotExist(err) {
+		t.Fatalf("mounted item still present: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(trashInfoDir(second), "two.trashinfo")); !os.IsNotExist(err) {
+		t.Fatalf("mounted info record still present: %v", err)
 	}
 }
 

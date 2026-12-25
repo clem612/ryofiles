@@ -70,11 +70,70 @@ func TestTrashRootsRejectsUnsafeMountTrash(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(top, "files"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Chmod(top, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	writeMountinfo(t, home, mount)
 
 	roots := trashRoots()
 	if len(roots) != 1 || roots[0] != homeRoot {
 		t.Fatalf("unsafe mount trash was enumerated: %q", roots)
+	}
+}
+
+func withTrashFSMagic(t *testing.T, path string, magic uint32) {
+	t.Helper()
+	original := trashFSMagic
+	trashFSMagic = func(probe string) uint32 {
+		if probe == path {
+			return magic
+		}
+		return original(probe)
+	}
+	t.Cleanup(func() { trashFSMagic = original })
+}
+
+func TestTrashRootsPermissionSynthesizedMounts(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		magic uint32
+		mode  os.FileMode
+		ok    bool
+	}{
+		{"exfat 0755", exfatSuperMagic, 0o755, true},
+		{"vfat 0755", msdosSuperMagic, 0o755, true},
+		{"exfat 0700", exfatSuperMagic, 0o700, true},
+		{"exfat group writable", exfatSuperMagic, 0o775, false},
+		{"exfat world writable", exfatSuperMagic, 0o757, false},
+		{"exfat owner read only", exfatSuperMagic, 0o555, false},
+		{"ext4 0755", 0xef53, 0o755, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home, homeRoot := trashTestHome(t)
+			mount := t.TempDir()
+			top := filepath.Join(mount, ".Trash-"+strconv.Itoa(os.Getuid()))
+			files := filepath.Join(top, "files")
+			if err := os.MkdirAll(files, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { os.Chmod(top, 0o700) })
+			if err := os.Chmod(top, tc.mode); err != nil {
+				t.Fatal(err)
+			}
+			withTrashFSMagic(t, top, tc.magic)
+			writeMountinfo(t, home, mount)
+
+			roots := trashRoots()
+			if tc.ok {
+				if len(roots) != 2 || roots[0] != homeRoot || roots[1] != files {
+					t.Fatalf("roots = %q, want home %q and mount %q", roots, homeRoot, files)
+				}
+				return
+			}
+			if len(roots) != 1 || roots[0] != homeRoot {
+				t.Fatalf("unsafe mount trash was enumerated: %q", roots)
+			}
+		})
 	}
 }
 
