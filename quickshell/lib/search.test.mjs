@@ -61,10 +61,21 @@ console.log("ok search");
     }, true, now);
     assert.deepEqual(fields, {
         query: "report", content: "needle", filterType: "image",
-        minSize: 1048576, maxSize: 10485760,
+        minSize: 1048576, maxSize: 10485760, maxSizeSet: true,
         modifiedAfter: Math.floor(now / 1000) - 7 * 86400,
         showHidden: true
     });
+    // Requests without a maximum keep the older shape.
+    assert.deepEqual(request("x", {}, false, now), {
+        query: "x", content: "", filterType: "any",
+        minSize: 0, maxSize: 0, modifiedAfter: 0, showHidden: false
+    });
+    const zeroMax = request("", { maxSize: "0" }, false, now);
+    assert.equal(zeroMax.maxSize, 0);
+    assert.equal(zeroMax.maxSizeSet, true);
+    assert.equal(request("report", { maxSize: " 0 " }, false, now).maxSizeSet, true);
+    assert.equal(request("", { maxSize: "" }, false, now), null);
+    assert.equal(request("x", { minSize: "1", maxSize: "0" }, false, now), null);
     assert.equal(request("", { type: "dir" }, false, now).filterType, "dir");
     assert.equal(request("", { date: "today" }, false, now).modifiedAfter,
         Math.floor(new Date(2026, 11, 15).getTime() / 1000));
@@ -78,6 +89,7 @@ console.log("ok search");
     assert.equal(hasFilters({ content: " needle " }), true);
     assert.equal(hasFilters({ date: "7d" }), true);
     assert.equal(hasFilters({ minSize: "1" }), true);
+    assert.equal(hasFilters({ maxSize: "0" }), true);
     console.log("ok recursive search filters");
 }
 

@@ -80,6 +80,11 @@ stuck "unknown command" notice was the founding bug of this policy.
   Go constant).
 - New replies reuse an existing validator wherever the shape allows
   (`listTrash` answers as a listing).
+- Older `search` backends ignore `maxSizeSet`, so an explicit zero maximum
+  cannot cap results there: a query search remains uncapped and a filter-only
+  zero search is refused as an empty request. Requests without a maximum keep
+  the old `maxSize: 0` shape without the new flag, so older frontends continue
+  to search uncapped against new backends.
 
 Enforcement: the protocol node tests, and a wire probe against the built
 binary, including the previous release's binary when a command changes.

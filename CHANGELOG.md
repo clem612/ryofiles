@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Return only empty files when the maximum search size is zero.** Setting
+  Maximum size to 0 MB in the search filters now caps results at zero bytes,
+  and a minimum size above zero is refused with an explanation instead of
+  silently disabling the limit. Older search requests without a maximum keep
+  working.
 - **Do not warn about incomplete results when a search finds exactly 500
   matches.** The search backend now checks for one more match before marking
   a result as truncated, so exactly 500 matches shows a normal count while

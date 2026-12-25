@@ -49,14 +49,17 @@ func searchFiles(ctx context.Context, req Request) (SearchResult, *APIError) {
 	if req.MinSize < 0 || req.MaxSize < 0 || req.ModifiedAfter < 0 || req.ModifiedBefore < 0 {
 		return SearchResult{}, apiError(errBadRequest, msgBadSearch)
 	}
-	if req.MaxSize > 0 && req.MinSize > req.MaxSize {
+	// Older frontends always sent maxSize: 0 when no maximum was chosen, so
+	// zero only caps when MaxSizeSet says a maximum was actually supplied.
+	hasMaxSize := req.MaxSize > 0 || req.MaxSizeSet
+	if hasMaxSize && req.MinSize > req.MaxSize {
 		return SearchResult{}, apiError(errBadRequest, msgBadSearch)
 	}
 	if req.ModifiedBefore > 0 && req.ModifiedAfter > req.ModifiedBefore {
 		return SearchResult{}, apiError(errBadRequest, msgBadSearch)
 	}
 	if query == "" && content == "" && filterType == "any" &&
-		req.MinSize == 0 && req.MaxSize == 0 &&
+		req.MinSize == 0 && !hasMaxSize &&
 		req.ModifiedAfter == 0 && req.ModifiedBefore == 0 {
 		return SearchResult{}, apiError(errBadRequest, msgSearchEmpty)
 	}
@@ -83,7 +86,7 @@ func searchFiles(ctx context.Context, req Request) (SearchResult, *APIError) {
 
 	lowerQuery := strings.ToLower(query)
 	needle := []byte(strings.ToLower(content))
-	needsInfo := req.MinSize > 0 || req.MaxSize > 0
+	needsInfo := req.MinSize > 0 || hasMaxSize
 	needsInfo = needsInfo || req.ModifiedAfter > 0 || req.ModifiedBefore > 0 || content != ""
 
 	var contentRoot *os.Root
@@ -162,7 +165,7 @@ func searchFiles(ctx context.Context, req Request) (SearchResult, *APIError) {
 			if req.MinSize > 0 && info.Size() < req.MinSize {
 				return nil
 			}
-			if req.MaxSize > 0 && info.Size() > req.MaxSize {
+			if hasMaxSize && info.Size() > req.MaxSize {
 				return nil
 			}
 			if req.ModifiedAfter > 0 && info.ModTime().Unix() < req.ModifiedAfter {

@@ -40,6 +40,7 @@ func FuzzParseRequest(f *testing.F) {
 	f.Add(`{"id":1,"cmd":"ping"}`)
 	f.Add(`{"id":2,"cmd":"thumbnail","path":"/home/x/a.png","size":128}`)
 	f.Add(`{"id":3,"cmd":"stat","paths":["~/x"]}`)
+	f.Add(`{"id":4,"cmd":"search","path":"/tmp","maxSize":0,"maxSizeSet":true}`)
 	f.Add(`not json`)
 	f.Fuzz(func(t *testing.T, line string) {
 		_, _ = parseRequest(line)

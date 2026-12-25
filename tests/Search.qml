@@ -17,7 +17,7 @@ ShellRoot {
         }
 
         TestCase {
-            when: main.usingBackend && main.files.length >= 4
+            when: main.usingBackend && main.files.length >= 5
             property var searchBar
             property var answer
             property var searchField
@@ -51,7 +51,7 @@ ShellRoot {
 
             function waitRestored() {
                 tryVerify(() => !main.searchActive && !main.searchPending
-                    && main.filteredFiles.length === 4);
+                    && main.filteredFiles.length === 5);
             }
 
             // the filters and the scope lie in the answer the bar grows into
@@ -146,7 +146,7 @@ ShellRoot {
                 verify(relativeNames().includes("sub/report-deep.md"));
                 compare(main.searchRoot, root);
                 verify(!main.showsResults, "the sheet keeps its files while the reader types");
-                tryCompare(main.shownFiles, "length", 4);
+                tryCompare(main.shownFiles, "length", 5);
                 tryVerify(() => findChild(answer, "hit-1") !== null);
 
                 // 4. Down commits immediately, puts the results on the sheet and
@@ -203,6 +203,28 @@ ShellRoot {
                 filterPopup.clearFilters();
                 compare(filterPopup.failure, "");
                 waitSearch(1);
+                closeFilter();
+
+                // Explicit zero maximum returns only empty files.
+                commitQuery("");
+                waitRestored();
+                openFilter();
+                maxField.text = "0";
+                filterPopup.applyNow();
+                waitSearch(1);
+                compare(names()[0], "blank.txt");
+                compare(main.searchFilters.maxSize, "0");
+                compare(searchBar.activeFilterCount, 1);
+                compare(searchBar.chips[0].key, "max");
+                verify(searchBar.chips[0].label.indexOf("Max 0") >= 0);
+                minField.text = "1";
+                filterPopup.applyNow();
+                verify(filterPopup.failure.length > 0);
+                compare(main.searchFilters.maxSize, "0");
+                compare(main.searchResults.length, 1);
+                filterPopup.clearFilters();
+                compare(filterPopup.failure, "");
+                waitRestored();
                 closeFilter();
 
                 commitQuery("report-hidden");

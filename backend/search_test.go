@@ -156,6 +156,44 @@ func TestSearchSizeAndDateFilters(t *testing.T) {
 	}
 }
 
+func TestSearchExplicitZeroMaxSize(t *testing.T) {
+	dir := t.TempDir()
+	writeSearchFile(t, filepath.Join(dir, "empty-match.txt"), nil)
+	writeSearchFile(t, filepath.Join(dir, "nonempty-match.txt"), []byte("12345"))
+
+	result, apiErr := searchFiles(context.Background(), Request{Path: dir, MaxSizeSet: true})
+	if apiErr != nil {
+		t.Fatal(apiErr)
+	}
+	if names := searchNames(result.Entries); len(names) != 1 || names["empty-match.txt"].Path == "" {
+		t.Fatalf("explicit zero max = %+v", result.Entries)
+	}
+
+	legacy, apiErr := searchFiles(context.Background(), Request{Path: dir, Query: "match", MaxSize: 0})
+	if apiErr != nil {
+		t.Fatal(apiErr)
+	}
+	if names := searchNames(legacy.Entries); len(names) != 2 {
+		t.Fatalf("legacy zero max = %+v", legacy.Entries)
+	}
+
+	byMax, apiErr := searchFiles(context.Background(), Request{Path: dir, Query: "match", MaxSize: 1})
+	if apiErr != nil {
+		t.Fatal(apiErr)
+	}
+	if names := searchNames(byMax.Entries); len(names) != 1 || names["empty-match.txt"].Path == "" {
+		t.Fatalf("legacy positive max = %+v", byMax.Entries)
+	}
+
+	throughHandler, apiErr := Handle(Request{Cmd: "search", Path: dir, MaxSizeSet: true})
+	if apiErr != nil {
+		t.Fatal(apiErr)
+	}
+	if search, ok := throughHandler.(SearchResult); !ok || len(search.Entries) != 1 {
+		t.Fatalf("handler result = %#v", throughHandler)
+	}
+}
+
 func TestSearchContent(t *testing.T) {
 	dir := t.TempDir()
 	writeSearchFile(t, filepath.Join(dir, "match.txt"), []byte("A hidden Needle here"))
@@ -290,7 +328,9 @@ func TestSearchRejectsBadRequests(t *testing.T) {
 		{"empty", Request{Path: dir}, errBadRequest, msgSearchEmpty},
 		{"bad type", Request{Path: dir, FilterType: "bogus"}, errBadRequest, msgBadSearch},
 		{"negative size", Request{Path: dir, MinSize: -1}, errBadRequest, msgBadSearch},
+		{"negative max", Request{Path: dir, MaxSize: -1}, errBadRequest, msgBadSearch},
 		{"size range", Request{Path: dir, MinSize: 10, MaxSize: 5}, errBadRequest, msgBadSearch},
+		{"explicit zero size range", Request{Path: dir, MinSize: 1, MaxSizeSet: true}, errBadRequest, msgBadSearch},
 		{"date range", Request{Path: dir, ModifiedAfter: 20, ModifiedBefore: 10}, errBadRequest, msgBadSearch},
 		{"missing root", Request{Path: filepath.Join(dir, "missing"), Query: "x"}, errReadFailed, msgCouldNotOpenFolder},
 		{"file root", Request{Path: file, Query: "x"}, errReadFailed, msgCouldNotOpenFolder},

@@ -6,6 +6,7 @@ import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
 const Session = require("./session.js");
+const Search = require("./search.js");
 
 {
     assert.equal(Session.parse(""), null);
@@ -53,6 +54,28 @@ const Session = require("./session.js");
     assert.equal(restored.tabs[0].selectionAnchor, state.tabs[0].selectionAnchor);
     assert.equal(restored.tabs[1].searchActive, false);
     assert.equal(restored.tabs[1].searchBarOpen, false);
+}
+
+// Saved filters keep an explicit zero maximum and still count as a search.
+{
+    const restored = Session.parse(JSON.stringify({
+        version: 1,
+        activeTabId: 1,
+        tabs: [{
+            id: 1,
+            path: "/a",
+            searchText: "",
+            searchBarOpen: true,
+            searchActive: true,
+            searchFilters: { type: "any", minSize: "", maxSize: "0", date: "any", content: "" }
+        }]
+    }));
+    assert.equal(restored.tabs[0].searchActive, true);
+    assert.equal(restored.tabs[0].searchFilters.maxSize, "0");
+    const fields = Search.request(restored.tabs[0].searchText,
+        restored.tabs[0].searchFilters, false, 0);
+    assert.equal(fields.maxSize, 0);
+    assert.equal(fields.maxSizeSet, true);
 }
 
 {

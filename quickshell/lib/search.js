@@ -70,12 +70,14 @@ function request(query, filters, showHidden, nowMs) {
     if (dateFilters.indexOf(date) < 0) return null;
     var minSize = parseSizeMB(f.minSize);
     var maxSize = parseSizeMB(f.maxSize);
+    var maxText = String(f.maxSize === undefined || f.maxSize === null ? "" : f.maxSize).trim();
+    var hasMax = maxText !== "";
     if (minSize < 0 || maxSize < 0) return null;
-    if (maxSize > 0 && minSize > maxSize) return null;
+    if (hasMax && minSize > maxSize) return null;
     var modifiedAfter = dateFloor(date, typeof nowMs === "number" ? nowMs : Date.now());
-    if (q === "" && content === "" && type === "any" && minSize === 0 && maxSize === 0 && modifiedAfter === 0)
+    if (q === "" && content === "" && type === "any" && minSize === 0 && !hasMax && modifiedAfter === 0)
         return null;
-    return {
+    var fields = {
         query: q,
         content: content,
         filterType: type,
@@ -84,6 +86,10 @@ function request(query, filters, showHidden, nowMs) {
         modifiedAfter: modifiedAfter,
         showHidden: !!showHidden
     };
+    // Older requests always carried maxSize: 0, so only an explicit flag
+    // makes zero a real zero-byte maximum on the backend.
+    if (hasMax) fields.maxSizeSet = true;
+    return fields;
 }
 
 // ── a search kept under a name ──

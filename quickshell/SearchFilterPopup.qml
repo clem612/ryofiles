@@ -59,13 +59,15 @@ Popover {
 
     function applyNow() {
         applyTimer.stop();
-        const minSize = FileSearch.parseSizeMB(minSizeField.text);
-        const maxSize = FileSearch.parseSizeMB(maxSizeField.text);
+        const minRaw = minSizeField.text.trim();
+        const maxRaw = maxSizeField.text.trim();
+        const minSize = FileSearch.parseSizeMB(minRaw);
+        const maxSize = FileSearch.parseSizeMB(maxRaw);
         if (minSize < 0 || maxSize < 0) {
             popup.failure = I18n.tr("Enter sizes in MB as numbers, for example 1.5");
             return;
         }
-        if (maxSize > 0 && minSize > maxSize) {
+        if (maxRaw !== "" && minSize > maxSize) {
             popup.failure = I18n.tr("Maximum size must be at least minimum size");
             return;
         }

@@ -46,6 +46,7 @@ type Request struct {
 	FilterType     string    `json:"filterType,omitempty"`
 	MinSize        int64     `json:"minSize,omitempty"`
 	MaxSize        int64     `json:"maxSize,omitempty"`
+	MaxSizeSet     bool      `json:"maxSizeSet,omitempty"` // explicit maximum, including zero
 	ModifiedAfter  int64     `json:"modifiedAfter,omitempty"`
 	ModifiedBefore int64     `json:"modifiedBefore,omitempty"`
 	Content        string    `json:"content,omitempty"`

@@ -20,6 +20,23 @@ func TestParseRequest(t *testing.T) {
 	}
 }
 
+func TestParseSearchMaxSizePresence(t *testing.T) {
+	legacy, err := parseRequest(`{"id":1,"cmd":"search","path":"/tmp","maxSize":0}`)
+	if err != nil {
+		t.Fatalf("parse legacy: %v", err)
+	}
+	if legacy.MaxSize != 0 || legacy.MaxSizeSet {
+		t.Fatalf("legacy request = %+v", legacy)
+	}
+	explicit, err := parseRequest(`{"id":2,"cmd":"search","path":"/tmp","maxSize":0,"maxSizeSet":true}`)
+	if err != nil {
+		t.Fatalf("parse explicit: %v", err)
+	}
+	if explicit.MaxSize != 0 || !explicit.MaxSizeSet {
+		t.Fatalf("explicit request = %+v", explicit)
+	}
+}
+
 func TestParseRejectsBadJSONAndMissingCmd(t *testing.T) {
 	for _, line := range []string{`not json`, `{"id":1}`} {
 		if _, err := parseRequest(line); err == nil {
