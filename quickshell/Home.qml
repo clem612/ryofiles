@@ -63,7 +63,7 @@ Item {
     // ── what they say ──
     property var last: ({})          // { path, title, at, file, count, files, pictures }
     property var disk: null          // { total, free }
-    property var parts: []           // [{ name, path, size, files }]
+    property var parts: []           // [{ name, path, size, files, partial, error }]
     property var old: null           // { count, size, largest: [{ path, kind, size }] }
     property var lately: []          // [{ entry, when }]
     property bool today: true
@@ -161,13 +161,13 @@ Item {
             home._sized = Date.now();
             const found = [];
             const next = list => {
-                if (!list.length) return home.parts = found.filter(part => part.size > 0).sort((a, b) => b.size - a.size).slice(0, 4);
+                if (!list.length) return home.parts = found.sort((a, b) => b.size - a.size).slice(0, 4);
                 const [path, name] = list[0];
                 Backend.folderSize([path], sizes => {
-                    const got = sizes && sizes[0];
-                    if (got && !got.error) found.push({ name: name, path: path, size: got.size, files: got.files });
+                    const part = Plan.diskPart(name, path, sizes && sizes[0]);
+                    if (part) found.push(part);
                     next(list.slice(1));
-                });
+                }, () => next(list.slice(1)));
             };
             next(["Videos", "Pictures", "Downloads", "Documents", "Music", "Projects"].map(name => [home.root + "/" + name, name])
                 .concat([[home.root + "/.local/share/Steam/steamapps/common", I18n.tr("Games")]]));
@@ -437,6 +437,24 @@ Item {
             turn: 1
             property int picked: -1
             id: diskTile
+            function partName(part) {
+                const name = I18n.tr(part.name);
+                return part.partial ? I18n.tr("%1 (partial)").arg(name) : name;
+            }
+            function partSize(part) {
+                return Files.formatTotal({ state: part.partial ? "partial" : "exact", value: part.size }, s => I18n.tr(s));
+            }
+            function partialHint(part) {
+                return part.partial ? partName(part) + " · " + partSize(part) + ". " + I18n.tr(part.error) : "";
+            }
+            function partDetails(part) {
+                if (!part.path)
+                    return I18n.tr("%1 of apps, the system and other folders. Press again to see them.").arg(Files.formatSize(part.size));
+                if (!part.partial)
+                    return I18n.tr("%1 in %2 files. Press again to open it.").arg(Files.formatSize(part.size)).arg(part.files);
+                const counted = part.files === 1 ? I18n.tr("1 file counted") : I18n.tr("%1 files counted").arg(part.files);
+                return I18n.tr("%1, %2. %3. Press again to open it.").arg(partSize(part)).arg(counted).arg(I18n.tr(part.error));
+            }
             PaneTool {
                 objectName: "homeSpace"
                 visible: home.disk !== null
@@ -471,6 +489,7 @@ Item {
                         model: gauge.all
                         CutRect {
                             id: part
+                            objectName: "homeDiskBar-" + modelData.name
                             required property int index
                             required property var modelData
                             readonly property var span: gauge.spans[index] || ({ x: 0, w: 0 })
@@ -485,6 +504,12 @@ Item {
                             design: Lithic.style.shape === "round" ? "native" : ""
                             cut: Math.min(4, width / 4)
                             fill: over.containsMouse && !free ? Lithic.mix(modelData.ink, Lithic.white, 0.1) : modelData.ink
+                            Tooltip {
+                                parent: home
+                                anchorItem: part
+                                text: diskTile.partialHint(part.modelData)
+                                visible: !!part.modelData.partial && over.containsMouse
+                            }
                             MouseArea {
                                 id: over
                                 anchors.fill: parent
@@ -509,7 +534,15 @@ Item {
                         height: home.plan.line
                         hoverEnabled: true
                         focusPolicy: Qt.TabFocus
-                        Accessible.name: modelData.path ? I18n.tr("Open %1").arg(I18n.tr(modelData.name)) : I18n.tr("What fills it")
+                        objectName: "homeDiskRow-" + modelData.name
+                        Accessible.name: modelData.path ? I18n.tr("Open %1").arg(diskTile.partName(modelData)) : I18n.tr("What fills it")
+                        Accessible.description: diskTile.partialHint(modelData)
+                        Tooltip {
+                            parent: home
+                            anchorItem: share
+                            text: share.Accessible.description
+                            visible: !!share.modelData.partial && (share.hovered || share.visualFocus)
+                        }
                         onHoveredChanged: diskTile.picked = hovered ? index : -1
                         onClicked: modelData.path ? home.opened(modelData.path) : home.mapped("/")
                         HoverHandler { cursorShape: Qt.PointingHandCursor }
@@ -520,9 +553,11 @@ Item {
                                 anchors.left: parent.left
                                 anchors.leftMargin: 26
                                 horizontalAlignment: Text.AlignLeft
-                                width: Math.min(implicitWidth, parent.width - 26 - weight.width - 16)
+                                width: Math.max(0, Math.min(implicitWidth, parent.width - 26 - weight.width - 16))
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: share.modelData.path ? I18n.tr(share.modelData.name) : home.bars.length > 1 ? I18n.tr("Apps, the system and other folders") : I18n.tr("In use")
+                                objectName: "diskName"
+                                text: share.modelData.path ? diskTile.partName(share.modelData)
+                                    : home.bars.length > 1 ? I18n.tr("Apps, the system and other folders") : I18n.tr("In use")
                                 typeRole: "detail"
                                 font.pixelSize: 13
                                 inkRole: share.hovered ? "fg" : "fg2"
@@ -533,7 +568,8 @@ Item {
                                 anchors.right: parent.right
                                 anchors.rightMargin: 8
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: Files.formatSize(share.modelData.size)
+                                objectName: "diskSize"
+                                text: diskTile.partSize(share.modelData)
                                 typeRole: "monoSm"
                                 font.pixelSize: 11
                                 inkRole: "fg3"
@@ -553,18 +589,21 @@ Item {
                             required property var modelData
                             spacing: 6
                             Rectangle { width: 8; height: 8; color: parent.modelData.ink; anchors.verticalCenter: parent.verticalCenter }
-                            Label { text: I18n.tr(parent.modelData.name); typeRole: "detail"; font.pixelSize: 12; inkRole: "fg2" }
+                            Label {
+                                text: diskTile.partName(parent.modelData)
+                                typeRole: "detail"; font.pixelSize: 12; inkRole: "fg2"
+                            }
                         }
                     }
                 }
                 Item { width: 1; height: 7 }
                 Say {
+                    objectName: "homeDiskSay"
                     visible: !home.plan.lines
                     width: parent.width
                     readonly property var part: diskTile.picked >= 0 ? home.bars[diskTile.picked] : undefined
                     text: !part ? (home.parts.length ? I18n.tr("Press a colour to see what fills it.") : "")
-                        : part.path ? I18n.tr("%1 in %2 files. Press again to open it.").arg(Files.formatSize(part.size)).arg(part.files)
-                        : I18n.tr("%1 of apps, the system and other folders. Press again to see them.").arg(Files.formatSize(part.size))
+                        : diskTile.partDetails(part)
                 }
             }
         }

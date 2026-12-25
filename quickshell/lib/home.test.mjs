@@ -74,3 +74,31 @@ assert.ok(Home.shelf(1300, 400, 6).side > 180);
         if (room >= 2) assert.ok(got.folders + got.searches <= room && got.folders + got.searches === Math.min(room, folders + searches), `${folders} ${searches} ${room}`);
     }
 }
+
+// Home disk bar accepts partial folder totals when non-zero, marks them
+// partial with their pinned cause, and still drops completely unreadable/empty folders.
+{
+    assert.equal(Home.diskPart("Videos", "/home/u/Videos", null), null);
+    assert.equal(Home.diskPart("Videos", "/home/u/Videos", { size: 0, files: 0, folders: 0, valid: true }), null);
+    assert.equal(Home.diskPart("Videos", "/home/u/Videos", {
+        size: 0, files: 0, folders: 0, valid: false, error: "Could not read that file"
+    }), null);
+    assert.deepEqual(Home.diskPart("Pictures", "/home/u/Pictures", {
+        size: 8192, files: 4, folders: 1, valid: true, error: ""
+    }), {
+        name: "Pictures", path: "/home/u/Pictures", size: 8192, files: 4, partial: false, error: ""
+    });
+    assert.deepEqual(Home.diskPart("Downloads", "/home/u/Downloads", {
+        size: 4096, files: 2, folders: 0, valid: false, error: "Some folder contents could not be read"
+    }), {
+        name: "Downloads", path: "/home/u/Downloads", size: 4096, files: 2, partial: true,
+        error: "Some folder contents could not be read"
+    });
+    // Older backends that only send error without valid still keep non-zero bytes as partial.
+    assert.deepEqual(Home.diskPart("Music", "/home/u/Music", {
+        size: 1024, files: 1, folders: 0, error: "Some folder contents could not be read"
+    }), {
+        name: "Music", path: "/home/u/Music", size: 1024, files: 1, partial: true,
+        error: "Some folder contents could not be read"
+    });
+}

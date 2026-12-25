@@ -46,6 +46,44 @@ ShellRoot {
                 return seen;
             }
 
+            function checkDisk(home) {
+                // Show the detailed rows first, then press the same segment in the compact chart.
+                main.Window.window.height = 1080;
+                const musicPart = () => home.parts.find(part => part.name === "Music");
+                tryVerify(() => musicPart() !== undefined, 4000, "Music should appear on Home disk bar");
+                compare(musicPart().partial, true);
+                compare(musicPart().size, 6);
+                compare(musicPart().files, 1);
+                compare(musicPart().error, "Some folder contents could not be read");
+                verify(!home.parts.some(part => part.name === "Videos"), "unreadable top folder should stay omitted");
+                const disk = findChild(home, "home-disk");
+                const barIndex = home.bars.findIndex(bar => bar.name === "Music");
+                verify(barIndex >= 0);
+                tryVerify(() => home.plan.lines > barIndex);
+                const row = findChild(disk, "homeDiskRow-Music");
+                verify(row && row.visible);
+                const lower = I18n.tr("At least %1 B").arg(6);
+                const cause = I18n.tr(musicPart().error);
+                compare(findChild(row, "diskName").text, I18n.tr("%1 (partial)").arg(I18n.tr("Music")));
+                compare(findChild(row, "diskSize").text, lower);
+                verify(row.Accessible.description.includes(cause));
+                const exact = findChild(disk, "homeDiskRow-Pictures");
+                compare(findChild(exact, "diskSize").text, "263 B");
+
+                main.Window.window.height = 570;
+                const say = findChild(disk, "homeDiskSay");
+                tryVerify(() => say.visible && home.plan.lines === 0);
+                const bar = findChild(disk, "homeDiskBar-Music");
+                mouseMove(bar);
+                tryVerify(() => bar.grown > 1);
+                mouseClick(bar);
+                tryCompare(disk, "picked", barIndex);
+                verify(say.text.includes(lower) && say.text.includes(cause), say.text);
+                verify(say.text.includes(I18n.tr("1 file counted")), say.text);
+                mouseClick(bar);
+                tryCompare(main, "currentPath", musicPart().path);
+            }
+
             function test_home() {
                 const root = Quickshell.env("HOME");
                 const home = findChild(main, "home");
@@ -53,6 +91,15 @@ ShellRoot {
                 const look = findChild(main, "look"), text = findChild(main, "textPane");
                 const pane = findChild(main, "previewPane");
 
+                const language = Quickshell.env("HOME_LANGUAGE");
+                tryVerify(() => I18n.lang === language && main.LayoutMirroring.enabled === (language === "ar"));
+
+                if (Quickshell.env("HOME_PHASE") === "partial") {
+                    checkDisk(home);
+                    console.log("Home passed (partial)");
+                    Qt.quit();
+                    return;
+                }
                 // 1. Home opens on the overview: the folders that are there, and no
                 // word about those that are not.
                 verify(main.overview && home.visible);

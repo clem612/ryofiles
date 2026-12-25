@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Home now marks incomplete folder sizes.** When Ryofiles can read only
+  part of a folder, its disk bar shows the bytes counted as “At least …”.
+  Hover over the colour or row for an explanation. Folders with no readable
+  bytes stay off the bar.
 - **Keep failed folders out of navigation history.** Back and Forward only
   remember folders that opened successfully, so a missing or unreadable path
   leaves your current folder, selection and forward history alone. Rapid

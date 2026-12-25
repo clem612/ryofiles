@@ -102,6 +102,23 @@ did not follow all of them.
   changelog entry, and verify it on a running system before proposing it.
 - Do not push until the maintainer says to.
 
+## Current state of the Ryoku fork, 2026-12-26
+
+The Home follow-up to `7cc609b` is complete on
+`rebase/on-ryoku-dev-unstable-dev`. Home ranks folders by readable bytes
+and keeps up to four positive totals. Partial results show an unrounded
+lower bound, with the cause available on hover and in the compact caption.
+A failed request no longer stops the scan of later folders.
+
+The Go suites and vet, backend race tests, all 41 Node files and all eight
+style and mode combinations of `tests/home.sh` passed. Its two fixtures
+run in both directions using a test language index. The isolated style
+gate needs the same language index via `RYOKU_I18N_DIR` in its QML launcher.
+The chart passed under private Weston in Lithic and Material dark in both
+directions using source and installed files. The installed launcher at
+`/nix/store/zk4rgsbm8zmq0aph6ggzkg9ixphyaf7d-ryofiles-0.36.1` passed its
+smoke check. The directory watch port `6427be3` remains separate.
+
 ## Current state of the Ryoku fork, 2026-12-25
 
 Upstream `c60207b` (keep failed folders out of navigation history) is ported

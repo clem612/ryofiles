@@ -90,4 +90,21 @@ function fit(folders, searches, room) {
     return { folders: Math.max(0, Math.min(folders, room - found)), searches: found };
 }
 
-if (typeof module !== "undefined" && module.exports) module.exports = { shelf, tiles, hung, gap, head, line, fit };
+// One folder share for Home's disk bar. A partial walk keeps its readable byte
+// total (when non-zero) and marks itself incomplete so the tile never shows a
+// lower bound as an exact size.
+function diskPart(name, path, got) {
+    if (!got || typeof got.size !== "number" || got.size <= 0) return null;
+    var error = typeof got.error === "string" ? got.error : "";
+    var partial = got.valid === false || error !== "";
+    return {
+        name: name,
+        path: path,
+        size: got.size,
+        files: typeof got.files === "number" && got.files >= 0 ? got.files : 0,
+        partial: partial,
+        error: error
+    };
+}
+
+if (typeof module !== "undefined" && module.exports) module.exports = { shelf, tiles, hung, gap, head, line, fit, diskPart };
