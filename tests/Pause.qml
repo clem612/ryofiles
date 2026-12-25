@@ -66,16 +66,16 @@ ShellRoot {
                 tryCompare(main.Window.window, "active", true);
                 bar = findChild(main, "searchBar");
                 wait(400);
-                const WHOLE = 102000;
+                const WHOLE = 1000;
 
                 // 1. A big copy is paused by its button: it holds still and says so.
                 const a = copy("big", "D1");
                 let row = shown(a);
-                tryVerify(() => filesIn(home + "/D1/big") > 0);
+                tryVerify(() => filesIn(home + "/D1") > 0);
                 const stopper = findChild(row, "pauseTool");
                 verify(stopper.visible && stopper.accessibleName === "Pause");
                 mouseClick(stopper);
-                const held = holds(a, "D1/big");
+                const held = holds(a, "D1");
                 verify(held > 0 && held < WHOLE, "paused part way: " + held);
                 compare(findChild(row, "workStatus").text.slice(0, 6), "Paused");
                 compare(stopper.accessibleName, "Go on");
@@ -85,7 +85,7 @@ ShellRoot {
                 const b = copy("small", "D2");
                 tryVerify(() => filesIn(home + "/D2/small") === 3);
                 done(b);
-                compare(filesIn(home + "/D1/big"), held);
+                compare(filesIn(home + "/D1"), held);
 
                 // 3. It goes on and ends right.
                 mouseClick(findChild(findChild(main, "work-" + a), "pauseTool"));

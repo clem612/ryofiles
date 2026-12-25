@@ -102,27 +102,40 @@ func restoreTrashItemWithHistory(ctx context.Context, path string, h *historyGua
 		return "", apiError(errBadTarget, msgNotInTrash)
 	}
 	defer unix.Close(sourceFd)
-	destFd, err := openDirNoSymlinks(realParent)
+	destDir, err := destRoot.Open(".")
 	if err != nil {
 		return "", apiError(errBadTarget, msgRestoreFolder)
 	}
-	defer unix.Close(destFd)
+	defer destDir.Close()
+	destFd := int(destDir.Fd())
 
 	if err := ctx.Err(); err != nil {
 		return "", apiError(errCancelled, msgCancelled)
 	}
 
 	restored := original
+	if apiErr := beginPublication(ctx); apiErr != nil {
+		return "", apiErr
+	}
 	if err := h.check(sourceFd, relative); err != nil {
 		return "", err
 	}
 	err = renameNoReplaceAt(sourceFd, relative, destFd, originalName)
 	if err != nil && errors.Is(err, unix.EXDEV) {
-		moved, apiErr := moveAcrossDevicesWithHistory(ctx, clean, sourceFd, destRoot, originalName, original, h)
-		if apiErr != nil {
+		resumeTransfer(ctx)
+		source, err := transferStampAt(sourceFd, relative)
+		if err != nil {
+			return "", classifyOpError(err)
+		}
+		dest := &transferDestination{root: destRoot, dir: destDir, parent: realParent, name: originalName}
+		if err := h.check(sourceFd, relative); err != nil {
+			return "", err
+		}
+		record := &copyRecord{name: relative, src: source}
+		if apiErr := record.stageAndPublish(ctx, sourceFd, dest, true); apiErr != nil {
 			return "", apiErr
 		}
-		restored = moved
+		h.published(dest, record.dst)
 	} else if err != nil {
 		return "", renameError(err)
 	}

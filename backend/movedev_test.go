@@ -145,23 +145,18 @@ func TestRemoveTreeAtRefusesLockedParent(t *testing.T) {
 	}
 	writeTestFile(t, filepath.Join(sub, "inner", "f.txt"), "x")
 
-	parentFd, err := unix.Open(dir, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer unix.Close(parentFd)
-
+	forceExdev(t)
+	target := t.TempDir()
+	t.Cleanup(func() { _ = os.Chmod(filepath.Join(target, "sub"), 0o700) })
 	lockFolder(t, sub)
-	copied := map[string]copiedStamp{}
-	for _, rel := range []string{"sub", "sub/inner", "sub/inner/f.txt"} {
-		var stat unix.Stat_t
-		if err := unix.Lstat(filepath.Join(dir, rel), &stat); err != nil {
-			t.Fatal(err)
-		}
-		copied[rel] = stampOf(&stat)
+	if _, err := moveEntry(testCtx, sub, target); err == nil || err.Message != msgMoveCopyLeftOriginal {
+		t.Fatalf("removal inside a write-protected folder: %v", err)
 	}
-	if err := removeCopiedAt(parentFd, "sub", "sub", copied); err == nil {
-		t.Fatal("removal inside a write-protected folder succeeded")
+	if _, err := os.Stat(filepath.Join(target, "sub", "inner", "f.txt")); err != nil {
+		t.Fatal("failed removal lost the durable copy")
+	}
+	if _, err := os.Stat(sub); err != nil {
+		t.Fatal("failed removal did not restore the remaining source")
 	}
 }
 

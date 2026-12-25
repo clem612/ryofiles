@@ -102,6 +102,10 @@ moment in the app's day, so it gets the strictest rules.
   that is taken is always asked about. Drops from another app show the same menu and confirm every source path and
   destination before running; the drag protocol from other apps is accepted as
   copy-only, and drags out of Ryofiles offer copy only.
+- Preserve hard links within a single staged tree, including Restore.
+  Refuse publication when the destination cannot preserve that relationship.
+  Check the pinned inode and exact change in link count after creating or
+  removing a shared name. Use the observed change time for the next check.
 - Cancellation reports what actually happened. Stopping during a copy
   leaves the source intact and says cancelled; a copy that fully landed
   always proceeds to its removal, because stopping there would silently

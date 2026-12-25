@@ -64,7 +64,8 @@ func handleCommand(ctx context.Context, req Request, h *historyGuard) (any, *API
 	case "createFile", "createFolder", "createDocument":
 		return createEntryWithHistory(req, h)
 	case "copy":
-		return copyEntryWithHistory(ctx, req.Path, req.Target, req.Conflict, req.Name, h)
+		full, _, _, apiErr := transferEntry(ctx, req.Path, req.Target, false, false, req.Conflict, req.Name, h)
+		return full, apiErr
 	case "listArchive":
 		return listArchive(ctx, req.Path)
 	case "extract":
@@ -92,7 +93,7 @@ func handleCommand(ctx context.Context, req Request, h *historyGuard) (any, *API
 	case "link":
 		return linkEntryWithHistory(req.Path, req.Target, h)
 	case "move":
-		full, source, crossDevice, apiErr := moveEntryWithHistory(ctx, req.Path, req.Target, req.NoCrossDevice, req.Conflict, req.Name, h)
+		full, source, crossDevice, apiErr := transferEntry(ctx, req.Path, req.Target, true, req.NoCrossDevice, req.Conflict, req.Name, h)
 		if apiErr != nil {
 			return nil, apiErr
 		}

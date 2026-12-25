@@ -57,6 +57,9 @@ than fixed ad hoc.
   numbered name) and Replace, which moves the existing item to Trash first. Files
   up to 256 MB are read to say whether both are the same.
   Link conflicts still refuse with the existing-name message.
+- Ryofiles preserves hard links within one transferred folder. Separate
+  selections are independent transfers. A name outside the folder stays
+  on its original filesystem and cannot share the new file across disks.
 - Copy and move have no detailed progress dialog with pause and resume. The
   bar at the foot shows running work and can stop it.
 - There is no bulk rename, duplicate, open-with chooser or

@@ -104,26 +104,30 @@ did not follow all of them.
 
 ## Current state of the Ryoku fork, 2026-12-25
 
-Upstream `7eda6b3` (Undo and Redo replaced-file identity guard) is ported in
-the working tree on `rebase/on-ryoku-dev-unstable-dev` and awaits maintainer
-hand testing before commit. `backend/history.go` verifies `statx` device,
-inode, file type and birth time on `history` replay and returns `historyId`,
-`historySourceId`, and `historyIds` on `recordHistory` requests, covering
-both upstream operations and the fork's `renameAll`, `extract`, `compress`,
-`shrink`, and `recipe` steps. `_applyRecipe` propagates newly created
-`historyId`s across steps within a single Redo run while keeping replacement
-checks intact for untouched files. Verified with `backend` and `updater` Go
-tests/vet (`-count=1`, `-race`), all 41 Node tests, all 8 style/mode
-combinations of `tests/undo-redo.sh`, `tests/recipe.sh`, `tests/names.sh`,
-`tests/archive.sh`, `tests/conflict.sh`, `tests/permissions-edit.sh`,
-`tests/file-creation.sh`, `tests/old-backend.sh`, private headless Weston
-Wayland verification, and `./install.sh`. Nothing was pushed.
+Upstream `584f770` (preserve hard links in folder transfers) is ported in the
+working tree on `rebase/on-ryoku-dev-unstable-dev` and awaits maintainer hand
+testing before commit. Folder copy, cross-device move, and cross-device Trash
+restore now run through the staged transfer pipeline (`backend/transfer*.go`,
+`backend/copy_tree.go`, `backend/copy_metadata.go`, `backend/move_cleanup.go`,
+`backend/transfer_hardlink.go`), preserving hard links inside a staged tree,
+verifying metadata/xattrs/ACLs, checking link-count and `ctime` transitions,
+and staging replacements before `gio trash`. Fork `waitWhilePaused`,
+`measure`/byte progress, `staysInFolder` undo names, and `msgReplaceHoldsSource`
+are preserved; `tests/transfer_cancel_test.go` drains `id: 0` progress events
+on the wire, and `tests/Pause.qml` / `tests/pause.sh` inspect the staging
+folder during copy with 1,000 files (~3s under per-file `fsync`). Verified
+with `backend` Go tests (`-count=1`, `-count=1 -race`, `go vet`), `updater`
+tests/vet, `tests/transfer-storage.sh`, all 41 Node tests, `tests/undo-redo.sh`,
+`tests/conflict.sh`, `tests/pause.sh`, `tests/file-gestures.sh`,
+`tests/recipe.sh`, private headless Weston Wayland verification, and `./install.sh`. Nothing was pushed.
 
-Earlier on `rebase/on-ryoku-dev-unstable-dev`: upstream fixes RF-QA-016,
-RF-QA-017 and RF-QA-021 are ported; RF-QA-020 (`091952f`) is at `b3b47b5`
-with `tests/BackendExitRecovery.qml` and `tests/backend-exit-recovery.sh`
-adapted to the fork's `Paper`/`FindBar` layout, leaving `stage`, its watch,
-the git command guard and `saveText` intact.
+Earlier on `rebase/on-ryoku-dev-unstable-dev`: upstream `7eda6b3` (Undo and
+Redo replaced-file identity guard) is committed at `63ed5c8`; upstream fixes
+RF-QA-016, RF-QA-017 and RF-QA-021 are ported; RF-QA-020 (`091952f`) is at
+`4e778af` with `tests/BackendExitRecovery.qml` and
+`tests/backend-exit-recovery.sh` adapted to the fork's `Paper`/`FindBar`
+layout, leaving `stage`, its watch, the git command guard and `saveText`
+intact.
 
 ## Current state of the Ryoku fork, 2026-12-24
 

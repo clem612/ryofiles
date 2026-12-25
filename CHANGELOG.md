@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Preserve hard links and stage folder transfers safely.** Copying, moving
+  across disks, or restoring a folder across disks now stages the tree in a
+  private directory, preserves hard-linked names inside that tree, checks
+  permissions and extended attributes before publishing, and refuses partial
+  publication or unsafe replacements.
+
 - **Protect Undo and Redo against replaced files.** Ryofiles now checks each
   file's identity before undoing or redoing renames, moves, copies, links,
   Trash, Restore, permissions, batch renames, extracts, compresses, image

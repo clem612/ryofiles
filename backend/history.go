@@ -119,6 +119,15 @@ func (h *historyGuard) created(dir int, name string) {
 	}
 }
 
+func (h *historyGuard) published(d *transferDestination, landed fileStamp) {
+	if h != nil {
+		h.created(d.fd(), d.name)
+		if !landed.matchesAt(d.fd(), d.name) {
+			h.id = ""
+		}
+	}
+}
+
 func (h *historyGuard) createdPath(path string) {
 	if h != nil {
 		h.id = historyIDAt(unix.AT_FDCWD, path)

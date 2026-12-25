@@ -155,7 +155,7 @@ line failed: a documented limit is not a bug.
 - [ ] Copy one file and paste it into another folder
 - [ ] Copy several files and paste them together
 - [ ] Copy a folder with subfolders
-- [ ] Copy between two disks
+- [ ] Copy a folder between two disks. Linked names inside the copy must still share edits. The original must stay unchanged.
 - [ ] Cancel a large copy; nothing half-written remains
 - [ ] A read-only destination names the cause
 - [ ] A full disk names the cause
@@ -164,7 +164,7 @@ line failed: a documented limit is not a bug.
 
 - [ ] Cut and paste one file into another folder
 - [ ] Cut and paste a group
-- [ ] Move between two disks; the source is removed only after the copy lands
+- [ ] Move a folder between disks with two hard links and a third in a subfolder. All three names must share the destination file, the source must disappear only after success and any outside link must retain the original data.
 - [ ] Cut and paste into the same folder says the items are already there
 - [ ] A failed move leaves the source in place and names the cause
 

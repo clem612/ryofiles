@@ -30,6 +30,8 @@ type activeRequest struct {
 	cancelable bool
 	kind       string
 	gate       *pauseGate // nil for work that cannot pause
+	phaseMu    sync.Mutex
+	committing bool
 }
 
 // cancelableCommand lists commands whose work checks the request context.
@@ -207,10 +209,12 @@ func (s *server) handleCancel(req Request) {
 	stopped := false
 	if value, ok := s.active.Load(req.CancelID); ok {
 		if entry, ok := value.(*activeRequest); ok {
-			stopped = entry.cancelable
-			if entry.cancel != nil {
+			entry.phaseMu.Lock()
+			stopped = entry.cancelable && !entry.committing
+			if !entry.committing && entry.cancel != nil {
 				entry.cancel()
 			}
+			entry.phaseMu.Unlock()
 		}
 	}
 	// OB-011: a cancel reply states whether work was actually stopped.
@@ -370,6 +374,10 @@ func serve(in io.Reader, out io.Writer, handle func(context.Context, Request) (a
 			if pausableCommand(req.operation()) {
 				jobCtx = withPause(jobCtx)
 				entry.gate = pauseOf(jobCtx)
+			}
+			switch req.operation() {
+			case "copy", "move", "restoreTrashItem":
+				jobCtx = context.WithValue(jobCtx, transferPhaseKey{}, entry)
 			}
 			// F2: a reused id must not overwrite a running request's cancel
 			// function. Refuse it instead of losing access to the first job.

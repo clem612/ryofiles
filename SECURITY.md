@@ -2410,6 +2410,27 @@ Verified with `go test -count=1 ./...`, `go test -count=1 -race ./...`,
 `file-creation.sh`, `old-backend.sh`), and a private headless Weston Wayland
 run of `tests/UndoRedo.qml`.
 
+### 2026-12-25, staged transfers and hard link preservation (`584f770`)
+
+- Replaced the un-staged `operations.go` copy/move tree walkers with the staged
+  transfer pipeline (`backend/transfer*.go`, `backend/copy_tree.go`,
+  `backend/copy_metadata.go`, `backend/move_cleanup.go`,
+  `backend/transfer_hardlink.go`) across `copy`, `move`, and cross-device
+  `restoreTrashItem`.
+- Preserves hard links within a single staged tree via `linkat` from a pinned
+  `openat2` descriptor under the private stage and re-verifies exact link-count
+  and `ctime` transitions (`afterLinkChange`) on both creation and cleanup.
+- Stages replacements before calling `gio trash` and marks publication
+  non-cancellable at the `beginPublication` cutoff (`serve.go`), rolling back
+  only a Trash item verified against its recorded inode and `.trashinfo`.
+- Preserved fork `waitWhilePaused`, `measure`/byte-progress reporting,
+  `staysInFolder` undo destination names, and `msgReplaceHoldsSource`.
+
+Verified with `backend` Go tests (`-count=1`, `-count=1 -race`, `go vet`),
+`updater` Go tests/vet, `tests/transfer-storage.sh`, all 41 Node tests,
+QML transfer/undo tests (`undo-redo.sh`, `conflict.sh`, `pause.sh`,
+`file-gestures.sh`, `recipe.sh`), and private headless Weston Wayland testing.
+
 ## Still open after the 2026-11-29 pass
 
 - inotify watches only the folder currently open (not Trash or subfolders);

@@ -89,12 +89,17 @@ func TestCopyUsesPinnedDirectoryFd(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	root, err := os.OpenRoot(destination)
+	destFd, err := openDirNoSymlinks(destination)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer root.Close()
-	if _, err := copyPathAt(testCtx, fd, "file.txt", root, "file.txt", &copyLog{copied: map[string]copiedStamp{}}); err != nil {
+	defer unix.Close(destFd)
+	stamp, err := transferStampAt(fd, "file.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := &copyRecord{name: "file.txt", src: stamp}
+	if err := record.copyAt(testCtx, fd, destFd, "file.txt", "file.txt", nil); err != nil {
 		t.Fatalf("copy through pinned fd failed: %v", err)
 	}
 	data, err := os.ReadFile(filepath.Join(destination, "file.txt"))

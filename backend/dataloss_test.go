@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 // A move to another disk copies first. What lands in the source meanwhile was
@@ -25,13 +27,16 @@ func TestMoveAcrossDevicesKeepsWhatArrivedMeanwhile(t *testing.T) {
 	}
 	writeTestFile(t, filepath.Join(source, "a.txt"), "a")
 	writeTestFile(t, filepath.Join(source, "edited.txt"), "before")
-	original := syncDestination
-	syncDestination = func(root *os.Root) error {
-		writeTestFile(t, filepath.Join(source, "late-download.txt"), "late")
-		writeTestFile(t, filepath.Join(source, "edited.txt"), "after the copy")
-		return nil
-	}
-	t.Cleanup(func() { syncDestination = original })
+	final := filepath.Join(target, "folder")
+	acted := false
+	hookTransferSync(t, func(fd int) error {
+		if _, err := os.Stat(final); !acted && err == nil {
+			acted = true
+			writeTestFile(t, filepath.Join(source, "late-download.txt"), "late")
+			writeTestFile(t, filepath.Join(source, "edited.txt"), "after the copy")
+		}
+		return unix.Fsync(fd)
+	})
 
 	_, apiErr := moveEntry(testCtx, source, target)
 	if apiErr == nil || apiErr.Message != msgMoveCopyLeftOriginal {
@@ -42,8 +47,8 @@ func TestMoveAcrossDevicesKeepsWhatArrivedMeanwhile(t *testing.T) {
 			t.Fatalf("%s = %q, %v: a file the copy never read was deleted", name, body, err)
 		}
 	}
-	if _, err := os.Lstat(filepath.Join(source, "a.txt")); !os.IsNotExist(err) {
-		t.Fatal("a copied file stayed behind")
+	if body, err := os.ReadFile(filepath.Join(final, "edited.txt")); err != nil || string(body) != "before" {
+		t.Fatalf("published edited.txt = %q, %v", body, err)
 	}
 }
 
@@ -138,9 +143,10 @@ func TestLongJobsLeaveBrowsingFree(t *testing.T) {
 // item it was going to replace.
 func TestStoppedReplacePutsTheOldItemBack(t *testing.T) {
 	for _, move := range []bool{false, true} {
-		home, trash := trashTestHome(t)
+		forbidTrash(t)
 		forceExdev(t)
-		source, target := filepath.Join(home, "file.txt"), filepath.Join(home, "target")
+		dir := t.TempDir()
+		source, target := filepath.Join(dir, "file.txt"), filepath.Join(dir, "target")
 		if err := os.Mkdir(target, 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -148,10 +154,13 @@ func TestStoppedReplacePutsTheOldItemBack(t *testing.T) {
 		existing := filepath.Join(target, "file.txt")
 		writeTestFile(t, existing, "old")
 		ctx, stop := context.WithCancel(context.Background())
-		useFakeGio(t, func(context.Context, ...string) error {
-			defer stop()
-			writeTrashInfo(t, trash, "file.txt", "[Trash Info]\nPath="+existing+"\nDeletionDate=2026-12-22T10:00:00\n")
-			return os.Rename(existing, filepath.Join(trash, "file.txt"))
+		cancelled := false
+		hookTransferSync(t, func(fd int) error {
+			if !cancelled {
+				cancelled = true
+				stop()
+			}
+			return unix.Fsync(fd)
 		})
 
 		var apiErr *APIError
