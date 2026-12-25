@@ -173,7 +173,10 @@ var kindByExtension = map[string]Kind{
 	".rar": KindArchive, ".xz": KindArchive, ".zst": KindArchive, ".bz2": KindArchive,
 	".tgz": KindArchive, ".tbz2": KindArchive, ".txz": KindArchive, ".tzst": KindArchive,
 	".lz4": KindArchive, ".lzma": KindArchive, ".cab": KindArchive, ".cpio": KindArchive,
-	".pdf": KindDocument,
+	".pdf": KindDocument, ".doc": KindDocument, ".docx": KindDocument,
+	".xls": KindDocument, ".xlsx": KindDocument, ".ppt": KindDocument,
+	".pptx": KindDocument, ".odt": KindDocument, ".ods": KindDocument,
+	".odp": KindDocument, ".rtf": KindDocument,
 }
 
 // kindOf is pure: no filesystem calls, no MIME database, no stat. A link is

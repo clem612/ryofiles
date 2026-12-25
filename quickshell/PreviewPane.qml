@@ -72,7 +72,7 @@ Item {
     readonly property int previewSize: pane.wide ? pane.wideSize : 512
     onPreviewSizeChanged: if (pane.hasPreview) pane.reloadPreview()
     readonly property bool single: pane.path !== "" && pane.entry !== null
-    readonly property bool hasPreview: pane.single && Prefetch.eligible(pane.entry.kind)
+    readonly property bool hasPreview: pane.single && Prefetch.eligible(pane.entry.kind, pane.entry.name || pane.path)
     readonly property string placeholder: {
         if (pane.selectedCount > 1)
             return I18n.tr("%1 chosen").arg(pane.selectedCount);
@@ -179,7 +179,7 @@ Item {
         // Read path and entry directly: derived bindings such as single and
         // hasPreview can still be stale while a change handler is running.
         if (pane.path === "" || pane.entry === null
-            || !Prefetch.eligible(pane.entry.kind))
+            || !Prefetch.eligible(pane.entry.kind, pane.entry.name || pane.path))
             return;
         const ticket = { dead: false };
         pane._thumbTicket = ticket;
@@ -238,7 +238,7 @@ Item {
         id: head
         visible: pane.wide
         width: parent.width
-        glyph: pane.place ? "folder" : pane.single ? Files.glyphFor(pane.entry.kind) : "select_all"
+        glyph: pane.place ? "folder" : pane.single ? Files.glyphFor(pane.entry.kind, pane.entry.name) : "select_all"
         title: pane.place ? pane.place.title : pane.single ? Files.basename(pane.path) : pane.placeholder
         caption: pane.order
         expandable: pane.previewFile !== ""
@@ -335,7 +335,7 @@ Item {
                         height: 112
                         width: height * shape
                         imageSize: 150
-                        iconName: Files.iconFor(modelData.kind)
+                        iconName: Files.iconFor(modelData.kind, modelData.name || modelData.path)
                     }
                 }
 
@@ -481,7 +481,7 @@ Item {
                         HoverHandler { cursorShape: Qt.PointingHandCursor }
                         background: CutRect { cut: 6; fill: fresh.hovered ? Tone.warmed : "transparent"; FocusRing { anchors.fill: parent; anchors.margins: -outset; keyboardFocusVisible: fresh.visualFocus; part: "row" } }
                         contentItem: Item {
-                            Glyph { anchors.left: parent.left; anchors.leftMargin: 8; anchors.verticalCenter: parent.verticalCenter; name: fresh.modelData.kind === "dir" ? "folder" : Files.glyphFor(fresh.modelData.kind); size: 16; ink: Lithic.fg3 }
+                            Glyph { anchors.left: parent.left; anchors.leftMargin: 8; anchors.verticalCenter: parent.verticalCenter; name: fresh.modelData.kind === "dir" ? "folder" : Files.glyphFor(fresh.modelData.kind, fresh.modelData.name || fresh.modelData.path); size: 16; ink: Lithic.fg3 }
                             Label {
                                 anchors.left: parent.left
                                 anchors.leftMargin: 32

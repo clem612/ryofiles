@@ -484,7 +484,7 @@ Flickable {
             const seen = Plan.span(board.plan.rows, top, top + tall);
             const want = i => {
                 const entry = board.entries[i];
-                if (!entry || !Prefetch.eligible(entry.kind)) return;
+                if (!entry || !Prefetch.eligible(entry.kind, entry.name || entry.path)) return;
                 const size = board.pictureSize(entry);
                 if (!Backend.thumbnailReady(entry.path, size) && !Backend.thumbnailPending(entry.path, size)) Backend.thumbnail(entry.path, size, 1, null);
             };

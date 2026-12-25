@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Include Word and Excel documents in Documents search.** Searching with the
+  Documents filter now finds created Word (`.docx`) and Excel (`.xlsx`) files
+  alongside PDFs and other Office formats with matching document icons, while
+  keeping PDF-only thumbnail decoding isolated from Office files.
 - **Return only empty files when the maximum search size is zero.** Setting
   Maximum size to 0 MB in the search filters now caps results at zero bytes,
   and a minimum size above zero is refused with an explanation instead of

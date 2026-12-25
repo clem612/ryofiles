@@ -2251,6 +2251,25 @@ Verified with `TestShrink*`, `recipe.test.mjs`, `history.test.mjs`,
 Verified with `conflict_test.go`, `ob009_test.go`, `tests/live-refresh.sh` and
 `tests/disk.sh`.
 
+### 2026-12-25, Office documents in search
+
+- `backend/model.go` maps Office document extensions (`.doc`, `.docx`, `.xls`,
+  `.xlsx`, `.ppt`, `.pptx`, `.odt`, `.ods`, `.odp`, `.rtf`) to `KindDocument`
+  in `kindByExtension`, so `search` with `filterType: "document"` includes
+  created Word and Excel files alongside PDFs. `decoderFor` in
+  `backend/thumbnails.go` stays restricted to `.pdf` (`pdftoppm`) and
+  media/still extensions, so Office extensions never reach
+  `sourceMatchesDecoder` or `pdftoppm` even when carrying PDF magic bytes.
+- `Prefetch.eligible(kind, nameOrPath)` in `quickshell/lib/prefetch.js` gates
+  document thumbnail requests on `.pdf`, and the fork's thumbnail call sites
+  pass each entry's name or path. `iconFor(kind, name)` and
+  `glyphFor(kind, name)` in `quickshell/lib/files.js` give Office document,
+  spreadsheet and presentation entries distinct icons and glyphs separate from
+  `application-pdf`. No new path authority, decoder or network code is added.
+
+Verified with backend tests, race tests, vet, updater tests, all Node tests,
+`tests/search.sh` with a pinned fake `pdftoppm` that must never see Office
+files, and offscreen plus native private Wayland checks in the fork styles.
 ### 2026-12-26, file jobs
 
 A model may now ask for changes through `ryofiles --ask mcp`. It gets read-only

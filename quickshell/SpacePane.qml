@@ -525,7 +525,7 @@ FocusScope {
                         anchors.left: parent.left
                         anchors.leftMargin: 18
                         y: 8
-                        name: !row.part || row.part.kind === "dir" ? "folder" : Files.glyphFor(row.part.kind)
+                        name: !row.part || row.part.kind === "dir" ? "folder" : Files.glyphFor(row.part.kind, row.part.name || row.part.path)
                         size: 17
                         ink: row.part ? root.inks[Space.groupOf(row.part)] : "transparent"
                     }

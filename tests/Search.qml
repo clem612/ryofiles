@@ -352,7 +352,70 @@ ShellRoot {
                     && !main.searchBarOpen);
                 verify(main.files.some(file => file.name === "report-deep.md"));
 
-                // 12. Exactly 500 matches is a complete result, not an
+                // 12. Documents type filter finds created Word and Excel files
+                //     alongside PDFs without treating Office documents as
+                //     PDF-thumbnail eligible.
+                tryVerify(() => main.watchedPath === subPath);
+                wait(300);
+                let createdDocs = 0;
+                Backend.operation("createDocument", { path: subPath, name: "draft.docx" }, (ok, code, msg) => {
+                    verify(ok, msg || code);
+                    createdDocs++;
+                });
+                Backend.operation("createDocument", { path: subPath, name: "budget.xlsx" }, (ok, code, msg) => {
+                    verify(ok, msg || code);
+                    createdDocs++;
+                });
+                tryVerify(() => createdDocs === 2);
+                tryVerify(() => main.files.some(file => file.name === "draft.docx")
+                    && main.files.some(file => file.name === "budget.xlsx"));
+
+                ask();
+                tryVerify(() => main.searchBarOpen && searchBar.visible);
+                openFilter();
+                compare(filterPopup.typeValues[9], "document");
+                typePicker.currentIndex = 9;
+                filterPopup.applyNow();
+                waitSearch(3);
+                verify(names().includes("brief.pdf"));
+                verify(names().includes("draft.docx"));
+                verify(names().includes("budget.xlsx"));
+                verify(!names().includes("report-deep.md"));
+                verify(!names().includes("photo.png"));
+
+                const docxEntry = main.searchResults.find(file => file.name === "draft.docx");
+                const xlsxEntry = main.searchResults.find(file => file.name === "budget.xlsx");
+                const pdfEntry = main.searchResults.find(file => file.name === "brief.pdf");
+                compare(docxEntry.kind, "document");
+                compare(xlsxEntry.kind, "document");
+                compare(pdfEntry.kind, "document");
+                compare(docxEntry.icon, "x-office-document");
+                compare(xlsxEntry.icon, "x-office-spreadsheet");
+                compare(pdfEntry.icon, "application-pdf");
+
+                main.Window.window.width = 1000;
+                tryVerify(() => !main.isCompact);
+                const previewPane = findChild(main, "previewPane");
+                verify(previewPane !== null);
+                main.selectedPaths = [docxEntry.path];
+                tryVerify(() => previewPane.entry && previewPane.entry.path === docxEntry.path);
+                compare(previewPane.hasPreview, false);
+                main.selectedPaths = [xlsxEntry.path];
+                tryVerify(() => previewPane.entry && previewPane.entry.path === xlsxEntry.path);
+                compare(previewPane.hasPreview, false);
+                main.selectedPaths = [pdfEntry.path];
+                tryVerify(() => previewPane.entry && previewPane.entry.path === pdfEntry.path);
+                compare(previewPane.hasPreview, true);
+
+                filterPopup.clearFilters();
+                closeFilter();
+                mouseClick(closeButton);
+                tryVerify(() => !main.searchBarOpen && !main.searchActive);
+                main.selectedPaths = [];
+                main.Window.window.width = 900;
+                tryVerify(() => main.isCompact);
+
+                // 13. Exactly 500 matches is a complete result, not an
                 //     incomplete one. The backend only truncates when it sees
                 //     an additional match or stops at the visited-entry cap.
                 main.navigate(root);
@@ -368,7 +431,7 @@ ShellRoot {
                 tryVerify(() => !main.searchBarOpen && !main.searchActive);
                 waitRestored();
 
-                // 13. Search is unavailable in Trash and says so.
+                // 14. Search is unavailable in Trash and says so.
                 main.navigate("trash:");
                 tryVerify(() => main.atTrash);
                 main.openSearchBar();

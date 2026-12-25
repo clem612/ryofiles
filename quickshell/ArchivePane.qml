@@ -187,7 +187,7 @@ FocusScope {
                     anchors.left: parent.left
                     anchors.leftMargin: 20
                     anchors.verticalCenter: parent.verticalCenter
-                    name: row.folder ? "folder" : Files.glyphFor(row.modelData.kind)
+                    name: row.folder ? "folder" : Files.glyphFor(row.modelData.kind, row.modelData.name || row.modelData.path)
                     size: 18
                     ink: row.picked ? Tone.selectInk : row.folder ? Tone.accent : Lithic.fg3
                 }

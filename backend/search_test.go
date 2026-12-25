@@ -108,6 +108,42 @@ func TestSearchTypeFilter(t *testing.T) {
 	}
 }
 
+func TestSearchDocumentsIncludesOfficeAndExcludesText(t *testing.T) {
+	dir := t.TempDir()
+	docNames := []string{
+		"report.pdf",
+		"draft.docx",
+		"legacy.doc",
+		"sub/budget.xlsx",
+		"sub/sheet.xls",
+		"slides.pptx",
+		"writer.odt",
+		"calc.ods",
+		"memo.rtf",
+	}
+	for _, rel := range docNames {
+		writeSearchFile(t, filepath.Join(dir, rel), []byte("doc"))
+	}
+	for _, other := range []string{"notes.txt", "table.csv", "photo.png"} {
+		writeSearchFile(t, filepath.Join(dir, other), []byte("other"))
+	}
+
+	docs, apiErr := searchFiles(context.Background(), Request{Path: dir, FilterType: "document"})
+	if apiErr != nil {
+		t.Fatal(apiErr)
+	}
+	names := searchNames(docs.Entries)
+	if len(names) != len(docNames) {
+		t.Fatalf("document count = %d, entries = %+v", len(names), docs.Entries)
+	}
+	for _, rel := range docNames {
+		entry, ok := names[rel]
+		if !ok || entry.Kind != KindDocument {
+			t.Fatalf("missing or wrong kind for %q: %+v", rel, entry)
+		}
+	}
+}
+
 func TestSearchSizeAndDateFilters(t *testing.T) {
 	dir := t.TempDir()
 	small := filepath.Join(dir, "small-report.txt")

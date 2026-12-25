@@ -187,7 +187,7 @@ Item {
                 anchors.centerIn: parent
                 opacity: tile.signed * tile.faded * (tile.carried ? 0.34 : tile.back)
                 sourceComponent: Glyph {
-                    name: preview.isFolder ? "folder" : Files.glyphFor(preview.baseKind)
+                    name: preview.isFolder ? "folder" : Files.glyphFor(preview.baseKind, tile.modelData ? tile.modelData.name : "")
                     size: Math.round(20 * Config.viewMetrics.labelSize / 14)
                     ink: tile.isSelected && !Tone.engraved ? Tone.rowOnInk : preview.isFolder ? Tone.accent : Lithic.fg2
                 }

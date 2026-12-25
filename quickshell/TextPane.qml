@@ -258,7 +258,7 @@ FocusScope {
     DrawerHead {
         id: head
         width: parent.width
-        glyph: root.entry ? root.covered ? "visibility_off" : Files.glyphFor(root.entry.kind) : ""
+        glyph: root.entry ? root.covered ? "visibility_off" : Files.glyphFor(root.entry.kind, root.entry.name || root.entry.path) : ""
         title: root.entry ? Files.fileName(root.entry) : ""
         marked: root.dirty
         caption: {

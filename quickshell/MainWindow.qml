@@ -3230,20 +3230,20 @@ DesignScope {
         const entry = besidePane.find(path);
         if (!entry || entry.kind !== "image" || !Config.openHere) return false;
         const tile = besidePane.tileOf(path);
-        look.entries = besidePane.rows.filter(file => Prefetch.eligible(file.kind));
+        look.entries = besidePane.rows.filter(file => Prefetch.eligible(file.kind, file.name || file.path));
         look.show(entry, tile ? tile.mapToItem(look, 0, 0, tile.width, tile.height) : null);
         return true;
     }
     // A picture as large as the window lets it be.
     function lookLarge(path) {
         const entry = window.findEntry(path);
-        if (!entry || !Prefetch.eligible(entry.kind)) return;
+        if (!entry || !Prefetch.eligible(entry.kind, entry.name || entry.path)) return;
         const view = window.detailsView ? fileDetails.rows : window.activeListing;
         const index = window.shownFiles.findIndex(file => file.path === path);
         const tile = index >= 0 ? view.itemAtIndex(index) : null;
         const from = previewPane.visible && previewPane.path === path ? previewPane.picture : tile;
         const at = from ? from.mapToItem(look, 0, 0, from.width, from.height) : null;
-        look.entries = window.shownFiles.filter(file => Prefetch.eligible(file.kind));
+        look.entries = window.shownFiles.filter(file => Prefetch.eligible(file.kind, file.name || file.path));
         look.show(entry, at);
     }
 

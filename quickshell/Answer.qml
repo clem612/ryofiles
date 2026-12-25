@@ -302,7 +302,7 @@ Item {
                                     imageSize: 92
                                     pictureSize: 180
                                     modelData: hit.modelData
-                                    iconName: Files.iconFor(hit.modelData.kind)
+                                    iconName: Files.iconFor(hit.modelData.kind, hit.modelData.name || hit.modelData.path)
                                     lifted: hit.hovered ? 1 : 0
                                     Behavior on lifted { NumberAnimation { duration: Tone.move; easing.type: Easing.OutBack } }
                                 }

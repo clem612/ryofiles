@@ -197,13 +197,57 @@ func TestDecoderAllowlist(t *testing.T) {
 	if decoderFor("/x/a.mp4") != "ffmpeg" {
 		t.Fatal("video decoder missing")
 	}
-	for _, name := range []string{"/x/a.txt", "/x/a.html", "/x/a.sh"} {
+	for _, name := range []string{
+		"/x/a.txt", "/x/a.html", "/x/a.sh",
+		"/x/a.docx", "/x/a.doc", "/x/a.xlsx", "/x/a.xls",
+		"/x/a.pptx", "/x/a.odt", "/x/a.ods", "/x/a.rtf",
+	} {
 		if decoderFor(name) != "" {
 			t.Errorf("unexpected decoder for %s", name)
 		}
 	}
 	if sandboxReady("sh") == nil {
 		t.Fatal("unknown decoder allowed")
+	}
+}
+
+func TestThumbnailsRejectOfficeDocumentsBeforePDFDecoder(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(dir, "cache"))
+	logPath := filepath.Join(dir, "pdftoppm.log")
+	fakePDF := filepath.Join(dir, "fake-pdftoppm")
+	writeTestFile(t, fakePDF, "#!/bin/sh\necho \"$@\" >> "+logPath+"\nexit 1\n")
+	if err := os.Chmod(fakePDF, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	oldBin := pdftoppmBin
+	pdftoppmBin = fakePDF
+	t.Cleanup(func() { pdftoppmBin = oldBin })
+
+	// Even an Office extension carrying PDF magic bytes must be refused before
+	// pdftoppm or sourceMatchesDecoder is reached.
+	cases := []struct {
+		name    string
+		content []byte
+	}{
+		{"word.docx", []byte("PK\x03\x04fake-docx")},
+		{"excel.xlsx", []byte("PK\x03\x04fake-xlsx")},
+		{"crafted.docx", []byte("%PDF-1.7\nfake\n")},
+		{"legacy.doc", []byte("doc")},
+		{"sheet.ods", []byte("ods")},
+		{"memo.rtf", []byte("{\\rtf1}")},
+	}
+	for _, tc := range cases {
+		path := filepath.Join(dir, tc.name)
+		if err := os.WriteFile(path, tc.content, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, apiErr := thumbnailFor(path, 128); apiErr == nil || apiErr.Code != errUnsupported {
+			t.Fatalf("thumbnailFor(%q) = %+v, want %s", tc.name, apiErr, errUnsupported)
+		}
+	}
+	if data, err := os.ReadFile(logPath); err == nil && len(data) > 0 {
+		t.Fatalf("pdftoppm ran for Office documents: %s", string(data))
 	}
 }
 

@@ -113,7 +113,7 @@ Item {
                         visible: leaf.page === null
                         x: 5 * art.u
                         y: 5 * art.u
-                        name: Files.glyphFor(card.modelData.kind)
+                        name: Files.glyphFor(card.modelData.kind, card.name)
                         size: Math.max(8, Math.round(15 * art.u))
                         renderType: Text.QtRendering
                         ink: card.prose ? Tone.paperFaint : Lithic.fg2

@@ -11,6 +11,11 @@ const { iconFor, detailFor, fileName, fileType, iconName, decorate, fileFolder, 
 assert.equal(iconFor("dir"), "folder");
 assert.equal(iconFor("link"), "emblem-symbolic-link");
 assert.equal(iconFor("image"), "image-x-generic");
+assert.equal(iconFor("document", "report.PDF"), "application-pdf");
+assert.equal(iconFor("document", "draft.docx"), "x-office-document");
+assert.equal(iconFor("document", "budget.xlsx"), "x-office-spreadsheet");
+assert.equal(iconFor("document", "slides.pptx"), "x-office-presentation");
+assert.equal(iconFor("document"), "application-pdf");
 assert.equal(iconFor("unknown"), "text-x-generic");
 assert.equal(detailFor("dir"), "Folder");
 assert.equal(detailFor("link"), "Link");
@@ -82,6 +87,11 @@ assert.equal(contentOpacity(false), 1);
     assert.equal(Files.ending("a.tar.gz"), "GZ");
     for (const name of ["README", ".bashrc", "a.verylongend"]) assert.equal(Files.ending(name), "");
     assert.equal(Files.glyphFor("audio"), "music_note");
+    assert.equal(Files.glyphFor("document", "report.PDF"), "picture_as_pdf");
+    assert.equal(Files.glyphFor("document", "draft.docx"), "description");
+    assert.equal(Files.glyphFor("document", "budget.xlsx"), "table_chart");
+    assert.equal(Files.glyphFor("document", "slides.pptx"), "slideshow");
+    assert.equal(Files.glyphFor("document"), "picture_as_pdf");
     assert.equal(Files.glyphFor("toString"), Files.glyphFor("file"));
 }
 

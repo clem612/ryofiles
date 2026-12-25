@@ -40,7 +40,7 @@ Item {
     // Visible tiles are served before the one row margin.
     property int priority: 0
 
-    readonly property bool needsGenerated: modelData && Prefetch.eligible(modelData.kind)
+    readonly property bool needsGenerated: modelData && Prefetch.eligible(modelData.kind, modelData.name || modelData.path)
     readonly property string thumbKey: keyFor(modelData, pictureSize)
     // A local copy of the decoded file. The shared map is not observed, so a
     // callback or the cache seeds this property instead of a live binding.
@@ -313,7 +313,7 @@ Item {
                 visible: leaf.page === null && !paper.awaited && preview.artKind !== "audio"
                 anchors.centerIn: parent
                 anchors.verticalCenterOffset: end.visible ? -end.height * 0.6 : 0
-                name: Files.glyphFor(preview.baseKind)
+                name: Files.glyphFor(preview.baseKind, preview.modelData ? preview.modelData.name : "")
                 size: Math.round(leaf.height * (preview.rich ? 0.3 : 0.62))
                 renderType: Text.QtRendering
                 ink: leaf.prose ? Tone.paperFaint : Lithic.fg3

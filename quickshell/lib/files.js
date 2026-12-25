@@ -45,15 +45,57 @@ var detailByKind = {
     file: "File"
 };
 
+var documentIcons = {
+    ".pdf": "application-pdf",
+    ".doc": "x-office-document",
+    ".docx": "x-office-document",
+    ".odt": "x-office-document",
+    ".rtf": "x-office-document",
+    ".xls": "x-office-spreadsheet",
+    ".xlsx": "x-office-spreadsheet",
+    ".ods": "x-office-spreadsheet",
+    ".ppt": "x-office-presentation",
+    ".pptx": "x-office-presentation",
+    ".odp": "x-office-presentation"
+};
+
+var documentGlyphs = {
+    ".pdf": "picture_as_pdf",
+    ".doc": "description",
+    ".docx": "description",
+    ".odt": "description",
+    ".rtf": "description",
+    ".xls": "table_chart",
+    ".xlsx": "table_chart",
+    ".ods": "table_chart",
+    ".ppt": "slideshow",
+    ".pptx": "slideshow",
+    ".odp": "slideshow"
+};
+
 function own(map, kind) {
     return Object.prototype.hasOwnProperty.call(map, kind) ? map[kind] : undefined;
 }
 
-function iconFor(kind) {
+function extensionOf(name) {
+    var text = String(name || "").toLowerCase();
+    var dot = text.lastIndexOf(".");
+    return dot >= 0 ? text.slice(dot) : "";
+}
+
+function iconFor(kind, name) {
+    if (kind === "document") {
+        var docIcon = own(documentIcons, extensionOf(name));
+        if (docIcon) return docIcon;
+    }
     return own(iconByKind, kind) || iconByKind.file;
 }
 
-function glyphFor(kind) {
+function glyphFor(kind, name) {
+    if (kind === "document") {
+        var docGlyph = own(documentGlyphs, extensionOf(name));
+        if (docGlyph) return docGlyph;
+    }
     return own(glyphByKind, kind) || glyphByKind.file;
 }
 
@@ -125,7 +167,8 @@ function decorate(entries) {
             path: entry.path,
             kind: entry.kind,
             linkKind: entry.linkKind || "",
-            icon: iconFor(baseKind),
+            originalPath: entry.originalPath || "",
+            icon: iconFor(baseKind, entry.kind === "link" ? "" : entry.name),
             detail: detailOf(entry.kind, entry.name),
             hidden: String(entry.name || "").indexOf(".") === 0
         });

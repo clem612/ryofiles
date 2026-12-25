@@ -397,7 +397,7 @@ Singleton {
         backend.peekFolder(path, peek => {
             if (!peek) return callback(null);
             const prints = peek.cards.map(card => ({ path: card.path, kind: card.kind, file: "" }));
-            const drawn = prints.filter(print => Prefetch.eligible(print.kind));
+            const drawn = prints.filter(print => Prefetch.eligible(print.kind, print.path));
             let left = drawn.length, dropped = false;
             const tell = () => {
                 if (dropped) return callback(undefined);
