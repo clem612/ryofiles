@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Permanent Trash deletion removes impossible Undo actions.** Undo and Redo
+  entries tied to a permanently deleted Trash item are pruned when the
+  deletion succeeds. Unrelated history and surviving group members stay
+  intact. Permanent delete itself is never recorded as undoable.
+
 - **Keep both names through Undo and Redo.** Undoing a Keep Both copy or
   move uses the exact saved source and destination paths, and Redo restores
   the chosen name. If another item occupies the target, Ryofiles leaves it

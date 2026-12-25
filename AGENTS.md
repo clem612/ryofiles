@@ -104,24 +104,27 @@ did not follow all of them.
 
 ## Current state of the Ryoku fork, 2026-12-25
 
-Upstream `c6b525d` (replay Keep Both names in Undo and Redo) is ported in
-the working tree on `rebase/on-ryoku-dev-unstable-dev` and awaits maintainer
-hand testing before commit. `backend/protocol.go`, `backend/history.go`, and
-`backend/transfer_destination.go` add `moveNamed`/`copyNamed` with
-`historyName`, preserve `staysInFolder` for `conflictRefuse` while validating
-`validNewName` for `conflictKeepBoth`, and `quickshell/lib/history.js` +
-`quickshell/MainWindow.qml` verify the exact expected destination path on
-Keep Both Undo/Redo replay. Nothing was pushed.
+Upstream `e2c27ad` (prune undo history for permanently deleted Trash items) is
+ported in the working tree on `rebase/on-ryoku-dev-unstable-dev` and awaits
+maintainer hand testing before commit. `quickshell/lib/history.js` adds
+`pruneDeleted` across top-level entries and nested `recipe` steps while keeping
+`commit`, `branch`, `shrink`, `extract`, `compress`, unrelated entries, and
+surviving Trash group members intact alongside the fork's `moveJob`/`putBack`;
+`quickshell/MainWindow.qml` calls `pruneDeleted` on each successful
+`deleteTrashItem` and on `emptyTrash`; `quickshell/lib/history.test.mjs` and
+`tests/UndoRedo.qml` cover permanent Trash delete, group survival, Empty Trash,
+recipe parts, and git entries. Nothing was pushed.
 
-Earlier on `rebase/on-ryoku-dev-unstable-dev`: upstream `e368b3d` (locate and
-empty the configured home Trash) is committed at `94ed876`; upstream `584f770`
-(preserve hard links in folder transfers) is committed at `64750ac`; upstream
-`7eda6b3` (Undo and Redo replaced-file identity guard) is committed at
-`63ed5c8`; upstream fixes RF-QA-016, RF-QA-017 and RF-QA-021 are ported;
-RF-QA-020 (`091952f`) is at `4e778af` with `tests/BackendExitRecovery.qml` and
-`tests/backend-exit-recovery.sh` adapted to the fork's `Paper`/`FindBar`
-layout, leaving `stage`, its watch, the git command guard and `saveText`
-intact.
+Earlier on `rebase/on-ryoku-dev-unstable-dev`: upstream `c6b525d` (replay Keep
+Both names in Undo and Redo) is committed at `f781b3a`; upstream `e368b3d`
+(locate and empty the configured home Trash) is committed at `94ed876`;
+upstream `584f770` (preserve hard links in folder transfers) is committed at
+`64750ac`; upstream `7eda6b3` (Undo and Redo replaced-file identity guard) is
+committed at `63ed5c8`; upstream fixes RF-QA-016, RF-QA-017 and RF-QA-021 are
+ported; RF-QA-020 (`091952f`) is at `4e778af` with
+`tests/BackendExitRecovery.qml` and `tests/backend-exit-recovery.sh` adapted
+to the fork's `Paper`/`FindBar` layout, leaving `stage`, its watch, the git
+command guard and `saveText` intact.
 
 ## Current state of the Ryoku fork, 2026-12-24
 

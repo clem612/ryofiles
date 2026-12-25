@@ -436,6 +436,105 @@ function putBack(state, id) {
     return { undo: base.undo.filter(function (entry) { return entry.id !== id; }), redo: base.redo.concat(gone) };
 }
 
+function matchesDeletedTrashPath(direction, kind, item, paths) {
+    for (var i = 0; i < paths.length; i++) {
+        if (direction === "undo" && kind === "trash" && item.to === paths[i])
+            return true;
+        if (direction === "redo" && kind === "restore" && item.from === paths[i])
+            return true;
+    }
+    return false;
+}
+
+// Permanent deletion from Trash removes history whose current or future
+// command needs the deleted item. Other entries and surviving group members
+// stay in order, including surviving parts inside a recipe.
+function pruneDeleted(state, deletedPaths) {
+    if (!state) return make();
+    var paths = [];
+    if (deletedPaths && typeof deletedPaths.length === "number") {
+        for (var p = 0; p < deletedPaths.length; p++) {
+            if (isPath(deletedPaths[p]) && paths.indexOf(deletedPaths[p]) < 0)
+                paths.push(deletedPaths[p]);
+        }
+    }
+    if (!paths.length) return state;
+
+    var undo = state.undo || [];
+    var redo = state.redo || [];
+    var ids = [];
+    function collectEntry(direction, entry, kind) {
+        if (!entry || !entry.items) return;
+        if (entry.kind === "recipe") {
+            for (var r = 0; r < entry.items.length; r++)
+                collectEntry(direction, entry.items[r], kind);
+            return;
+        }
+        if (entry.kind !== kind) return;
+        for (var j = 0; j < entry.items.length; j++) {
+            var item = entry.items[j];
+            if (!item || !matchesDeletedTrashPath(direction, kind, item, paths)) continue;
+            if (validId(item.historyId) && ids.indexOf(item.historyId) < 0)
+                ids.push(item.historyId);
+        }
+    }
+    function collect(direction, stack, kind) {
+        for (var i = 0; i < stack.length; i++)
+            collectEntry(direction, stack[i], kind);
+    }
+    collect("undo", undo, "trash");
+    collect("redo", redo, "restore");
+
+    function keepItem(direction, kind, item) {
+        if (!item) return false;
+        if (matchesDeletedTrashPath(direction, kind, item, paths)) return false;
+        if (kind === "commit" || kind === "branch") return true;
+        if (direction === "undo")
+            return ids.indexOf(item.historyId) < 0;
+        if (kind === "create" || MADE_FILES.indexOf(kind) >= 0) return true;
+        if (kind === "copy" || kind === "link")
+            return ids.indexOf(item.historySourceId) < 0;
+        return ids.indexOf(item.historyId) < 0;
+    }
+
+    function pruneEntry(entry, direction) {
+        if (!entry || !entry.items || typeof entry.items.length !== "number")
+            return entry;
+        if (entry.kind === "recipe") {
+            var keptParts = [];
+            var changed = false;
+            for (var r = 0; r < entry.items.length; r++) {
+                var part = entry.items[r];
+                var nextPart = pruneEntry(part, direction);
+                if (nextPart !== part) changed = true;
+                if (nextPart) keptParts.push(nextPart);
+            }
+            if (!keptParts.length) return null;
+            return changed
+                ? { kind: "recipe", name: typeof entry.name === "string" ? entry.name : "", items: keptParts }
+                : entry;
+        }
+        var kept = [];
+        for (var j = 0; j < entry.items.length; j++) {
+            if (keepItem(direction, entry.kind, entry.items[j]))
+                kept.push(entry.items[j]);
+        }
+        if (kept.length === entry.items.length) return entry;
+        return kept.length ? { kind: entry.kind, items: kept } : null;
+    }
+
+    function pruneStack(stack, direction) {
+        var next = [];
+        for (var i = 0; i < stack.length; i++) {
+            var keptEntry = pruneEntry(stack[i], direction);
+            if (keptEntry) next.push(keptEntry);
+        }
+        return next;
+    }
+
+    return { undo: pruneStack(undo, "undo"), redo: pruneStack(redo, "redo") };
+}
+
 if (typeof module !== "undefined" && module.exports) {
     module.exports = {
         MAX_ENTRIES: MAX_ENTRIES,
@@ -453,6 +552,7 @@ if (typeof module !== "undefined" && module.exports) {
         applyResult: applyResult,
         applyRecipe: applyRecipe,
         moveJob: moveJob,
-        putBack: putBack
+        putBack: putBack,
+        pruneDeleted: pruneDeleted
     };
 }

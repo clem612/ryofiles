@@ -371,6 +371,71 @@ assert.equal(full.undo[0].items[0].from, "/d/10");
     ] }).undo.length, 0);
 }
 
+// Permanent deletion removes impossible undo/redo entries and keeps unrelated
+// entries, surviving group members, recipe parts, git entries, and redo actions
+// that do not need the deleted item.
+{
+    const trashA = "/home/user/.local/share/Trash/files/a.txt";
+    const trashB = "/home/user/.local/share/Trash/files/b.txt";
+    let pruneState = History.make();
+    pruneState = History.push(pruneState, { kind: "rename",
+        items: [withId({ from: "/docs/x.txt", to: "/docs/y.txt" }, "ab:1")] });
+    pruneState = History.push(pruneState, { kind: "create",
+        items: [withId({ path: "/docs/a.txt", command: "createFile" }, "a:1")] });
+    pruneState = History.push(pruneState, { kind: "trash",
+        items: [withId({ from: "/docs/a.txt", to: trashA }, "a:1")] });
+    assert.equal(History.pruneDeleted(pruneState, []), pruneState);
+    const pruned = History.pruneDeleted(pruneState, [trashA]);
+    assert.deepEqual(pruned.undo.map(entry => entry.kind), ["rename"]);
+    assert.equal(pruned.undo[0].items[0].historyId, "ab:1");
+    assert.deepEqual(pruned.redo, []);
+
+    const trashGroup = History.push(History.make(), { kind: "trash", items: [
+        withId({ from: "/docs/a.txt", to: trashA }, "a:1"),
+        withId({ from: "/docs/b.txt", to: trashB }, "b:1")
+    ] });
+    const groupPruned = History.pruneDeleted(trashGroup, [trashA, "/trash/unrelated"]);
+    assert.equal(groupPruned.undo.length, 1);
+    assert.deepEqual(groupPruned.undo[0].items.map(item => item.historyId), ["b:1"]);
+    assert.equal(groupPruned.undo[0].items[0].to, trashB);
+    assert.equal(History.canUndo(History.pruneDeleted(trashGroup, [trashA, trashB])), false);
+
+    const redoState = { undo: [], redo: [
+        { kind: "trash", items: [withId({ from: "/docs/c.txt", to: trashA }, "c:2")] },
+        { kind: "shrink", items: [withId({ from: "/p/a.jpg", to: "/p/a 1920.jpg", fields: { path: "/p/a.jpg", longest: 1920, quality: 82 } }, "a:2")] },
+        { kind: "restore", items: [
+            withId({ from: trashA, to: "/docs/a.txt" }, "a:2"),
+            withId({ from: trashB, to: "/docs/b.txt" }, "b:2")
+        ] }
+    ] };
+    const redoPruned = History.pruneDeleted(redoState, [trashA]);
+    assert.deepEqual(redoPruned.redo.map(entry => entry.kind), ["trash", "shrink", "restore"]);
+    assert.deepEqual(redoPruned.redo[0].items[0].historyId, "c:2");
+    assert.deepEqual(redoPruned.redo[2].items.map(item => item.historyId), ["b:2"]);
+    assert.equal(History.canRedo(History.pruneDeleted({ undo: [], redo: [redoState.redo[2]] }, [trashA, trashB])), false);
+
+    // Fork-only recipe and git entries preserve surviving parts/metadata.
+    const recipeAndGit = {
+        undo: [
+            { kind: "commit", items: [{ from: "/repo", to: "abc", fields: { text: "words" } }] },
+            { kind: "recipe", name: "Web", items: [
+                { kind: "create", items: [withId({ path: "/q/2026-12", command: "createFolder" }, "c1:1")] },
+                { kind: "trash", items: [withId({ from: "/p/a.jpg", to: trashA }, "3c:1")] }
+            ] }
+        ],
+        redo: [
+            { kind: "recipe", name: "Web", items: [
+                { kind: "restore", items: [withId({ from: trashA, to: "/p/a.jpg" }, "3c:2")] }
+            ] }
+        ]
+    };
+    const recipePruned = History.pruneDeleted(recipeAndGit, [trashA]);
+    assert.deepEqual(recipePruned.undo.map(e => e.kind), ["commit", "recipe"]);
+    assert.equal(recipePruned.undo[1].name, "Web");
+    assert.deepEqual(recipePruned.undo[1].items.map(p => p.kind), ["create"]);
+    assert.deepEqual(recipePruned.redo, []);
+}
+
 console.log("ok history");
 
 // a file job stands once, moves between the sides, and another may put it back

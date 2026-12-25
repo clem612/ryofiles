@@ -1655,6 +1655,10 @@ DesignScope {
                 trashPathMissing = true;
                 return;
             }
+            if (command === "deleteTrashItem") {
+                window.operationHistory = History.pruneDeleted(window.operationHistory, [fields.path]);
+                return;
+            }
             if (command === "move") moved.push(fields.path);
             if (!recordHistory || !History.recordsCommand(command)
                 || (command === "move" && crossDevice)) return;
@@ -3261,12 +3265,15 @@ DesignScope {
         }
         if (!result.fieldsList.length) return;
         const consumed = window.pendingPaths.slice();
+        const emptiedPaths = command === "emptyTrash"
+            ? window.files.map(file => file.path) : [];
         window.runOperations(command, result.fieldsList, result.success, () => {
             // Trashed, deleted and renamed items are gone from their old
             // paths, so the clipboard must stop offering them to paste.
-            if (command === "emptyTrash")
+            if (command === "emptyTrash") {
+                window.operationHistory = History.pruneDeleted(window.operationHistory, emptiedPaths);
                 window.pruneClipboard(null);
-            else if (command === "trash" || command === "deleteTrashItem" || command === "rename")
+            } else if (command === "trash" || command === "deleteTrashItem" || command === "rename")
                 window.pruneClipboard(consumed);
             const renamed = Files.dirname(consumed[0]).replace(/\/$/, "") + "/" + text;
             if (command === "rename" && !window.searchActive) window.arrival = { select: renamed };
