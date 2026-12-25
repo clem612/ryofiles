@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Preview uses the right words for partial counts.** When only part of a
+  folder can be read, Preview now says “1 file” or “1 folder” for a count of one.
 - **Home now marks incomplete folder sizes.** When Ryofiles can read only
   part of a folder, its disk bar shows the bytes counted as “At least …”.
   Hover over the colour or row for an explanation. Folders with no readable

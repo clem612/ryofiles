@@ -114,13 +114,13 @@ Item {
                 out.push({ label: "Modified", value: I18n.tr(when.day) + (when.time ? ", " + when.time : ""), kind: "mono" });
             }
             if (total && total.value !== null && pane.stat.kind === "dir") {
-                const files = total.files, inner = total.folders;
+                const files = total.files === 1 ? I18n.tr("1 file") : I18n.tr("%1 files").arg(total.files);
+                const folders = total.folders === 1 ? I18n.tr("1 folder") : I18n.tr("%1 folders").arg(total.folders);
                 out.push({
                     label: "Contains",
                     value: total.state === "partial"
-                        ? I18n.tr("%1 files, %2 folders counted").arg(files).arg(inner)
-                        : (files === 1 ? I18n.tr("1 file") : I18n.tr("%1 files").arg(files))
-                            + (inner === 0 ? "" : ", " + (inner === 1 ? I18n.tr("1 folder") : I18n.tr("%1 folders").arg(inner))),
+                        ? I18n.tr("%1, %2 counted").arg(files).arg(folders)
+                        : total.folders === 0 ? files : files + ", " + folders,
                     kind: "mono"
                 });
             }

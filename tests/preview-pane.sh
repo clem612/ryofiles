@@ -8,24 +8,29 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 scratch=$(mktemp -d)
 cleanup() {
-    chmod u+rwx "$docs/partial/blocked" "$docs/unreadable" 2>/dev/null || true
+    chmod u+rwx "$docs"/*/blocked "$docs/unreadable" 2>/dev/null || true
     rm -rf -- "$scratch"
 }
 trap cleanup EXIT
 mkdir -p "$scratch"/{backend,config,cache,runtime,home/Documents/folder}
 chmod 700 "$scratch/runtime"
 docs="$scratch/home/Documents"
-mkdir -p "$docs"/{empty,partial/blocked,unreadable}
+mkdir -p "$docs"/{empty,unreadable,single/open,mixed/open,multiple/{first,second}}
 mkdir -p "$scratch/config/ryofiles"
 printf '{"version":1,"activeTabId":1,"tabs":[{"id":1,"path":"%s","history":["%s"],"historyIndex":0}]}\n' "$docs" "$docs" > "$scratch/config/ryofiles/session.json"
 printf 'hello preview\n' > "$docs/note.txt"
 printf '# Title\n\nWords and [a link](https://example.org).\n' > "$docs/page.md"
 printf 'inside\n' > "$docs/folder/inside.txt"
-printf abc > "$docs/partial/visible.txt"
+for name in partial single mixed multiple; do
+    mkdir -p "$docs/$name/blocked"
+    printf abc > "$docs/$name/visible.txt"
+    printf secret > "$docs/$name/blocked/hidden.txt"
+done
+printf xyz > "$docs/mixed/open/extra.txt"
+printf xyz > "$docs/multiple/first/extra.txt"
 printf xyz > "$docs/loose.txt"
-printf secret > "$docs/partial/blocked/hidden.txt"
 printf secret > "$docs/unreadable/hidden.txt"
-chmod 000 "$docs/partial/blocked" "$docs/unreadable"
+chmod 000 "$docs"/*/blocked "$docs/unreadable"
 if [[ -r "$docs/partial/blocked" || -r "$docs/unreadable" ]]; then
     echo "Run the preview test as an unprivileged user to exercise unreadable folders." >&2
     exit 1

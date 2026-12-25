@@ -104,6 +104,23 @@ did not follow all of them.
 
 ## Current state of the Ryoku fork, 2026-12-26
 
+Preview now uses the same singular and plural labels for partial and
+complete counts. A partial count keeps both numbers and the word “counted”.
+The prior test expected “1 files”. The expanded Preview test checks four
+combinations with real unreadable subfolders, along with empty, complete
+and fully unreadable folders.
+
+Backend and updater Go tests and vet, all 41 Node test files and all eight
+offscreen Preview style and mode combinations passed. In Material and
+Lithic dark, both source and installed files passed the full Preview test
+under headless Sway and the folder count checks under headless Weston.
+Weston did not activate the window for the full keyboard test. The launcher
+opened the rebuilt package in private Wayland. The maintainer approved
+the fix after checking “1 file, 0 folders counted” and “2 files, 1 folder
+counted” in the installed app.
+
+## Current state of the Ryoku fork, 2026-12-26
+
 The Home follow-up to `7cc609b` is complete on
 `rebase/on-ryoku-dev-unstable-dev`. Home ranks folders by readable bytes
 and keeps up to four positive totals. Partial results show an unrounded

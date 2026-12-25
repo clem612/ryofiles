@@ -17,7 +17,7 @@ ShellRoot {
         }
 
         TestCase {
-            when: main.usingBackend && main.files.length === 9
+            when: main.usingBackend && main.files.length === 12
 
             property var pane
             property var previewImage
@@ -214,12 +214,15 @@ ShellRoot {
                 const cause = "Some folder contents could not be read";
                 for (const scenario of [
                     { path: empty, size: "0 B", contains: "0 files", cause: "" },
-                    { path: partial, size: "At least 3 B", contains: "1 files, 0 folders counted", cause },
+                    { path: partial, size: "At least 3 B", contains: "1 file, 0 folders counted", cause },
+                    { path: here + "/single", size: "At least 3 B", contains: "1 file, 1 folder counted", cause },
+                    { path: here + "/mixed", size: "At least 6 B", contains: "2 files, 1 folder counted", cause },
+                    { path: here + "/multiple", size: "At least 6 B", contains: "2 files, 2 folders counted", cause },
                     { path: unreadable, size: "Unavailable", contains: "", cause: "This folder cannot be opened" }
                 ]) {
                     select(scenario.path);
                     tryVerify(() => rowValue("Size") === scenario.size);
-                    compare(rowValue("Contains"), scenario.contains);
+                    compare(rowValue("Contains"), scenario.contains, scenario.path);
                     compare(rowValue("Size details"), scenario.cause);
                     verify(main.selectionStatus.includes(scenario.size), main.selectionStatus);
                     if (scenario.cause)
