@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Do not warn about incomplete results when a search finds exactly 500
+  matches.** The search backend now checks for one more match before marking
+  a result as truncated, so exactly 500 matches shows a normal count while
+  501 or more still says results are incomplete.
 - **Ask for something in your own words.** Press the button beside the views and say what you want: find a file you can only describe, give files new names, sort a folder, make a film small enough to send, throw away what is there twice. Nothing happens yet. The plan is drawn on your files, with the new names over the old ones or the files under the folders they would go to. Say yes and they go there; one Undo puts everything back. What you have chosen is what is meant, also after it got new names. It needs Oni Helper. It looks inside documents only after you allowed it, which is asked once and can be changed under Ask in the settings. `docs/file-jobs.md` has the rules.
 - **`ryofiles --help` answers in the terminal.** It opened a window before, and so did every option it does not know.
 - **The Trash of a USB stick shows up.** What you throw away on a FAT or exFAT stick, or on a drive with one Trash folder for everybody, is listed in the Trash and Undo brings it back. Before, it lay there unseen. A stick can no longer have Restore put a file anywhere but back on that stick.

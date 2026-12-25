@@ -199,6 +199,10 @@ func searchFiles(ctx context.Context, req Request) (SearchResult, *APIError) {
 			}
 		}
 
+		if !newest && len(result.Entries) >= searchMaxResults {
+			result.Truncated = true
+			return fs.SkipAll
+		}
 		reported := filepath.Join(clean, rel)
 		row := Entry{
 			Name:     name,
@@ -212,11 +216,6 @@ func searchFiles(ctx context.Context, req Request) (SearchResult, *APIError) {
 		result.Entries = append(result.Entries, row)
 		if newest {
 			changed[reported] = info.ModTime().UnixNano()
-			return nil
-		}
-		if len(result.Entries) >= searchMaxResults {
-			result.Truncated = true
-			return fs.SkipAll
 		}
 		return nil
 	})

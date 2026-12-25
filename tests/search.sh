@@ -13,7 +13,7 @@ if grep -qE 'property var ideas:.*I18n' quickshell/Answer.qml; then
 fi
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
-mkdir -p "$scratch"/{backend,config,cache,runtime,home/Documents/sub,home/Documents/.hidden,home/Other}
+mkdir -p "$scratch"/{backend,config,cache,runtime,home/Documents/sub,home/Documents/.hidden,home/Other,home/Limit}
 chmod 700 "$scratch/runtime"
 docs="$scratch/home/Documents"
 mkdir -p "$scratch/config/ryofiles"
@@ -25,6 +25,9 @@ printf 'png' > "$docs/sub/photo.png"
 printf 'secret needle\n' > "$docs/.hidden/report-hidden.txt"
 printf 'needle elsewhere\n' > "$scratch/home/Other/report-other.txt"
 dd if=/dev/zero of="$docs/big.txt" bs=1024 count=2048 status=none
+for i in $(seq -w 1 500); do
+    printf 'x\n' > "$scratch/home/Limit/limit-match-$i.txt"
+done
 
 cp -R quickshell "$scratch/"
 { grep '^//@ pragma' quickshell/shell.qml; cat tests/Search.qml; } > "$scratch/quickshell/shell.qml"

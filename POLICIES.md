@@ -55,8 +55,13 @@ lies the user has no way to detect.
   its original listing and path. Unreadable entries keep their names and
   show unavailable metadata. Folder item counts and file byte sizes sort
   separately.
+- Search results say they are incomplete only when an additional matching
+  entry was found beyond the 500-result cap or the visited-entry cap stopped
+  the walk. Reaching the result cap exactly is a complete result
+  (RF-QA-021).
 
-Enforcement: `obf1_test.go`, the thumbnail key tests, `details.test.mjs`, review.
+Enforcement: `obf1_test.go`, the thumbnail key tests, `details.test.mjs`,
+`backend/search_test.go`, `tests/search.sh`, review.
 
 ## P3 The frontend survives an older backend
 

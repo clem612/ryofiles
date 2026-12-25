@@ -248,6 +248,35 @@ func TestSearchTruncatedAtLimit(t *testing.T) {
 	}
 }
 
+func TestSearchLimitOnlyTruncatesWithAnExtraMatch(t *testing.T) {
+	dir := t.TempDir()
+	for i := 0; i < searchMaxResults; i++ {
+		name := filepath.Join(dir, fmt.Sprintf("match-%03d.txt", i))
+		writeSearchFile(t, name, []byte("x"))
+	}
+	// Non-matching files after the cap do not mean a match was omitted.
+	writeSearchFile(t, filepath.Join(dir, "other-1.txt"), []byte("x"))
+	writeSearchFile(t, filepath.Join(dir, "other-2.txt"), []byte("x"))
+	exact, apiErr := searchFiles(context.Background(), Request{Path: dir, Query: "match-"})
+	if apiErr != nil {
+		t.Fatal(apiErr)
+	}
+	if len(exact.Entries) != searchMaxResults || exact.Truncated {
+		t.Fatalf("exact limit entries = %d truncated = %v",
+			len(exact.Entries), exact.Truncated)
+	}
+
+	writeSearchFile(t, filepath.Join(dir, "match-extra.txt"), []byte("x"))
+	over, apiErr := searchFiles(context.Background(), Request{Path: dir, Query: "match-"})
+	if apiErr != nil {
+		t.Fatal(apiErr)
+	}
+	if len(over.Entries) != searchMaxResults || !over.Truncated {
+		t.Fatalf("over limit entries = %d truncated = %v",
+			len(over.Entries), over.Truncated)
+	}
+}
+
 func TestSearchRejectsBadRequests(t *testing.T) {
 	dir := t.TempDir()
 	file := filepath.Join(dir, "file.txt")

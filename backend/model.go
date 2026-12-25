@@ -45,9 +45,9 @@ type ListResult struct {
 	Dated   bool    `json:"dated,omitempty"`
 }
 
-// SearchResult is the reply to search. Truncated means the result cap or the
-// visited-entry cap stopped the walk; ContentSkipped counts files too large
-// for content search.
+// SearchResult is the reply to search. Truncated means an additional matching
+// entry was omitted or the visited-entry cap stopped the walk; ContentSkipped
+// counts files too large for content search.
 type SearchResult struct {
 	Path           string  `json:"path"`
 	Entries        []Entry `json:"entries"`

@@ -330,7 +330,23 @@ ShellRoot {
                     && !main.searchBarOpen);
                 verify(main.files.some(file => file.name === "report-deep.md"));
 
-                // 12. Search is unavailable in Trash and says so.
+                // 12. Exactly 500 matches is a complete result, not an
+                //     incomplete one. The backend only truncates when it sees
+                //     an additional match or stops at the visited-entry cap.
+                main.navigate(root);
+                tryCompare(main, "currentPath", root);
+                ask();
+                mouseClick(everywhereButton);
+                tryCompare(main, "searchScope", "everywhere");
+                commitQuery("limit-match");
+                waitSearch(500);
+                compare(main.searchTruncated, false);
+                compare(main.statusText, "500 results");
+                mouseClick(closeButton);
+                tryVerify(() => !main.searchBarOpen && !main.searchActive);
+                waitRestored();
+
+                // 13. Search is unavailable in Trash and says so.
                 main.navigate("trash:");
                 tryVerify(() => main.atTrash);
                 main.openSearchBar();
