@@ -243,3 +243,184 @@ console.log("ok session");
     assert.equal(Session.sameWorkspace({}, open(two), "/home/a"), false);
     console.log("ok workspaces");
 }
+
+// 101+ history visits keep a window around historyIndex (end, middle, duplicates).
+{
+    const h101 = Array.from({ length: 101 }, (_, i) => "/h" + i);
+    const s101 = Session.parse(Session.serialize({
+        activeTabId: 1,
+        tabs: [{ id: 1, path: "/h100", history: h101, historyIndex: 100 }]
+    }, "/home/clem"), "/home/clem").tabs[0];
+    assert.equal(s101.history.length, 100);
+    assert.equal(s101.history[0], "/h1");
+    assert.equal(s101.history[s101.historyIndex], "/h100");
+    assert.equal(s101.historyIndex, 99);
+
+    const h150 = Array.from({ length: 150 }, (_, i) => "/d" + i);
+    const tail = Session.parse(Session.serialize({
+        activeTabId: 1,
+        tabs: [{ id: 1, path: "/d149", history: h150, historyIndex: 149 }]
+    }, "/home/clem"), "/home/clem").tabs[0];
+    assert.equal(tail.history[tail.historyIndex], "/d149");
+    assert.equal(tail.history[tail.historyIndex - 1], "/d148");
+
+    const mid = Session.parse(Session.serialize({
+        activeTabId: 1,
+        tabs: [{ id: 1, path: "/d20", history: h150, historyIndex: 20 }]
+    }, "/home/clem"), "/home/clem").tabs[0];
+    assert.equal(mid.history.length, 100);
+    assert.equal(mid.history[mid.historyIndex], "/d20");
+    assert.equal(mid.history[0], "/d0");
+    assert.equal(mid.history[mid.historyIndex + 1], "/d21");
+
+    const dupes = ["/same", ...Array.from({ length: 100 }, (_, i) => "/m" + i), "/same"];
+    const d0 = Session.parse(Session.serialize({
+        activeTabId: 1,
+        tabs: [{ id: 1, path: "/same", history: dupes, historyIndex: 0 }]
+    }, "/home/clem"), "/home/clem").tabs[0];
+    assert.equal(d0.history[d0.historyIndex], "/same");
+    assert.equal(d0.history[d0.historyIndex + 1], "/m0");
+}
+
+// 65 tabs keep the active tab (at the end, start, or middle) in tab order.
+{
+    const tabs65 = Array.from({ length: 65 }, (_, i) => ({
+        id: i + 1,
+        path: "/tab/" + (i + 1),
+        history: ["/tab/" + (i + 1)],
+        historyIndex: 0
+    }));
+    const endActive = Session.parse(Session.serialize({
+        activeTabId: 65,
+        tabs: tabs65
+    }, "/home/clem"), "/home/clem");
+    assert.equal(endActive.tabs.length, 64);
+    assert.equal(endActive.activeTabId, 65);
+    assert.equal(endActive.tabs[0].id, 2);
+    assert.equal(endActive.tabs[63].id, 65);
+
+    const startActive = Session.parse(Session.serialize({
+        activeTabId: 1,
+        tabs: tabs65
+    }, "/home/clem"), "/home/clem");
+    assert.equal(startActive.tabs.length, 64);
+    assert.equal(startActive.activeTabId, 1);
+    assert.equal(startActive.tabs[0].id, 1);
+    assert.equal(startActive.tabs[63].id, 64);
+
+    const tabs80 = Array.from({ length: 80 }, (_, i) => ({
+        id: i + 1,
+        path: "/tab/" + (i + 1),
+        history: ["/tab/" + (i + 1)],
+        historyIndex: 0
+    }));
+    const midActive = Session.parse(Session.serialize({
+        activeTabId: 40,
+        tabs: tabs80
+    }, "/home/clem"), "/home/clem");
+    assert.equal(midActive.tabs.length, 64);
+    assert.equal(midActive.activeTabId, 40);
+    assert.ok(midActive.tabs.some(t => t.id === 40));
+}
+
+// Large multi-tab selections shed selections before dropping folders and stay <= 256 KiB UTF-8.
+{
+    const longPart = "äöü_".repeat(30);
+    const largeTabs = Array.from({ length: 5 }, (_, t) => {
+        const dir = "/home/clem/dir" + t;
+        const selected = Array.from({ length: 461 }, (_, i) => dir + "/" + longPart + i + ".txt");
+        return {
+            id: t + 1,
+            path: dir,
+            history: ["/home/clem", dir],
+            historyIndex: 1,
+            selectedPaths: selected,
+            selectionAnchor: selected[0]
+        };
+    });
+    const encoded = Session.serialize({ activeTabId: 5, tabs: largeTabs }, "/home/clem");
+    assert.ok(Buffer.byteLength(encoded, "utf8") <= 256 * 1024);
+    const restored = Session.parse(encoded, "/home/clem");
+    assert.ok(restored !== null);
+    assert.equal(restored.activeTabId, 5);
+    assert.deepEqual(restored.tabs.map(t => t.path), largeTabs.map(t => t.path));
+    assert.deepEqual(restored.tabs[4].history, ["/home/clem", "/home/clem/dir4"]);
+}
+
+// UTF-8 byte count is used consistently on both save and load.
+{
+    // 100,000 BMP CJK/kana characters: < 262,144 UTF-16 code units, > 262,144 UTF-8 bytes.
+    const wide = "あ".repeat(120);
+    const tabs = Array.from({ length: 3 }, (_, t) => ({
+        id: t + 1,
+        path: "/home/clem/u" + t,
+        history: ["/home/clem/u" + t],
+        historyIndex: 0,
+        selectedPaths: Array.from({ length: 300 }, (_, i) => "/home/clem/u" + t + "/" + wide + i)
+    }));
+    const encoded = Session.serialize({ activeTabId: 2, tabs }, "/home/clem");
+    assert.ok(Buffer.byteLength(encoded, "utf8") <= 256 * 1024);
+    const restored = Session.parse(encoded, "/home/clem");
+    assert.ok(restored !== null);
+    assert.equal(restored.activeTabId, 2);
+    assert.equal(restored.tabs.length, 3);
+
+    // An externally oversized UTF-8 payload under 262,144 UTF-16 units is rejected by parse().
+    const oversizedUtf8 = JSON.stringify({
+        version: 1,
+        activeTabId: 1,
+        tabs: [{ id: 1, path: "/home/clem", searchText: "あ".repeat(1000) }]
+    }).replace("あ".repeat(1000), "あ".repeat(90000));
+    assert.ok(oversizedUtf8.length < 256 * 1024);
+    assert.ok(Buffer.byteLength(oversizedUtf8, "utf8") > 256 * 1024);
+    assert.equal(Session.parse(oversizedUtf8, "/home/clem"), null);
+}
+
+// Active tab survives even when 64 tabs have long histories/search content exceeding 256 KiB,
+// while preserving the workspace id and clearing searchPlace on trimmed tabs.
+{
+    const longSeg = "x".repeat(3500);
+    const heavyTabs = Array.from({ length: 64 }, (_, t) => ({
+        id: t + 1,
+        path: "/tab/" + t,
+        history: Array.from({ length: 40 }, (_, h) => "/tab/" + t + "/" + longSeg + "/" + h),
+        historyIndex: 0,
+        searchText: "q".repeat(3000),
+        searchActive: true,
+        searchFilters: { type: "any", minSize: "", maxSize: "", date: "any", content: "c".repeat(3000) },
+        searchPlace: { scope: "everywhere", root: "/tab/" + t + "/" + longSeg }
+    }));
+    const encoded = Session.serialize({ activeTabId: 64, tabs: heavyTabs, workspace: 42 }, "/home/clem");
+    assert.ok(Buffer.byteLength(encoded, "utf8") <= 256 * 1024);
+    const restored = Session.parse(encoded, "/home/clem");
+    assert.ok(restored !== null);
+    assert.equal(restored.activeTabId, 64);
+    assert.equal(restored.workspace, 42);
+    assert.ok(restored.tabs.some(t => t.id === 64 && t.path === "/tab/63"));
+    // Farthest inactive tab (index 0) had its search state and searchPlace cleared.
+    assert.equal(restored.tabs[0].searchActive, false);
+    assert.equal(restored.tabs[0].searchPlace, null);
+
+    // When active tab itself exceeds 256 KiB due to search + history, clearSearch drops searchPlace.
+    const bigSeg = "s".repeat(3600);
+    const activeTrimmed = Session.parse(Session.serialize({
+        activeTabId: 1,
+        workspace: 7,
+        tabs: [{
+            id: 1,
+            path: "/t",
+            history: ["/t", ...Array.from({ length: 70 }, (_, h) => "/" + bigSeg + "/" + h)],
+            historyIndex: 0,
+            searchText: "q".repeat(4000),
+            searchActive: true,
+            searchFilters: { type: "any", minSize: "", maxSize: "", date: "any", content: "c".repeat(4000) },
+            searchPlace: { scope: "everywhere", root: "/" + bigSeg }
+        }]
+    }, "/home/clem"), "/home/clem");
+    assert.equal(activeTrimmed.workspace, 7);
+    assert.equal(activeTrimmed.tabs[0].searchActive, false);
+    assert.equal(activeTrimmed.tabs[0].searchPlace, null);
+    assert.equal(activeTrimmed.tabs[0].history.length, 71);
+}
+
+console.log("ok session");

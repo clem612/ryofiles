@@ -104,6 +104,32 @@ did not follow all of them.
 
 ## Current state of the Ryoku fork, 2026-12-26
 
+Upstream `7695c97` (preserve active tab, history, and UTF-8 budget) is ported
+using Option A on `rebase/on-ryoku-dev-unstable-dev` and awaits maintainer
+approval. `quickshell/lib/session.js` measures serialized and parsed session
+size with `utf8Bytes` under the 256 KiB cap, centers `normalizeHistory` around
+`historyIndex` (100 entries) and `collectTabs` around `activeTabId` (64 tabs),
+and trims selections, search state (clearing `searchPlace` alongside
+`searchActive` and `searchFilters`), history depth, and distant inactive tabs
+in order while keeping the fork's `searchPlace`, `workspace` ID, `fromDoc`,
+`snapshot`, and workspace/shelf helpers intact. `quickshell/lib/session.test.mjs`,
+`tests/Session.qml`, and `tests/session.sh` cover the centered history window,
+65-tab active window, UTF-8 byte budget, and `searchPlace`/`workspace`
+preservation during trimming.
+
+Verified after the final code edit with `backend` (`go vet`, `-count=1`,
+`-count=1 -race` with `$RYOFILES_TEST_LDFLAGS` and `umask 022`) and `updater`
+(`go vet`, `-count=1`) Go suites, all 41 Node test files, all eight offscreen
+style/mode runs of `tests/session.sh`, `tests/tabs.sh`, `tests/navigation.sh`,
+`tests/search.sh`, and `tests/kept.sh`, `./install.sh` at
+`/nix/store/vwcy75l6jlhz65rdmkqvfcn0wkg6wwym-ryofiles-0.36.1` (`diff -rq`
+matching `quickshell/`), and private headless Weston Wayland checks across all
+nine phases of `tests/Session.qml` in `lithic/dark` and `material/dark` for both
+workspace and installed files (`unicode_save` wrote 245,390 bytes) plus an
+installed `.nix-ryofiles/bin/ryofiles` smoke launch. Uncommitted; nothing pushed.
+
+## Current state of the Ryoku fork, 2026-12-26
+
 Upstream `6427be3` (reattach directory watches after moves or deletion) is
 ported and verified on `rebase/on-ryoku-dev-unstable-dev`. `backend/watch.go`
 separates `IN_Q_OVERFLOW` from self-delete, self-move, unmount, and

@@ -49,3 +49,38 @@ env -i PATH="$PATH" HOME="$scratch/home" LANG=C.UTF-8 \
     SESSION_PHASE=closed timeout 45 "${RYOKU_QS:-qs}" -p "$scratch/quickshell" 2>&1 | tee "$scratch/closed.log"
 
 grep -q 'Session closed passed' "$scratch/closed.log"
+
+# RF-QA-012: 101 history visits, 65 tabs (65th active), and oversized Unicode selections.
+run_phase() {
+    local phase="$1"
+    local log="$scratch/$phase.log"
+    env -i PATH="$PATH" HOME="$scratch/home" LANG=C.UTF-8 \
+        XDG_RUNTIME_DIR="$scratch/runtime" XDG_CONFIG_HOME="$scratch/config" XDG_CACHE_HOME="$scratch/cache" \
+        QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software RYOFILES_AUTOUPDATE=0 \
+        LITHIC_DESIGN="${LITHIC_DESIGN:-lithic}" LITHIC_MODE="${LITHIC_MODE:-dark}" \
+        SESSION_PHASE="$phase" timeout 45 "${RYOKU_QS:-qs}" -p "$scratch/quickshell" 2>&1 | tee "$log"
+    grep -q "Session $phase passed" "$log"
+}
+
+for i in $(seq 1 100); do
+    mkdir -p "$scratch/home/v$i"
+done
+rm -f "$scratch/config/ryofiles/session.json"
+run_phase history_save
+run_phase history_restore
+
+rm -f "$scratch/config/ryofiles/session.json"
+run_phase tabs65_save
+run_phase tabs65_restore
+
+long_prefix=$(printf 'ä%.0s' $(seq 1 60))
+for t in 0 1 2 3 4; do
+    dir="$scratch/home/u$t"
+    mkdir -p "$dir"
+    (cd "$dir" && seq 1 461 | xargs -I{} touch "${long_prefix}_{}.txt")
+done
+rm -f "$scratch/config/ryofiles/session.json"
+run_phase unicode_save
+session_bytes=$(wc -c < "$scratch/config/ryofiles/session.json")
+[[ "$session_bytes" -le $((256 * 1024)) ]]
+run_phase unicode_restore

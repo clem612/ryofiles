@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Keep open tabs, active tab, and recent history across restarts.**
+  Sessions now use the same 256 KiB UTF-8 size cap when saving and loading,
+  keep the active tab and recent Back/Forward history centered around your
+  current spot when trimming large sessions, and drop heavy file selections
+  before dropping open folders.
 - **Restore live updates after a folder is replaced.** Ryofiles stops
   following the old folder after it moves or disappears. Changes in a
   replacement folder can appear automatically, after reopening it, or

@@ -16,6 +16,42 @@ var MAX_STATE = 256 * 1024;
 var searchTypes = ["any", "file", "dir", "link", "text", "image", "audio", "video", "archive", "document"];
 var dateFilters = ["any", "today", "7d", "30d", "year"];
 
+// Measure UTF-8 bytes without TextEncoder or Buffer so save and load enforce
+// the exact same on-disk byte cap in both QML's JS engine and Node.js.
+function utf8Bytes(text) {
+    var bytes = 0;
+    for (var i = 0; i < text.length; i++) {
+        var code = text.charCodeAt(i);
+        if (code < 0x80) {
+            bytes += 1;
+        } else if (code < 0x800) {
+            bytes += 2;
+        } else if (code >= 0xd800 && code <= 0xdbff) {
+            if (i + 1 < text.length) {
+                var next = text.charCodeAt(i + 1);
+                if (next >= 0xdc00 && next <= 0xdfff) {
+                    bytes += 4;
+                    i++;
+                    continue;
+                }
+            }
+            bytes += 3;
+        } else {
+            bytes += 3;
+        }
+    }
+    return bytes;
+}
+
+// Keep a contiguous window of at most limit entries centered around anchor.
+function windowSlice(list, anchor, limit) {
+    if (list.length <= limit)
+        return { items: list.slice(), anchor: anchor };
+    var clamped = Math.max(0, Math.min(anchor, list.length - 1));
+    var start = Math.max(0, Math.min(list.length - limit, clamped - Math.floor(limit / 2)));
+    return { items: list.slice(start, start + limit), anchor: clamped - start };
+}
+
 function validPath(value) {
     if (typeof value !== "string" || value.length === 0 || value.length > MAX_TEXT)
         return false;
@@ -32,7 +68,7 @@ function normalizePath(value, home) {
     if (typeof home !== "string" || home.length === 0) return value;
     if (value === "~") return home;
     if (value.indexOf("~/") === 0) {
-        const base = home.length > 1 && home.charAt(home.length - 1) === "/"
+        var base = home.length > 1 && home.charAt(home.length - 1) === "/"
             ? home.slice(0, -1) : home;
         return base + value.slice(1);
     }
@@ -69,25 +105,23 @@ function hasFilters(filters) {
 
 function normalizeHistory(raw, path, rawIndex, home) {
     var history = [];
+    var mappedIndex = -1;
     if (Array.isArray(raw)) {
         for (var i = 0; i < raw.length; i++) {
             var entry = normalizePath(raw[i], home);
-            if (entry) history.push(entry);
+            if (!entry) continue;
+            if (i === rawIndex) mappedIndex = history.length;
+            history.push(entry);
         }
     }
-    if (history.length > MAX_HISTORY)
-        history = history.slice(history.length - MAX_HISTORY);
-    var index = Number.isInteger(rawIndex) ? rawIndex : history.length - 1;
+    var index = mappedIndex >= 0 ? mappedIndex : history.length - 1;
     if (history.length === 0 || history[index] !== path) {
         var at = history.lastIndexOf(path);
         if (at >= 0) index = at;
-        else {
-            history = [path];
-            index = 0;
-        }
+        else return { history: [path], historyIndex: 0 };
     }
-    index = Math.max(0, Math.min(index, history.length - 1));
-    return { history: history, historyIndex: index };
+    var win = windowSlice(history, index, MAX_HISTORY);
+    return { history: win.items, historyIndex: win.anchor };
 }
 
 function normalizeSelection(raw, home) {
@@ -138,8 +172,133 @@ function normalizeWorkspace(value) {
     return Number.isInteger(value) && value > 0 && value <= 2147483647 ? value : 0;
 }
 
+function collectTabs(source, requestedActiveId, home) {
+    var tabs = [];
+    var used = {};
+    var nextId = 1;
+    var activePos = -1;
+    for (var i = 0; i < source.length; i++) {
+        var raw = source[i];
+        if (!raw || typeof raw !== "object" || !validPath(raw.path)) continue;
+        var id = raw.id;
+        if (!Number.isInteger(id) || id <= 0 || id > 1000000000 || used[id])
+            id = 0;
+        if (id === 0) {
+            while (used[nextId]) nextId++;
+            id = nextId;
+        }
+        used[id] = true;
+        var clean = normalizeTab(raw, id, home);
+        if (!clean.path) continue;
+        if (Number.isInteger(requestedActiveId) && id === requestedActiveId)
+            activePos = tabs.length;
+        tabs.push(clean);
+    }
+    if (!tabs.length) return { tabs: [], activeTabId: 1, activePos: -1 };
+    if (activePos < 0) activePos = 0;
+    var win = windowSlice(tabs, activePos, MAX_TABS);
+    return {
+        tabs: win.items,
+        activeTabId: win.items[win.anchor].id,
+        activePos: win.anchor
+    };
+}
+
+function nonActiveOrder(length, activePos) {
+    var indices = [];
+    for (var i = 0; i < length; i++) {
+        if (i !== activePos) indices.push(i);
+    }
+    indices.sort(function (a, b) {
+        var dist = Math.abs(b - activePos) - Math.abs(a - activePos);
+        return dist !== 0 ? dist : a - b;
+    });
+    return indices;
+}
+
+function clearSelection(tab) {
+    tab.selectedPaths = [];
+    tab.selectionAnchor = "";
+}
+
+function clearSearch(tab) {
+    tab.searchText = "";
+    tab.searchBarOpen = false;
+    tab.searchActive = false;
+    tab.searchFilters = emptyFilters();
+    tab.searchPlace = null;
+}
+
+function shrinkHistory(tab, cap) {
+    var win = windowSlice(tab.history, tab.historyIndex, cap);
+    tab.history = win.items;
+    tab.historyIndex = win.anchor;
+}
+
+function fitToBudget(tabs, activePos, activeTabId, workspaceId) {
+    function encode(list) {
+        return JSON.stringify({
+            version: VERSION,
+            activeTabId: activeTabId,
+            tabs: list,
+            workspace: workspaceId
+        });
+    }
+    var encoded = encode(tabs);
+    if (utf8Bytes(encoded) <= MAX_STATE) return encoded;
+
+    var order = nonActiveOrder(tabs.length, activePos);
+    var active = tabs[activePos];
+
+    // 1. Shed incidental selections before touching search, history, or tabs.
+    for (var i = 0; i < order.length; i++) {
+        clearSelection(tabs[order[i]]);
+        encoded = encode(tabs);
+        if (utf8Bytes(encoded) <= MAX_STATE) return encoded;
+    }
+    clearSelection(active);
+    encoded = encode(tabs);
+    if (utf8Bytes(encoded) <= MAX_STATE) return encoded;
+
+    // 2. Shed search state on inactive tabs, then the active tab.
+    for (var j = 0; j < order.length; j++) {
+        clearSearch(tabs[order[j]]);
+        encoded = encode(tabs);
+        if (utf8Bytes(encoded) <= MAX_STATE) return encoded;
+    }
+    clearSearch(active);
+    encoded = encode(tabs);
+    if (utf8Bytes(encoded) <= MAX_STATE) return encoded;
+
+    // 3. Shrink history windows around historyIndex while keeping current folders.
+    var caps = [32, 8, 1];
+    for (var c = 0; c < caps.length; c++) {
+        for (var k = 0; k < order.length; k++) {
+            shrinkHistory(tabs[order[k]], caps[c]);
+            encoded = encode(tabs);
+            if (utf8Bytes(encoded) <= MAX_STATE) return encoded;
+        }
+        shrinkHistory(active, caps[c]);
+        encoded = encode(tabs);
+        if (utf8Bytes(encoded) <= MAX_STATE) return encoded;
+    }
+
+    // 4. Last resort: drop distant inactive tabs so the active tab still loads.
+    var dropSet = {};
+    for (var d = 0; d < order.length; d++) {
+        dropSet[order[d]] = true;
+        var kept = [];
+        for (var t = 0; t < tabs.length; t++) {
+            if (!dropSet[t]) kept.push(tabs[t]);
+        }
+        encoded = encode(kept);
+        if (utf8Bytes(encoded) <= MAX_STATE) return encoded;
+    }
+    return encode([active]);
+}
+
 function parse(text, home) {
-    if (typeof text !== "string" || text.length === 0 || text.length > MAX_STATE)
+    if (typeof text !== "string" || text.length === 0 || utf8Bytes(text) > MAX_STATE)
         return null;
     var doc;
     try {
@@ -156,67 +315,35 @@ function fromDoc(doc, home) {
     if (!doc || typeof doc !== "object" || doc.version !== VERSION
         || !Array.isArray(doc.tabs))
         return null;
-    var tabs = [];
-    var used = {};
-    var nextId = 1;
-    for (var i = 0; i < doc.tabs.length && tabs.length < MAX_TABS; i++) {
-        var raw = doc.tabs[i];
-        if (!raw || typeof raw !== "object" || !validPath(raw.path)) continue;
-        var id = raw.id;
-        if (!Number.isInteger(id) || id <= 0 || id > 1000000000 || used[id])
-            id = 0;
-        if (id === 0) {
-            while (used[nextId]) nextId++;
-            id = nextId;
-        }
-        used[id] = true;
-        tabs.push(normalizeTab(raw, id, home));
-    }
-    if (!tabs.length) return null;
-    var active = Number.isInteger(doc.activeTabId) && used[doc.activeTabId]
-        ? doc.activeTabId : tabs[0].id;
-    return { activeTabId: active, tabs: tabs, workspace: normalizeWorkspace(doc.workspace) };
+    var collected = collectTabs(doc.tabs, doc.activeTabId, home);
+    if (!collected.tabs.length) return null;
+    return {
+        activeTabId: collected.activeTabId,
+        tabs: collected.tabs,
+        workspace: normalizeWorkspace(doc.workspace)
+    };
 }
 
 function snapshot(state, home) {
     var source = state && Array.isArray(state.tabs) ? state.tabs : [];
-    var tabs = [];
-    var used = {};
-    var nextId = 1;
-    for (var i = 0; i < source.length && tabs.length < MAX_TABS; i++) {
-        var tab = source[i];
-        if (!tab || !validPath(tab.path)) continue;
-        var id = tab.id;
-        if (!Number.isInteger(id) || id <= 0 || id > 1000000000 || used[id])
-            id = 0;
-        if (id === 0) {
-            while (used[nextId]) nextId++;
-            id = nextId;
-        }
-        used[id] = true;
-        var clean = normalizeTab(tab, id, home);
-        if (!clean.path) continue;
-        tabs.push({
-            id: clean.id,
-            path: clean.path,
-            history: clean.history,
-            historyIndex: clean.historyIndex,
-            searchText: clean.searchText,
-            searchBarOpen: clean.searchBarOpen,
-            selectedPaths: clean.selectedPaths,
-            selectionAnchor: clean.selectionAnchor,
-            searchActive: clean.searchActive,
-            searchFilters: clean.searchFilters,
-            searchPlace: clean.searchPlace
-        });
-    }
-    var active = state && Number.isInteger(state.activeTabId) && used[state.activeTabId]
-        ? state.activeTabId : (tabs.length ? tabs[0].id : 1);
-    return { version: VERSION, activeTabId: active, tabs: tabs, workspace: normalizeWorkspace(state && state.workspace) };
+    var requestedActive = state ? state.activeTabId : 0;
+    var collected = collectTabs(source, requestedActive, home);
+    return {
+        version: VERSION,
+        activeTabId: collected.activeTabId,
+        tabs: collected.tabs,
+        workspace: normalizeWorkspace(state && state.workspace)
+    };
 }
 
 function serialize(state, home) {
-    return JSON.stringify(snapshot(state, home));
+    var source = state && Array.isArray(state.tabs) ? state.tabs : [];
+    var requestedActive = state ? state.activeTabId : 0;
+    var workspaceId = normalizeWorkspace(state && state.workspace);
+    var collected = collectTabs(source, requestedActive, home);
+    if (!collected.tabs.length)
+        return JSON.stringify({ version: VERSION, activeTabId: 1, tabs: [], workspace: workspaceId });
+    return fitToBudget(collected.tabs, collected.activePos, collected.activeTabId, workspaceId);
 }
 
 // ── a workspace: all the tabs, the second folder and the shelf ──
@@ -284,6 +411,7 @@ if (typeof module !== "undefined" && module.exports) {
         readWorkspace: readWorkspace,
         sameWorkspace: sameWorkspace,
         validPath: validPath,
-        emptyFilters: emptyFilters
+        emptyFilters: emptyFilters,
+        utf8Bytes: utf8Bytes
     };
 }
