@@ -2366,6 +2366,28 @@ ext4 drives, unmounted and mounted again between job and undo.
 Tests: `job_proof_test.go`, `job_documents_test.go`, `job_private_test.go`,
 `tests/slow-trash.sh`.
 
+### 2026-12-25, backend exits and recovery
+
+- `quickshell/Singletons/Backend.qml` keeps the restart count across process
+  starts and clears it only after a successful reply from the running backend
+  or five seconds of stable running. Automatic restarts back off at 250, 500
+  and 1000 ms and stop after three attempts (`restartStopped`,
+  `restartExhausted`) with a manual `retryRestart()`.
+- Requests that change files (`operation`, mount/unmount/eject, clipboard
+  writes, fork git writes and `saveText`) submitted while the backend is not
+  running fail immediately with `backend_exit` / "Backend exited" instead of
+  sitting in the queue to be replayed after a restart. Read requests may still
+  queue. On recovery `recovered()` lets `MainWindow.qml` reissue only the
+  current listing or `startPath` read and clear the transient backend notice.
+- The fork's Retry controls live on the empty sheet (`Paper.qml`) and in the
+  bottom bar (`FindBar.qml`); no new path authority, decoder or network code is
+  introduced.
+
+Verified with `tests/backend-exit-recovery.sh` (normal startup, repeated early
+exits with backoff and Retry, refused mutation not replayed, and reset after
+successful replies) plus `tests/live-refresh.sh` and `tests/old-backend.sh`
+offscreen in Lithic dark.
+
 ## Still open after the 2026-11-29 pass
 
 - inotify watches only the folder currently open (not Trash or subfolders);

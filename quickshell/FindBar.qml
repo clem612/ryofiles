@@ -25,6 +25,8 @@ Item {
     property bool asking: false
     // what the filters popup hangs from
     property Item tuner: null
+    // the empty pane already carries the Retry button
+    property bool paneRetry: false
     property bool canBack: false
     property bool canForward: false
     property string notice: ""
@@ -154,7 +156,8 @@ Item {
     readonly property real corner: Lithic.partCorner("search", root.width, root.line)
     readonly property real more: (work.visible && !root.asking ? work.height + 18 : 0)
     readonly property real wide: Math.min(root.room, root.asking || field.activeFocus ? 596 : root.open ? 460 : root.tasks.length ? 420
-        : (root.telling ? Math.max(380, tale.implicitWidth + (undo.visible ? undo.width + 8 : 0) + 160) : 380) + (tray.visible ? tray.width : 0)
+        : (root.telling ? Math.max(380, tale.implicitWidth + (undo.visible ? undo.width + 8 : 0) + 160) : 380)
+            + (statusRetry.visible ? statusRetry.implicitWidth + 8 : 0) + (tray.visible ? tray.width : 0)
             + (stack.visible ? stack.width : 0))
     // while files are dragged the bar is the way onto the shelf
     readonly property bool offers: root.transfer.active && !root.asking && !root.shelfOpen
@@ -413,6 +416,19 @@ Item {
                     Tooltip { id: hint; parent: root; anchorItem: stack; text: root.shelf.count === 1 ? I18n.tr("1 item on the shelf") : I18n.tr("%1 items on the shelf").arg(root.shelf.count); visible: stack.hovered && !root.shelfOpen }
                 }
 
+                Plaque {
+                    id: statusRetry
+                    objectName: "backendRetryStatusButton"
+                    visible: Backend.restartStopped && !root.paneRetry
+                    anchors.verticalCenter: parent.verticalCenter
+                    small: true
+                    height: 26
+                    kind: "gold"
+                    glyph: "refresh"
+                    text: I18n.tr("Retry")
+                    focusPolicy: Qt.NoFocus
+                    onClicked: Backend.retryRestart()
+                }
                 Label {
                     visible: !root.open && !root.telling && !field.activeFocus && !tray.visible && !stack.visible
                     anchors.verticalCenter: parent.verticalCenter

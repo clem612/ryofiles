@@ -97,6 +97,15 @@ did not follow all of them.
   changelog entry, and verify it on a running system before proposing it.
 - Do not push until the maintainer says to.
 
+## Current state of the Ryoku fork, 2026-12-25
+
+Upstream fixes RF-QA-016, RF-QA-017 and RF-QA-021 are ported onto
+`rebase/on-ryoku-dev-unstable-dev`. RF-QA-020's backend-exit recovery is in
+the working tree with `tests/BackendExitRecovery.qml` and
+`tests/backend-exit-recovery.sh` adapted to the fork's `Paper`/`FindBar` layout;
+it leaves `stage`, its watch, the git command guard and `saveText` intact.
+Nothing was pushed.
+
 ## Current state of the Ryoku fork, 2026-12-24
 
 `Ryoku-dev/ryofiles`, branch `unstable-dev`, holds Clem's `v0.36.1` plus

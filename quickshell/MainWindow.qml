@@ -144,7 +144,13 @@ DesignScope {
     property bool _restoredSession: false
     property var _restoreSearchPending: ({})
     property var _listingOwners: ({})
+    property var _listingRequests: ({})
     property var _tabListingPending: ({})
+    // A listing lost to a backend exit is not a folder error: remember the
+    // request so recovery can reissue only that current read.
+    property var _backendReadPending: null
+    property bool _startPathNeedsRetry: false
+    property bool _backendNotice: false
     property bool _switchingTab: false
     // Recursive search state belongs to the active tab too. The folder
     // listing stays in `files`; search results replace what is shown.
@@ -1159,12 +1165,25 @@ DesignScope {
     function _requestListing(path, tabId) {
         const target = path || window.currentPath;
         const owner = tabId || window.activeTabId;
+        const previous = window._tabListingPending[owner];
+        if (previous !== undefined) {
+            delete window._listingOwners[previous];
+            delete window._listingRequests[previous];
+        }
+        window._backendReadPending = null;
         const id = target === Protocol.trashLocation ? Backend.listTrash()
-            : Backend.listDir(target, null, (message, code) => window._unlisted = {
-                path: target, gone: code === Protocol.codes.noFolder,
-                late: owner !== window.activeTabId || window._tabListingPending[owner] !== id
+            : Backend.listDir(target, null, (message, code) => {
+                if (code === "backend_exit") {
+                    window._unlisted = null;
+                    return;
+                }
+                window._unlisted = {
+                    path: target, gone: code === Protocol.codes.noFolder,
+                    late: owner !== window.activeTabId || window._tabListingPending[owner] !== id
+                };
             }, window.daysView || Config.sortKey === "modified");
         window._listingOwners[id] = owner;
+        window._listingRequests[id] = { tabId: owner, path: target };
         window._tabListingPending[owner] = id;
         if (owner === window.activeTabId) window._opens(target === window.currentPath ? "" : target);
         return id;
@@ -1381,6 +1400,7 @@ DesignScope {
     // takeBack: what Undo does as long as these words stand there
     property var _takeBack: null
     function setNotice(text, isError, takeBack) {
+        window._backendNotice = false;
         window.notice = text || "";
         window._takeBack = takeBack || null;
         window.noticeIsError = !!isError;
@@ -1388,6 +1408,11 @@ DesignScope {
         // Undo stands beside the words that tell of the work it takes back
         window.noticeUndo = window._recorded && !isError;
         window._recorded = false;
+    }
+    // A backend outage notice is transient: a recovered listing clears it.
+    function _setBackendNotice(text) {
+        window.setNotice(text, true);
+        window._backendNotice = true;
     }
     property bool noticeUndo: false
     property bool _recorded: false
@@ -3403,7 +3428,8 @@ DesignScope {
         const stepped = path === window._above;
         window._above = "";
         if (stepped && (!window.notice || window.noticeIsError)) window.setNotice(I18n.tr("%1 is no longer there").arg(Files.basename(window._gone)), false);
-        else if ((window.noticeIsError && !window._holdError || !samePlace && !stepped) && (window.partialRefresh < 0 || id > window.partialRefresh))
+        else if (window._backendNotice
+            || ((window.noticeIsError && !window._holdError || !samePlace && !stepped) && (window.partialRefresh < 0 || id > window.partialRefresh)))
             window.setNotice("", false);
         if (!samePlace) window.clearSelection();
         if (window.arrival) {
@@ -3463,6 +3489,7 @@ DesignScope {
         function onListing(id, path, entries) {
             const owner = window._listingOwners[id];
             delete window._listingOwners[id];
+            delete window._listingRequests[id];
             const ownerId = owner !== undefined ? owner : window.activeTabId;
             // The first pictures tell their shape before the folder opens, and an
             // order by date or size its facts, so no tile moves once it is there.
@@ -3530,7 +3557,13 @@ DesignScope {
                 if (window._jobOpen[id] ? state !== "planned" : state === "back") Backend.jobChanged(id, state === "halted" ? "running" : state);
             });
         }
-        function onFailed(code, message, kind) {
+        function onRecovered() {
+            window._recoverBackendRead();
+        }
+        function onRestartExhausted() {
+            window._setBackendNotice(I18n.tr("Backend stopped after repeated failures"));
+        }
+        function onFailed(code, message, kind, id) {
             // No failure may put fake rows in the pane. A broken thumbnail,
             // a busy queue or a failed directory read leaves the listing as
             // it is, empty until a real one arrives, and reports only in
@@ -3548,30 +3581,52 @@ DesignScope {
             // window dead. Fall back to the default folder and stay quiet;
             // the listing itself reports any real problem.
             if (kind === "startPath") {
+                if (code === "backend_exit") {
+                    window._startPathNeedsRetry = true;
+                    return;
+                }
                 if (!window._restoredSession) {
                     window._sessionReady = true;
                     window.refreshListing(window.currentPath);
                 }
                 return;
             }
-            const at = window.historyIndex, failed = window._unlisted;
-            if (kind === Protocol.kinds.listDir && failed) {
+            if (kind === Protocol.kinds.listDir || kind === Protocol.kinds.listTrash) {
+                const request = window._listingRequests[id];
+                delete window._listingRequests[id];
+                delete window._listingOwners[id];
+                const failed = window._unlisted;
                 window._unlisted = null;
-                if (failed.late) return;
-                if (failed.gone && failed.path !== "/" && failed.path === window.history[at] && (failed.path === window.currentPath || failed.path === window._above)) return window._stepUp(failed.path);
-            }
-            // the folder never opened, so Back and Forward must not hold it
-            if (kind === Protocol.kinds.listDir) window.unread = window.history[at] === window.currentPath;
-            if (kind === Protocol.kinds.listDir && window.history[at] !== window.currentPath && window.history.length > 1) {
-                window.history = window.history.filter((path, index) => index !== at);
-                window.historyIndex = window.history[at] === window.currentPath ? at : Math.max(0, at - 1);
+                if (code === "backend_exit") {
+                    if (request && request.tabId === window.activeTabId) {
+                        window._backendReadPending = { id: id, path: request.path, tabId: request.tabId };
+                        window._setBackendNotice(message || I18n.tr("Backend exited"));
+                    }
+                    if (window.creationRefresh && window.creationRefresh.id === id)
+                        window.creationRefresh = null;
+                    return;
+                }
+                const at = window.historyIndex;
+                if (kind === Protocol.kinds.listDir && failed) {
+                    if (failed.late) return;
+                    if (failed.gone && failed.path !== "/" && failed.path === window.history[at] && (failed.path === window.currentPath || failed.path === window._above)) return window._stepUp(failed.path);
+                }
+                // the folder never opened, so Back and Forward must not hold it
+                if (kind === Protocol.kinds.listDir) window.unread = window.history[at] === window.currentPath;
+                if (kind === Protocol.kinds.listDir && window.history[at] !== window.currentPath && window.history.length > 1) {
+                    window.history = window.history.filter((path, index) => index !== at);
+                    window.historyIndex = window.history[at] === window.currentPath ? at : Math.max(0, at - 1);
+                }
             }
             if (kind === Protocol.kinds.setClipboard
                 || kind === Protocol.kinds.getClipboard
                 || kind === Protocol.kinds.clearClipboard) {
                 return;
             }
-            window.setNotice(message || I18n.tr("Operation failed"), true);
+            if (code === "backend_exit")
+                window._setBackendNotice(message || I18n.tr("Backend exited"));
+            else
+                window.setNotice(message || I18n.tr("Operation failed"), true);
         }
     }
 
@@ -3675,6 +3730,27 @@ DesignScope {
         window.historyIndex = 0;
         window._sessionReady = true;
         window.refreshListing(path);
+    }
+
+    // A healthy backend gets only the current read back. Pending mutations
+    // were already failed with their own callbacks and are never replayed.
+    function _recoverBackendRead() {
+        const pending = window._backendReadPending;
+        window._backendReadPending = null;
+        if (window._startPathNeedsRetry) {
+            window._startPathNeedsRetry = false;
+            Backend.startPath(path => window.openStartPath(path));
+            return;
+        }
+        const activeRequest = window._listingRequests[window._tabListingPending[window.activeTabId]];
+        if (activeRequest) return;
+        if (pending && pending.tabId === window.activeTabId
+            && window.tabs.some(tab => tab.id === pending.tabId)) {
+            window._requestListing(pending.path, pending.tabId);
+            return;
+        }
+        if (window.usingBackend || window._restoredSession)
+            window.refreshListing(window.currentPath);
     }
 
     // A saved session is a convenience, never a source of truth: the helper
@@ -4156,12 +4232,12 @@ DesignScope {
                 count: window.statusText
                 closable: window.tabs.length > 1 || window.showsResults || window.currentPath !== window.homePath
                 closeLabel: window.showsResults ? I18n.tr("Quit searching") : I18n.tr("Close tab")
-                emptyIsError: window.noticeIsError && (window.unread || window.showsResults)
+                emptyIsError: window.noticeIsError && (window.unread || window.showsResults || window._backendNotice)
                 // An empty pane says why. A failed read shows the error in the
                 // pane itself, and a folder that really is empty says so.
                 emptyText: !(window.showsResults ? window.shownFiles.length === 0 : window.files.length === 0)
                         || !(window.usingBackend || window.notice !== "") ? ""
-                    : window.noticeIsError && window.notice !== "" && (window.unread || window.showsResults) ? window.notice
+                    : window.noticeIsError && window.notice !== "" && (window.unread || window.showsResults || window._backendNotice) ? window.notice
                     : window.showsResults ? (window.searchPending ? I18n.tr("Searching...") : I18n.tr("No matches"))
                     : window.atTrash ? I18n.tr("The Trash is empty")
                     : I18n.tr("Nothing in here yet. Drop files on this sheet, or right click for a new folder.")
@@ -4882,6 +4958,7 @@ DesignScope {
             notice: selectionBox.dragging ? I18n.tr("%1 selected").arg(selectionBox.preview.size) : window.notice || (Backend.outdated ? Backend.outdatedText : "")
             noticeIsError: window.notice ? window.noticeIsError : Backend.outdated
             noticeUndo: window._takeBack !== null || (window.noticeUndo && window.canUndo)
+            paneRetry: Backend.restartStopped && stage.front.emptyText !== ""
             carried: window.atTrash ? null : window.clipboard
             canPaste: window.usingBackend
             tasks: Progress.shown(window.tasks, window.nowMs)

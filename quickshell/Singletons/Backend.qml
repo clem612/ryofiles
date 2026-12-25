@@ -16,11 +16,13 @@ Singleton {
 
     signal listing(id: int, path: string, entries: var)
     signal dirChanged(string path, var names, bool listing, bool content)
-    signal failed(code: string, message: string, kind: string)
+    signal failed(code: string, message: string, kind: string, id: int)
     signal started()
     // a file job of this window: planned, running, done, back or gone
     signal jobChanged(string job, string state)
     property var _jobsHeard: ({})
+    signal recovered()
+    signal restartExhausted()
 
     property bool _started: false
     readonly property bool ready: _started && process.running
@@ -38,6 +40,8 @@ Singleton {
     property var _queue: []
     property int _nextId: 1
     property int _restarts: 0
+    property bool _needsRecovery: false
+    property bool restartStopped: false
 
     Timer {
         id: restartTimer
@@ -46,6 +50,16 @@ Singleton {
         onTriggered: {
             process.running = false;
             Qt.callLater(() => process.running = true);
+        }
+    }
+
+    // A backend that stays up for five seconds keeps a fresh retry budget.
+    Timer {
+        id: stableTimer
+        interval: 5000
+        repeat: false
+        onTriggered: {
+            if (backend._started) backend._restarts = 0;
         }
     }
 
@@ -94,40 +108,53 @@ Singleton {
         }
         onStarted: {
             backend._started = true;
-            backend._restarts = 0;
+            stableTimer.restart();
             const queued = backend._queue;
             backend._queue = [];
             backend._checkAge();
             for (const line of queued)
                 process.write(line + "\n");
             backend.started();
+            if (backend._needsRecovery) {
+                backend._needsRecovery = false;
+                backend.recovered();
+            }
         }
         onExited: (exitCode, exitStatus) => {
             backend._started = false;
             if (quitTimer.running) {
+                stableTimer.stop();
                 Qt.quit();
                 return;
             }
             if (backend._renewing) {
                 backend._renewing = false;
+                stableTimer.stop();
                 backend._queue = Object.values(backend._pending).map(pending => pending.line);
+                restartTimer.interval = 250;
                 restartTimer.start();
                 return;
             }
             backend._thumbIds = ({});
+            backend._needsRecovery = true;
+            stableTimer.stop();
             const stranded = backend._pending;
             backend._pending = ({});
             for (const key in stranded) {
                 const pending = stranded[key];
-                if (pending.onFailure) pending.onFailure("Backend exited");
+                if (pending.onFailure) pending.onFailure("Backend exited", "backend_exit", null);
                 if (pending.kind === Protocol.kinds.operation && pending.callback)
                     pending.callback(false, "backend_exit", "Backend exited", null, false, "");
-                backend.failed("backend_exit", "Backend exited", pending.kind);
+                backend.failed("backend_exit", "Backend exited", pending.kind, Number(key));
             }
             console.warn("ryofiles backend exited with", exitCode);
             if (backend._restarts < 3) {
                 backend._restarts++;
+                restartTimer.interval = 250 * Math.pow(2, backend._restarts - 1);
                 restartTimer.start();
+            } else {
+                backend.restartStopped = true;
+                backend.restartExhausted();
             }
         }
     }
@@ -146,17 +173,57 @@ Singleton {
                 Qt.callLater(() => pending.callback(false, "request_too_large", "Request too large", null, false, ""));
                 return false;
             }
-            if (pending.onFailure) pending.onFailure("Request too large");
-            backend.failed("request_too_large", "Request too large", kind);
+            if (kind === Protocol.kinds.listDir || kind === Protocol.kinds.listTrash) {
+                // Let the caller register the returned listing id first.
+                Qt.callLater(() => {
+                    if (pending.onFailure) pending.onFailure("Request too large", "request_too_large");
+                    backend.failed("request_too_large", "Request too large", kind, id);
+                });
+            } else {
+                if (pending.onFailure) pending.onFailure("Request too large", "request_too_large");
+                backend.failed("request_too_large", "Request too large", kind, id);
+            }
             return false;
         }
         backend._pending[id].line = line;
         if (!backend._started) {
+            // Never replay a mutation after a restart. Answer it now so the
+            // caller hears the cause and the disk stays untouched.
+            if (backend._mutationKind(kind)) {
+                Qt.callLater(() => backend._failUnavailable(id, kind));
+                return true;
+            }
             backend._queue.push(line);
             return true;
         }
         process.write(line + "\n");
         return true;
+    }
+
+    function _mutationKind(kind) {
+        return kind === Protocol.kinds.operation
+            || kind === Protocol.kinds.mountDevice
+            || kind === Protocol.kinds.unmountDevice
+            || kind === Protocol.kinds.ejectDevice
+            || kind === Protocol.kinds.setClipboard
+            || kind === Protocol.kinds.clearClipboard
+            || kind === Protocol.kinds.gitAdd
+            || kind === Protocol.kinds.gitDrop
+            || kind === Protocol.kinds.gitCommit
+            || kind === Protocol.kinds.gitUncommit
+            || kind === Protocol.kinds.gitSwitch
+            || kind === Protocol.kinds.gitBranch
+            || kind === Protocol.kinds.saveText;
+    }
+
+    function _failUnavailable(id, kind) {
+        const pending = backend._pending[id];
+        if (!pending) return;
+        delete backend._pending[id];
+        if (pending.onFailure) pending.onFailure("Backend exited", "backend_exit", null);
+        if (kind === Protocol.kinds.operation && pending.callback)
+            pending.callback(false, "backend_exit", "Backend exited", null, false, "");
+        backend.failed("backend_exit", "Backend exited", kind, id);
     }
 
     // One place for the id, the pending entry and the submit, in that order.
@@ -634,7 +701,18 @@ Singleton {
     // against the restart budget.
     function restart() {
         backend._restarts = 0;
+        backend.restartStopped = false;
         process.running = false;
+    }
+
+    // The user asked to try again after the automatic restart budget ran out.
+    function retryRestart() {
+        if (!backend.restartStopped) return;
+        backend.restartStopped = false;
+        backend._restarts = 0;
+        restartTimer.stop();
+        process.running = false;
+        Qt.callLater(() => process.running = true);
     }
 
     // An update can put new files under a window that is open, whose backend is
@@ -675,6 +753,13 @@ Singleton {
     function _dispatch(line) {
         const reply = Protocol.parseLine(line);
         if (!reply) return;
+        // A successful reply proves the running backend is healthy again, so
+        // the restart budget starts fresh. Output drained after an exit must
+        // not clear a stopped state.
+        if (backend._started && reply.id !== 0 && reply.ok) {
+            backend._restarts = 0;
+            backend.restartStopped = false;
+        }
         // Id 0 is a protocol notice or an unsolicited event. Neither has a
         // pending request and must never retire one by id lookup.
         if (reply.id === 0) {
@@ -698,7 +783,7 @@ Singleton {
                 if (running && running.onPart) running.onPart(reply.part, reply.done, reply.total);
                 return;
             }
-            backend.failed(reply.code, reply.error, "protocol");
+            backend.failed(reply.code, reply.error, "protocol", 0);
             return;
         }
 
@@ -724,7 +809,7 @@ Singleton {
                 return;
             }
             if (pending)
-                backend.failed(reply.code || "backend_error", reply.error || "Backend error", pendingKind);
+                backend.failed(reply.code || "backend_error", reply.error || "Backend error", pendingKind, reply.id);
             return;
         }
         if (!pending) return;
@@ -744,13 +829,13 @@ Singleton {
         // name in protocol.js and a validator, not a new branch here.
         const validator = Protocol.validatorFor(pendingKind);
         if (!validator) {
-            backend.failed("bad_result", "Unknown reply kind " + pendingKind, pendingKind);
+            backend.failed("bad_result", "Unknown reply kind " + pendingKind, pendingKind, reply.id);
             return;
         }
         const result = validator(reply.result);
         if (!result) {
             if (pending.onFailure) pending.onFailure("Invalid metadata from backend");
-            backend.failed("bad_result", "Invalid " + pendingKind + " from backend", pendingKind);
+            backend.failed("bad_result", "Invalid " + pendingKind + " from backend", pendingKind, reply.id);
             return;
         }
 

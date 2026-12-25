@@ -225,6 +225,7 @@ Sheet {
                 // An empty sheet says why, and a failed read says so here too, so
                 // blank space is never a guess.
                 Label {
+                    id: emptyNotice
                     x: 24
                     y: 150
                     width: board.width - 48
@@ -234,6 +235,19 @@ Sheet {
                     text: paper.emptyText
                     typeRole: "body"
                     inkRole: paper.emptyIsError ? "jasper" : "fg3"
+                }
+                Plaque {
+                    id: emptyRetry
+                    objectName: "backendRetryButton"
+                    anchors.top: emptyNotice.bottom
+                    anchors.topMargin: LithicTokens.space.s3
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    visible: Backend.restartStopped && emptyNotice.visible
+                    kind: "gold"
+                    glyph: "refresh"
+                    text: I18n.tr("Retry")
+                    focusPolicy: Qt.NoFocus
+                    onClicked: Backend.retryRestart()
                 }
             }
         }

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Recover cleanly when the file service exits.** Ryofiles now waits longer
+  before each automatic restart, stops after three failed restarts and offers
+  Retry instead of restarting forever. Once the helper is healthy again, only
+  the current folder or start read is reissued; file changes waiting for the
+  helper are refused and never replayed automatically.
 - **Include Word and Excel documents in Documents search.** Searching with the
   Documents filter now finds created Word (`.docx`) and Excel (`.xlsx`) files
   alongside PDFs and other Office formats with matching document icons, while
