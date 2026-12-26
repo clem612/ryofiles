@@ -24,6 +24,7 @@ FocusScope {
     property Item submenu: null
     property int selectionCount: 0
     property bool atTrash: false
+    property bool phoneStorage: false
     property bool canEmptyTrash: false
     property bool canRestore: false
     // The target is a real folder that can be pinned, and whether the tree
@@ -76,10 +77,13 @@ FocusScope {
             return list;
         }
 
-        // OB-025: an item already in Trash cannot be trashed again.
+        // OB-025: an item already in Trash cannot be trashed again. Phone
+        // storage has no desktop Trash, so it uses explicit permanent delete.
         var removal = fileMenu.atTrash
             ? { label: I18n.tr("Delete permanently"), action: "deleteTrashItem", danger: true }
-            : { label: I18n.tr("Move to Trash"), action: "trash", danger: true };
+            : fileMenu.phoneStorage
+                ? { label: I18n.tr("Delete permanently"), action: "deletePhoneItem", danger: true }
+                : { label: I18n.tr("Move to Trash"), action: "trash", danger: true };
 
         if (fileMenu.selectionCount > 1) {
             if (fileMenu.atTrash) {

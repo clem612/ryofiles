@@ -6,6 +6,7 @@ package main
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 )
 
@@ -25,7 +26,7 @@ func runGio(ctx context.Context, args ...string) error {
 		if err != nil {
 			return err
 		}
-		extraEnv = append(extraEnv, "XDG_DATA_HOME="+trashBaseDir(files))
+		extraEnv = append(extraEnv, "XDG_DATA_HOME="+trashBaseDir(files), "LC_ALL=C")
 	}
 	return runGioCommand(ctx, extraEnv, args...)
 }
@@ -52,4 +53,18 @@ func gioError(ctx context.Context, err error) *APIError {
 		return apiErr
 	}
 	return apiError(errOperation, msgOperation)
+}
+
+// trashUnsupportedError recognizes GIO's diagnostic for a system-internal
+// mount. GIO reports this in the C locale with the filename before the cause.
+func trashUnsupportedError(ctx context.Context, err error) bool {
+	if ctx.Err() != nil {
+		return false
+	}
+	var commandErr *gioCommandError
+	if !errors.As(err, &commandErr) {
+		return false
+	}
+	return strings.HasSuffix(strings.TrimRight(commandErr.stderr, "\r\n"),
+		": Trashing on system internal mounts is not supported")
 }

@@ -1457,7 +1457,7 @@ the first 27 `fix/bug-findings` commits plus phone storage work, and does not
 include the later RF-QA-028 source commit `d93dd15`. Port it after the
 completed `fix/bug-findings` chain and `fix/preservation-and-packaging`.
 
-- [ ] `88c9db6` show and auto-mount phone storage in Devices (RF-QA-025)
+- [x] `88c9db6` show and auto-mount phone storage in Devices (RF-QA-025)
   - Adds: `backend/gvfs_devices.go`, `backend/gvfs_devices_test.go`,
     `backend/gvfs_monitor.go`, `backend/gvfs_monitor_test.go`,
     `backend/gvfs_volumes.go`, `backend/gvfs_volumes_test.go`,
@@ -1492,8 +1492,10 @@ completed `fix/bug-findings` chain and `fix/preservation-and-packaging`.
     fixtures through a synchronous `Process` instead of asynchronous
     `FileView.setText()`, so a delayed fixture write cannot race the next fake
     `lsblk` scan under parallel load.
-  - Prepared on 2026-12-26 and awaiting maintainer approval (not yet
-    committed). Backend Go tests (`-count=1`, `-count=1 -race`, `go vet` with
+  - Committed locally as `1434841` after the maintainer unplugged and replugged
+    the realme phone and asked to commit. The installed app showed the
+    disconnect, removed the phone row and restored it automatically after
+    reconnect. Backend Go tests (`-count=1`, `-count=1 -race`, `go vet` with
     `$RYOFILES_TEST_LDFLAGS` and `umask 022`), updater Go tests and vet, and
     all 44 Node tests (`/tmp/opencode/port-88c9db6-node.log`) passed.
     `tests/device-gvfs.sh` passed all eight style/mode combinations offscreen
@@ -1526,10 +1528,10 @@ completed `fix/bug-findings` chain and `fix/preservation-and-packaging`.
     `.ryofiles-copy-6O4DCWDXRRPLLX67YYLF72SN32` folder on the phone was left
     untouched. Nothing was pushed.
 
-- [ ] RF-QA-029 phone permanent delete (uncommitted working-tree changes)
+- [x] RF-QA-029 phone permanent delete
   - Source: `/home/ryoku/Projects/ryofiles-app-phone-storage` working tree;
-    branch tip is still `88c9db6` and these changes are not committed on any
-    ref. The local notes there say RF-QA-029 awaits maintainer hand testing.
+    the source branch tip is `88c9db6` and the original changes remain in its
+    working tree.
   - New files: `backend/gvfs_phone_path.go`, `backend/phone_delete.go`,
     `backend/phone_delete_test.go`.
   - Modified backend: `backend/errors.go`, `backend/errors_test.go`,
@@ -1549,6 +1551,42 @@ completed `fix/bug-findings` chain and `fix/preservation-and-packaging`.
     cause, verifies paths inside the phone storage root, prunes the clipboard
     and never records Undo. Compare with the fork's delete confirmation,
     clipboard pruning and operation progress code before porting.
+  - Ported on top of `1434841`. The source snapshot is preserved outside this
+    branch. A clean-index patch check found overlap in backend dispatch and
+    cancellation, the file window and work panel, and the port notes. The
+    port uses the fork's confirmation dialog, whole visible
+    selection, split-pane refresh and work panel. Protocol 8 follows the
+    fork's version rule for a new command. The backend checks the pinned
+    storage identity, refuses symlinked parents and applies the fork's late
+    cancel rule. Stopping a batch also drops its queued items. `BUG_REPORT.md`
+    stays absent.
+  - Backend Go tests, race tests and vet, updater Go tests and vet, all 44
+    JavaScript test files, all 48 runs of the six device suites across the
+    eight styles and modes, and private Wayland `DeviceGvfs` in Lithic light
+    and Material dark passed. `old-backend`, `beside`, `undo-redo`,
+    `slow-trash`, `drag-selection-actions` and `desktop-clipboard` passed.
+    The phone fixture now leaves the active folder before cleaning it up.
+    The polling overlap test drives its scans explicitly so a later poll
+    cannot replace the expected identity-change notice. `live-refresh`
+    passed repeated runs but also exited without its pass marker during
+    concurrent checks.
+  - `./install.sh` built the package at
+    `/nix/store/z3xsjhvsimbvqj1qbkd95w96zg61m2r9-ryofiles-0.36.1` using a
+    temporary desktop-entry destination. The existing source-launcher entry
+    was switched to the verified package link while retaining its icon.
+    Packaged QML matched `quickshell/`. The installed command smoke-launched
+    under private Wayland, and installed QML passed `DeviceGvfs` in Material
+    dark. The installed backend refused a local disposable file with
+    `bad_target`, and the previous backend refused the new command with
+    `unknown_command`. The file was verified intact in both probes.
+  - A visible run on the maintainer's desktop used the installed QML and
+    backend with isolated config and disposable realme MTP storage files.
+    Ordinary Trash was refused, Cancel kept the file, confirmation deleted
+    a file and a folder with a nested file, and the control file stayed
+    intact. The fixture and window were closed and cleaned up. Evidence is
+    in `/tmp/opencode/rf029.ZNZzc4/live-phone.log` and
+    `/tmp/opencode/rf029.ZNZzc4/live-phone-confirm.png`. The maintainer approved
+    the commit after this run.
 
 ## feature/experimental-snapshot-helper plan
 

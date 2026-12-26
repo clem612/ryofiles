@@ -361,6 +361,11 @@ func trashEntryWithHistory(ctx context.Context, path string, h *historyGuard) (s
 	if pathErr != nil {
 		return "", pathErr
 	}
+	if rootPath, _, _, locErr := gvfsPhoneStoragePath(clean); locErr != nil {
+		return "", locErr
+	} else if rootPath != "" {
+		return "", apiError(errTrashUnsupported, msgTrashUnsupported)
+	}
 	before := trashEntryPaths(trashRoots())
 	// OB-010: a stuck gio call must release its worker on cancel or timeout.
 	timed, cancel := gioContext(ctx)
@@ -369,6 +374,9 @@ func trashEntryWithHistory(ctx context.Context, path string, h *historyGuard) (s
 		return "", err
 	}
 	if err := gioRunner(timed, "trash", "--", clean); err != nil {
+		if trashUnsupportedError(timed, err) {
+			return "", apiError(errTrashUnsupported, msgTrashUnsupported)
+		}
 		return "", gioError(timed, err)
 	}
 	trashed := findNewTrashEntry(clean, before)

@@ -13,6 +13,7 @@ import "lib/progress.js" as Progress
 
 Item {
     id: root
+    objectName: "operationProgress"
     property var tasks: []
     property bool expanded: false
     // an int cannot hold it

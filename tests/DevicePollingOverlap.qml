@@ -38,7 +38,11 @@ ShellRoot {
                 const backupMount = root + "/media/BackupUSB";
                 const mountConfirm = findChild(main, "mountConfirm");
                 const ejectConfirm = findChild(main, "ejectConfirm");
-                verify(mountConfirm !== null && ejectConfirm !== null);
+                const pollTimer = findChild(main, "devicePollTimer");
+                verify(mountConfirm !== null && ejectConfirm !== null && pollTimer !== null);
+                // Drive the inventory explicitly so an extra periodic scan
+                // cannot replace the identity-change notice with disconnect.
+                pollTimer.stop();
 
                 function writeFixture(name, content) {
                     fixtureWriter.command = ["sh", "-c", "printf '%s\\n' \"$1\" > \"$2\"", "sh", content, root + "/" + name];

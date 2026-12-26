@@ -225,6 +225,19 @@ function deviceCoversPath(devices, path) {
     return false;
 }
 
+// GVfs phone storage has no desktop Trash, so actions on paths below a
+// mounted phone volume need the explicit permanent-delete path.
+function phoneCoversPath(devices, path) {
+    if (!Array.isArray(devices) || !path) return false;
+    for (var i = 0; i < devices.length; i++) {
+        var device = devices[i];
+        if (!device || device.kind !== "phone") continue;
+        var mount = deviceMountPath(device);
+        if (mount && pathMatchesMount(path, mount)) return true;
+    }
+    return false;
+}
+
 function identitySnapshot(device, action) {
     if (!device || !device.device) return null;
     var out = {
@@ -343,6 +356,7 @@ if (typeof module !== "undefined" && module.exports) {
         pathInMountpoints: pathInMountpoints,
         removedMountpoints: removedMountpoints,
         deviceCoversPath: deviceCoversPath,
+        phoneCoversPath: phoneCoversPath,
         identitySnapshot: identitySnapshot,
         sameIdentity: sameIdentity,
         revalidateAction: revalidateAction

@@ -1648,6 +1648,8 @@ DesignScope {
         if (command === "link") return I18n.tr("Creating links");
         if (command === "trash") return I18n.tr("Moving to Trash");
         if (command === "restoreTrashItem") return I18n.tr("Restoring");
+        if (command === "deleteTrashItem" || command === "deletePhoneItem")
+            return I18n.tr("Deleting permanently");
         if (command === "setPermissions") return I18n.tr("Changing permissions");
         if (command === "extract") return I18n.tr("Extracting");
         if (command === "compress") return I18n.tr("Compressing");
@@ -1719,6 +1721,7 @@ DesignScope {
         let failedText = "";
         let finished = false;
         let stopped = false;
+        let stopQueued;
         // the archive that waits for its password
         let locked = null;
         // how far each request is that runs now
@@ -1783,7 +1786,7 @@ DesignScope {
         if (tracked) window._taskStops[taskId] = () => {
             stopped = true;
             // What has not started never will.
-            fieldsList.length = 0;
+            stopQueued();
             for (const id in running) Backend.stop(Number(id));
             paused = false;
             waiting.splice(0).forEach(item => item.callback(false, "cancelled", ""));
@@ -1806,7 +1809,8 @@ DesignScope {
                 return;
             }
             if (command === "trash" || command === "deleteTrashItem"
-                || command === "restoreTrashItem" || command === "rename" || command === "move")
+                || command === "deletePhoneItem" || command === "restoreTrashItem"
+                || command === "rename" || command === "move")
                 disposed.push(fields.path);
             if (command === "trash" && !window.usableTrashPath(result)) {
                 trashPathMissing = true;
@@ -1900,9 +1904,10 @@ DesignScope {
                 window.arrival = { select: recorded.map(item => item.to) };
             // A sibling can succeed even when one item fails. Refresh both
             // the listing and the selection without losing the cause.
-            if (!ok && (completed > 0 || command === "emptyTrash")) {
+            if (!ok && (completed > 0 || command === "emptyTrash" || command === "deletePhoneItem")) {
+                if (command === "deletePhoneItem") besidePane.load();
                 if (window.searchActive) window.refreshCurrentView(true);
-                else if (window.atTrash || ["move", "copy", "link", "emptyTrash"].includes(command))
+                else if (window.atTrash || ["move", "copy", "link", "emptyTrash", "deletePhoneItem"].includes(command))
                     window.partialRefresh = window._requestListing(window.currentPath);
             }
             if (ok && !stopped && onSuccess)
@@ -1991,7 +1996,7 @@ DesignScope {
         }
 
         // RF-004: one request per file overflowed the 256-slot backend queue.
-        Operations.runBatched(fieldsList, 4,
+        stopQueued = Operations.runBatched(fieldsList, Operations.concurrencyFor(command),
             (fields, callback) => send(fields, (ok, code, message, result, crossDevice, source, reply) => {
                 if (stopped && code === "cancelled") {
                     callback(true, "", "");
@@ -2012,6 +2017,8 @@ DesignScope {
                 if (ok) {
                     noteSuccess(fields, result, crossDevice, source, reply);
                 } else {
+                    if (command === "deletePhoneItem" && code === Protocol.codes.unknownCommand)
+                        message = I18n.tr("Update the Ryofiles backend to delete phone storage items");
                     // Empty Trash reports paths removed before a partial
                     // failure, so prune their clipboard and history entries.
                     if (command === "emptyTrash") applyEmptyTrashResult(result);
@@ -3065,9 +3072,35 @@ DesignScope {
         operationDialog.openFor(title, label, "", title, false, "", 0, Selection.toArray(paths));
     }
 
+    function pathsOnPhoneStorage(paths) {
+        const list = Selection.toArray(paths);
+        if (!list.length) return false;
+        for (let i = 0; i < list.length; i++) {
+            if (!Devices.phoneCoversPath(window.devices, list[i])) return false;
+        }
+        return true;
+    }
+
+    function startPhoneDelete(paths) {
+        const list = Selection.toArray(paths);
+        if (!list.length) return;
+        window.operationKind = "deletePhoneItem";
+        window.pendingPaths = list;
+        const label = list.length > 1
+            ? I18n.tr("Permanently delete %1 items from phone storage? This cannot be undone.").arg(list.length)
+            : I18n.tr("Permanently delete this item from phone storage? This cannot be undone.");
+        window.confirmDestructive(I18n.tr("Delete permanently"), label, false, list);
+    }
+
     function startTrash(paths) {
         const list = Selection.toArray(paths);
         if (!list.length) return;
+        // Phone storage has no desktop Trash. Ask for the same explicit
+        // permanent-delete confirmation instead of pretending Trash works.
+        if (window.pathsOnPhoneStorage(list)) {
+            window.startPhoneDelete(list);
+            return;
+        }
         const label = list.length > 1
             ? I18n.tr("Move %1 items to the trash?").arg(list.length)
             : I18n.tr("Move this item to the trash?");
@@ -3400,6 +3433,10 @@ DesignScope {
             window.startTrashDelete(paths);
             return;
         }
+        if (kind === "deletePhoneItem") {
+            window.startPhoneDelete(paths);
+            return;
+        }
         if (kind === "rename") {
             window.startRename(paths);
             return;
@@ -3420,7 +3457,7 @@ DesignScope {
     }
 
     function operationResult(command, paths, text) {
-        if (command === "deleteTrashItem") {
+        if (command === "deleteTrashItem" || command === "deletePhoneItem") {
             return {
                 fieldsList: window.pathFields(paths, {}),
                 success: paths.length === 1
@@ -3551,6 +3588,7 @@ DesignScope {
         fileMenu.atTrash = window.atTrash;
         fileMenu.inSearch = window.showsResults && !there;
         const contextPaths = path ? window.operationPaths(path) : [];
+        fileMenu.phoneStorage = !window.atTrash && window.pathsOnPhoneStorage(contextPaths);
         // Where an item came from is read only now: a Trash can hold thousands.
         fileMenu.canRestore = window.atTrash && contextPaths.length > 0;
         // Of very many it is not asked, then Restore says which ones cannot go back.
@@ -4273,11 +4311,13 @@ DesignScope {
     }
     Timer {
         id: deviceEventTimer
+        objectName: "deviceEventTimer"
         interval: 80
         repeat: false
         onTriggered: window.refreshDevices()
     }
     Timer {
+        objectName: "devicePollTimer"
         interval: 2000
         repeat: true
         running: window.usingBackend && window.windowActive

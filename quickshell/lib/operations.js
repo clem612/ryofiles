@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 // Run many backend operations without flooding the request queue. Send is
-// injected so the limit and completion rules can be tested with Node.
+// injected so the limit and completion rules can be tested with Node. The
+// returned function skips queued items and lets pending replies settle.
 function runBatched(items, limit, send, onError, done) {
     if (!items || typeof items !== "object" || typeof items.length !== "number"
-        || !items.length) return;
+        || !items.length) return () => {};
     const list = [];
     for (let i = 0; i < items.length; i++) list.push(items[i]);
     const cap = limit > 0 ? limit : 1;
@@ -33,8 +34,15 @@ function runBatched(items, limit, send, onError, done) {
     }
 
     pump();
+    return () => { next = list.length; };
+}
+
+// Phone storage uses one MTP session, so deleting several items one at a time
+// avoids contention and advances the work row after each item completes.
+function concurrencyFor(command) {
+    return command === "deletePhoneItem" ? 1 : 4;
 }
 
 if (typeof module !== "undefined" && module.exports) {
-    module.exports = { runBatched: runBatched };
+    module.exports = { runBatched: runBatched, concurrencyFor: concurrencyFor };
 }

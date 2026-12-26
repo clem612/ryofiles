@@ -121,6 +121,9 @@ stuck "unknown command" notice was the founding bug of this policy.
   device identity fields or omit `devices` on error replies degrade to
   frontend identity revalidation and trigger a fresh device scan after
   state-mismatch errors.
+- An older backend that rejects `deletePhoneItem` leaves the selection
+  intact and asks the user to update the helper. Ordinary `trash` and other
+  removal commands are never retried as permanent phone deletion.
 - Older thumbnail backends key their cache only on path and nanosecond mtime,
   so a same-size replacement with the preserved mtime can still return the old
   cache entry on an ordinary or live refresh. Explicit preview refresh and
@@ -139,6 +142,14 @@ moment in the app's day, so it gets the strictest rules.
 
 - Removals walk pinned directory descriptors (`unlinkat`, `os.Root`), never
   re-resolved path strings, and never follow symlinks.
+- Phone storage without desktop Trash requires explicit permanent-delete
+  confirmation for the selected paths. `trash` reports `trash_unsupported`.
+  `deletePhoneItem` verifies and pins the storage and target's parent,
+  refuses storage roots and linked ancestors, and removes one confirmed item
+  at a time. Stop skips queued items. Once an item's removal begins, a late
+  cancel cannot stop that item. Refresh after a failure reveals any partial
+  result. Only successfully removed paths are pruned from the clipboard,
+  and the operation creates no Undo entry (RF-QA-029).
 - A QML list boundary delivers array-like lists, not always JavaScript arrays.
   Path lists are copied with bounded index access before an action, and actions
   act on the complete visible selection instead of falling back to one path

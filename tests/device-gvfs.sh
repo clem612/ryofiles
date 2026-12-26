@@ -3,12 +3,16 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 # Exercise RF-QA-025 in the real QML window and Go backend: GVfs phone storage
-# rows appear beside local devices, open and refresh, offer no UDisks actions,
-# and disconnect cleanly without being treated as block devices.
+# rows appear beside local devices, open and refresh, offer explicit permanent
+# deletion, and disconnect without being treated as block devices.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 scratch=$(mktemp -d)
-trap 'rm -rf -- "$scratch"' EXIT
+cleanup() {
+    chmod -R u+rwX -- "$scratch"
+    rm -rf -- "$scratch"
+}
+trap cleanup EXIT
 mkdir -p "$scratch"/{backend,config,cache,runtime,home/Documents,tools,gvfs}
 chmod 700 "$scratch/runtime" "$scratch/gvfs"
 mkdir -p "$scratch/config/ryofiles"
@@ -19,8 +23,10 @@ printf '{"version":1,"activeTabId":1,"tabs":[{"id":1,"path":"%s","history":["%s"
 # reports the volume and creates the storage tree only when the backend asks
 # to mount it, proving the unmounted discovery path end to end.
 mkdir -p "$scratch/template/mtp:host=Phone 2/Internal shared storage/DCIM" \
+    "$scratch/template/mtp:host=Phone 2/Internal shared storage/Old Folder" \
     "$scratch/template/mtp:host=Phone 2/SD card/photos"
 printf 'note\n' > "$scratch/template/mtp:host=Phone 2/Internal shared storage/note.txt"
+printf 'old\n' > "$scratch/template/mtp:host=Phone 2/Internal shared storage/Old Folder/old.txt"
 printf 'photo\n' > "$scratch/template/mtp:host=Phone 2/Internal shared storage/DCIM/photo.jpg"
 printf 'card\n' > "$scratch/template/mtp:host=Phone 2/SD card/card.txt"
 printf 'pic\n' > "$scratch/template/mtp:host=Phone 2/SD card/photos/pic.jpg"

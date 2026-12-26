@@ -202,6 +202,7 @@ function pauses(tasks) {
 function tracked(command) {
     return command === "copy" || command === "move" || command === "link"
         || command === "trash" || command === "restoreTrashItem"
+        || command === "deleteTrashItem" || command === "deletePhoneItem"
         || command === "extract" || command === "compress";
 }
 

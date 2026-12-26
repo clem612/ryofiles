@@ -102,10 +102,26 @@ did not follow all of them.
   changelog entry, and verify it on a running system before proposing it.
 - Do not push until the maintainer says to.
 
+## Current state of the Ryoku fork, 2026-12-27
+
+RF-QA-029 is ported on top of `1434841` on `rebase/on-ryoku-dev-unstable-dev`
+and approved for commit after the visible desktop test. The file menu and Delete key ask
+for permanent confirmation on phone storage. The backend refuses Trash,
+pins the phone directory and its target parent, and stops accepting cancel
+once a single item's removal begins. The UI prunes successful deletions and
+records no Undo. Protocol 8 retains browsing against older helpers. Go,
+JavaScript, the 48 device runs and private Wayland checks passed. The Nix
+package at `/nix/store/z3xsjhvsimbvqj1qbkd95w96zg61m2r9-ryofiles-0.36.1`
+passed the installed launcher and a visible desktop check on realme MTP
+storage using the packaged QML and backend. Cancel preserved the disposable
+file. Confirmation removed the disposable file and nested folder and
+preserved a control file. See [REBASE.md](REBASE.md#featurephone-storage-plan)
+for the verification details.
+
 ## Current state of the Ryoku fork, 2026-12-26
 
-Upstream `88c9db6` (show and auto-mount phone storage in Devices) is prepared
-on `rebase/on-ryoku-dev-unstable-dev` and awaits maintainer approval. It adds
+Upstream `88c9db6` (show and auto-mount phone storage in Devices) is committed
+locally as `1434841` on `rebase/on-ryoku-dev-unstable-dev`. It adds
 `backend/gvfs_devices.go`, `backend/gvfs_volumes.go`,
 `backend/gvfs_monitor.go` and their Go tests, `tests/device-gvfs.sh` and
 `tests/DeviceGvfs.qml`, and adapts `backend/devices.go`,

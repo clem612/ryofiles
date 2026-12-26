@@ -37,6 +37,11 @@
   is missing, no terminal is available, or the app cannot start, the notice
   names the cause instead of a generic operation failure.
 - **See connected phone storage in Devices.** Phones, cameras and iPhones connected over MTP, PTP or AFC now show each storage volume under Devices with its size, including a newly connected phone that was not mounted yet, which Ryofiles mounts through GVfs in the background. Clicking a volume opens it like a mounted folder, Refresh updates its contents, and disconnecting the phone closes or marks affected tabs. Phone storage only offers Open in New Tab and is never treated as a removable disk for mount or eject actions. Reconnecting a phone updates the list as soon as GVfs reports the change instead of waiting for the next device poll.
+- **Delete phone files and folders after confirmation.** Select **Delete
+  permanently** in the file menu or press Delete on phone storage. The
+  confirmation lists the selected paths. Deleting a folder also deletes its
+  contents, and permanent deletion cannot be undone. Ryofiles removes
+  successfully deleted items from its file clipboard.
 - **Act on every item in a drag selection.** Drag-selecting several files and
   then using Delete, Move to Trash, Copy, Cut, drag-to-move, Properties or
   Restore now acts on the whole selected group instead of only one item.

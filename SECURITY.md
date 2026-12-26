@@ -3271,6 +3271,38 @@ unsupported name shows the warning while disabled toolbar and context-menu
 Empty Trash clicks change nothing. The app closed cleanly with a clean log;
 evidence is `/tmp/opencode/port-2afd863-targeted-*`.
 
+## 2026-12-27 Confirm permanent deletion on phone storage (RF-QA-029)
+
+Phone storage uses a separate `deletePhoneItem` command. The Delete key and
+file menu list the selected paths and require explicit confirmation. An
+ordinary Trash request refuses with `trash_unsupported`. Pinned GIO runs
+Trash in the C locale so its system-internal-mount refusal can map to that
+same safe message. Nautilus asks before deleting when GIO cannot trash an
+item. Dolphin uses KIO, which forces a separate confirmation when no Trash
+is available. Ryofiles uses its existing confirmation dialog for a selection
+on a recognized local GVfs phone volume.
+[Nautilus](https://raw.githubusercontent.com/GNOME/nautilus/main/src/nautilus-file-operations.c)
+[Dolphin](https://github.com/KDE/dolphin/blob/master/src/views/dolphinview.cpp)
+[KIO](https://github.com/KDE/kio/blob/master/src/widgets/deleteortrashjob.cpp)
+[GIO](https://raw.githubusercontent.com/GNOME/glib/main/gio/glocalfile.c)
+
+The backend identifies local GVfs MTP, gphoto2 and AFC storage, refuses the
+mount or storage root itself, verifies the storage directory identity, and
+opens the target's parent without following symlinks or crossing a mount.
+`os.Root.RemoveAll` then receives a single name under that pinned parent.
+The serve loop allows cancel until removal begins. The UI stops submitting
+remaining items when requested, refreshes after partial failure, prunes
+successfully deleted paths from the clipboard, and records no Undo entry.
+Protocol 8 identifies the new command. An older helper continues to browse
+and shows an update message if asked to delete a phone item.
+
+`backend/phone_delete_test.go` covers refusal of roots and non-phone paths,
+symlinked parents inside and outside storage, missing devices, early and late
+cancellation, serial deletion, recursive removal and Trash errors. Run the
+Go suites with `go test -count=1 -ldflags "$RYOFILES_TEST_LDFLAGS" ./...`
+and `-race`, and the device UI test with `bash tests/device-gvfs.sh`.
+See [REBASE.md](REBASE.md#featurephone-storage-plan) for the port checks.
+
 ## Still open after the 2026-11-29 pass
 
 - inotify watches only the folder currently open (not Trash or subfolders);

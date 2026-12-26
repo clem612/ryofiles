@@ -157,9 +157,199 @@ ShellRoot {
             tryVerify(() => main.files.some(entry => entry.name === "note.txt"));
             tryVerify(() => main.files.some(entry => entry.name === "DCIM"));
             const internalTabId = main.activeTabId;
-            runHost("printf 'fresh\\n' > \"$1\"", internalPath + "/fresh.txt");
+            const freshPath = internalPath + "/fresh.txt";
+            runHost("printf 'fresh\\n' > \"$1\"", freshPath);
             main.refreshFolder();
             tryVerify(() => main.files.some(entry => entry.name === "fresh.txt"));
+
+            const opDialog = findChild(main, "operationDialog");
+            const menu = findChild(main, "fileMenu");
+            verify(menu && opDialog, "file menu or operation dialog missing");
+
+            function contextItem(action) {
+                return menu.items.find(entry => entry.action === action) || null;
+            }
+
+            function rightClickFile(name) {
+                const box = findChild(main, "selectionBox");
+                const index = main.shownFiles.findIndex(entry => entry.name === name);
+                verify(index >= 0, "missing file " + name);
+                box.view.positionViewAtIndex(index, main.detailsView ? ListView.Center : GridView.Center);
+                tryVerify(() => !!box.view.itemAtIndex(index));
+                wait(50);
+                const hit = box.view.itemAtIndex(index).hitArea;
+                mouseClick(hit, hit.width / 2, hit.height / 2, Qt.RightButton);
+                tryCompare(menu, "visible", true);
+            }
+
+            function askDelete() {
+                // A private headless compositor has no keyboard seat. Use
+                // the same action there and exercise the key on offscreen.
+                if (Quickshell.env("QT_QPA_PLATFORM") === "wayland" && !main.windowActive)
+                    main.startOperation("trash", main.chosenPath);
+                else
+                    keyClick(Qt.Key_Delete);
+            }
+
+            // Phone storage refuses ordinary Trash and offers explicit
+            // permanent delete instead of silently deleting or moving.
+            let trashDone = false;
+            let trashCode = "";
+            let trashMessage = "";
+            Backend.operation("trash", { path: freshPath }, (ok, code, message) => {
+                compare(ok, false);
+                trashCode = code;
+                trashMessage = message;
+                trashDone = true;
+            });
+            tryVerify(() => trashDone);
+            compare(trashCode, "trash_unsupported");
+            compare(trashMessage, "This location does not support moving items to Trash");
+            verify(main.files.some(entry => entry.name === "fresh.txt"));
+
+            rightClickFile("fresh.txt");
+            compare(contextItem("trash"), null);
+            const phoneDelete = contextItem("deletePhoneItem");
+            verify(phoneDelete, "phone context delete missing");
+            compare(phoneDelete.label, "Delete permanently");
+            menu.trigger(menu.items.indexOf(phoneDelete));
+            tryCompare(menu, "visible", false);
+            tryCompare(opDialog, "opened", true);
+            compare(main.operationKind, "deletePhoneItem");
+            compare(opDialog.prompt, "Delete permanently");
+            compare(opDialog.fieldLabel,
+                "Permanently delete this item from phone storage? This cannot be undone.");
+            compare(opDialog.undoable, false);
+            compare(opDialog.paths.length, 1);
+            compare(opDialog.paths[0], freshPath);
+            opDialog.close();
+            tryVerify(() => !opDialog.opened && !opDialog.visible);
+            verify(main.files.some(entry => entry.name === "fresh.txt"));
+            runHost("test -e \"$1\"", freshPath);
+
+            // Delete on a selected phone item asks the same permanent
+            // confirmation, removes it, and prunes the clipboard.
+            main.setClipboard("copy", [freshPath]);
+            verify(main.clipboard !== null);
+            main.pickFile(freshPath, Qt.NoModifier);
+            askDelete();
+            tryCompare(opDialog, "opened", true);
+            compare(main.operationKind, "deletePhoneItem");
+            compare(opDialog.fieldLabel,
+                "Permanently delete this item from phone storage? This cannot be undone.");
+            verify(main.files.some(entry => entry.name === "fresh.txt"));
+            opDialog.submit();
+            tryVerify(() => !opDialog.visible);
+            tryVerify(() => !main.files.some(entry => entry.name === "fresh.txt"));
+            verify(!main.noticeIsError, main.notice);
+            verify(main.clipboard === null, "deleted phone item stayed in clipboard");
+            compare(main.undoLabel, "Undo");
+            runHost("test ! -e \"$1\"", freshPath);
+
+            // A folder on phone storage is removed recursively after confirm.
+            const oldFolder = internalPath + "/Old Folder";
+            rightClickFile("Old Folder");
+            const folderDelete = contextItem("deletePhoneItem");
+            verify(folderDelete, "phone folder delete missing");
+            menu.trigger(menu.items.indexOf(folderDelete));
+            tryCompare(menu, "visible", false);
+            tryCompare(opDialog, "opened", true);
+            compare(opDialog.paths.length, 1);
+            compare(opDialog.paths[0], oldFolder);
+            opDialog.submit();
+            tryVerify(() => !opDialog.visible);
+            tryVerify(() => !main.files.some(entry => entry.name === "Old Folder"));
+            verify(!main.noticeIsError, main.notice);
+            runHost("test ! -e \"$1\"", oldFolder);
+
+            // Select all and permanently delete several phone items. The
+            // task counts each item and the listing refreshes when it ends.
+            const batchPath = internalPath + "/Batch";
+            runHost("mkdir -p \"$1/Batch/Nested\"; chmod 700 \"$1\" \"$1/Batch\" \"$1/Batch/Nested\"; "
+                + "printf '1\\n' > \"$1/Batch/f1.txt\"; printf '2\\n' > \"$1/Batch/f2.txt\"; "
+                + "printf '3\\n' > \"$1/Batch/f3.txt\"; printf '4\\n' > \"$1/Batch/f4.txt\"; "
+                + "printf '5\\n' > \"$1/Batch/f5.txt\"; printf 'deep\\n' > \"$1/Batch/Nested/deep.txt\"",
+                internalPath);
+            main.refreshFolder();
+            tryVerify(() => main.files.some(entry => entry.name === "Batch"));
+            main.navigate(batchPath);
+            tryCompare(main, "currentPath", batchPath);
+            tryVerify(() => main.files.length === 6 && main.shownFiles.length === 6);
+            main.setClipboard("copy", [batchPath + "/f1.txt"]);
+            verify(main.clipboard !== null);
+            main.selectAll();
+            compare(main.selectedPaths.length, 6);
+            askDelete();
+            tryCompare(opDialog, "opened", true);
+            compare(main.operationKind, "deletePhoneItem");
+            compare(opDialog.fieldLabel,
+                "Permanently delete 6 items from phone storage? This cannot be undone.");
+            compare(opDialog.paths.length, 6);
+            const batchListing = main.lastListingId;
+            opDialog.submit();
+            tryVerify(() => !opDialog.visible);
+            const batchTask = () => main.tasks.find(task =>
+                task.kind === "deletePhoneItem" && task.total === 6);
+            tryVerify(() => !!batchTask(), 2000);
+            verify(batchTask() !== null, "phone batch task missing");
+            compare(batchTask().label, "Deleting permanently");
+            tryVerify(() => batchTask().finished);
+            compare(batchTask().done, 6);
+            compare(batchTask().failed, false);
+            tryVerify(() => main.lastListingId > batchListing && main.files.length === 0);
+            verify(!main.noticeIsError, main.notice);
+            verify(main.clipboard === null, "batch-deleted phone item stayed in clipboard");
+            compare(main.undoLabel, "Undo");
+            runHost("test -z \"$(ls -A \"$1\")\"", batchPath);
+
+            // A failing item does not stop the remaining selected phone
+            // items, and the failure is reported with the row still present.
+            const partialPath = internalPath + "/Partial";
+            runHost("mkdir -p \"$1/Locked\"; chmod 700 \"$1\"; "
+                + "printf 'a\\n' > \"$1/p1.txt\"; printf 'b\\n' > \"$1/p2.txt\"; "
+                + "printf 'c\\n' > \"$1/p3.txt\"; printf 'locked\\n' > \"$1/Locked/keep.txt\"; "
+                + "chmod 500 \"$1/Locked\"", partialPath);
+            main.navigate(internalPath);
+            tryCompare(main, "currentPath", internalPath);
+            main.refreshFolder();
+            tryVerify(() => main.files.some(entry => entry.name === "Partial"));
+            main.navigate(partialPath);
+            tryCompare(main, "currentPath", partialPath);
+            tryVerify(() => main.files.length === 4 && main.shownFiles.length === 4);
+            main.selectAll();
+            compare(main.selectedPaths.length, 4);
+            askDelete();
+            tryCompare(opDialog, "opened", true);
+            compare(main.operationKind, "deletePhoneItem");
+            compare(opDialog.fieldLabel,
+                "Permanently delete 4 items from phone storage? This cannot be undone.");
+            const partialListing = main.lastListingId;
+            opDialog.submit();
+            tryVerify(() => !opDialog.visible);
+            const partialTask = () => main.tasks.find(task =>
+                task.kind === "deletePhoneItem" && task.total === 4);
+            tryVerify(() => !!partialTask() && partialTask().finished);
+            compare(partialTask().done, 4);
+            compare(partialTask().failed, true);
+            const progress = findChild(main, "operationProgress");
+            verify(progress !== null, "work progress missing");
+            tryVerify(() => progress.implicitHeight > 0, 2000, "failed work stayed hidden");
+            tryVerify(() => main.lastListingId > partialListing
+                && main.files.length === 1 && main.files[0].name === "Locked");
+            verify(main.noticeIsError, "partial phone delete failure not reported");
+            compare(main.notice, "You do not have permission to write there");
+            runHost("test -f \"$1/Locked/keep.txt\" && test ! -e \"$1/p1.txt\" && test ! -e \"$1/p2.txt\" && test ! -e \"$1/p3.txt\"", partialPath);
+            main.navigate(internalPath);
+            tryCompare(main, "currentPath", internalPath);
+            tryVerify(() => !main.noticeIsError, main.notice);
+            tryVerify(() => main.watchedPath === internalPath && !main._watchPending);
+            runHost("chmod 700 \"$1/Locked\"; rm -rf -- \"$1\"", partialPath);
+
+            // Clear finished work rows so the sidebar work panel does not
+            // overlay the second storage row in taller styles.
+            tryVerify(() => !main.tasks.some(task => !task.finished));
+            main.clearCompletedTasks();
+            tryVerify(() => main.tasks.length === 0);
 
             // Right-click offers only Open in New Tab, which opens the second
             // storage in a new tab.
@@ -173,10 +363,26 @@ ShellRoot {
             compare(main.tabs.length, 2);
 
             // An active nested folder on one storage and an inactive tab on
-            // the other both survive the first missing scan.
+            // the other both survive the first missing scan. Stop automatic
+            // device polling so no timer scan can advance the disconnect
+            // counter between the two manual scans below.
             main.navigate(nestedPath);
             tryCompare(main, "currentPath", nestedPath);
             tryVerify(() => main.files.some(entry => entry.name === "pic.jpg"));
+            tryVerify(() => !main.devicesScanning, 2000);
+            main._devicesRefreshPending = false;
+            const pollTimer = findChild(main, "devicePollTimer");
+            const eventTimer = findChild(main, "deviceEventTimer");
+            verify(pollTimer && eventTimer, "device polling timers missing");
+            pollTimer.stop();
+            eventTimer.stop();
+            main._missingDeviceMounts = {};
+
+            // The fixture is a plain directory and removing it also fires
+            // inotify. Keep this phase about the two device inventory scans.
+            main._invalidateWatch();
+            const unwatched = invokeBackend((ok, fail) => Backend.unwatchDir(ok, fail));
+            verify(unwatched.ok, unwatched.error);
 
             runHost("rm -f \"$1/monitor-events\" \"$1/gio-connected\"; rm -rf -- \"$1/gvfs/mtp:host=Phone 2\"", root);
             refreshDevicesNow();

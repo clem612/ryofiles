@@ -105,6 +105,8 @@ func handleCommand(ctx context.Context, req Request, h *historyGuard) (any, *API
 		return emptyTrashItems(ctx)
 	case "deleteTrashItem":
 		return struct{}{}, deleteTrashItem(ctx, req.Path)
+	case "deletePhoneItem":
+		return struct{}{}, deletePhoneItem(ctx, req.Path)
 	case "documents":
 		return documentsSetting(req.Mode)
 	case "restoreTrashItem":

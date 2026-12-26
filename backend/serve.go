@@ -39,7 +39,7 @@ type activeRequest struct {
 // claim it stopped running work.
 func cancelableCommand(cmd string) bool {
 	switch cmd {
-	case commandThumbnail, "mediaInfo", "readText", "shapes", "search", "trash", "emptyTrash", "deleteTrashItem", "restoreTrashItem", "copy", "move", "open",
+	case commandThumbnail, "mediaInfo", "readText", "shapes", "search", "trash", "emptyTrash", "deleteTrashItem", "deletePhoneItem", "restoreTrashItem", "copy", "move", "open",
 		"listArchive", "lookInto", "space", "copies", "alike", "extract", "compress", "shrink", "jobUndo", "jobAgain", "gitStatus", "gitBranches", "gitDiff", "gitAdd", "gitDrop", "gitCommit":
 		return true
 	default:
@@ -50,7 +50,7 @@ func cancelableCommand(cmd string) bool {
 // longCommand lists the commands that can run for as long as the data is big.
 func longCommand(cmd string) bool {
 	switch cmd {
-	case "copy", "move", "listArchive", "lookInto", "space", "copies", "alike", "extract", "compress", "shrink", "jobUndo", "jobAgain", "gitAdd", "gitDrop", "gitCommit", "gitSwitch", "gitBranch", "folderSize", "search", "trash", "emptyTrash", "deleteTrashItem", "restoreTrashItem":
+	case "copy", "move", "listArchive", "lookInto", "space", "copies", "alike", "extract", "compress", "shrink", "jobUndo", "jobAgain", "gitAdd", "gitDrop", "gitCommit", "gitSwitch", "gitBranch", "folderSize", "search", "trash", "emptyTrash", "deleteTrashItem", "deletePhoneItem", "restoreTrashItem":
 		return true
 	default:
 		return false
@@ -401,7 +401,7 @@ func serve(in io.Reader, out io.Writer, handle func(context.Context, Request) (a
 				entry.gate = pauseOf(jobCtx)
 			}
 			switch req.operation() {
-			case "copy", "move", "restoreTrashItem":
+			case "copy", "move", "restoreTrashItem", "deletePhoneItem":
 				jobCtx = context.WithValue(jobCtx, transferPhaseKey{}, entry)
 			}
 			// F2: a reused id must not overwrite a running request's cancel

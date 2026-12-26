@@ -54,7 +54,10 @@ than fixed ad hoc.
   phone automatically and watches GVfs volume events so reconnects appear
   without waiting for the device poll. Phone storage opens, refreshes and
   disconnects like a mounted folder, but cannot be mounted, unmounted or
-  ejected from Ryofiles.
+  ejected from Ryofiles. Phone storage has no desktop Trash. The file menu
+  and Delete key ask before permanently deleting a selection. Deleting a
+  folder includes its contents and cannot be undone. Copy or move conflicts
+  that require moving the existing phone item to Trash are refused.
 
 ## Files, folders and Trash
 

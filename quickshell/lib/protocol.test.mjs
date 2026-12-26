@@ -18,7 +18,7 @@ const go = name => readFileSync(new URL("../../backend/" + name, import.meta.url
 
 check("the window and the backend carry the same number", () => {
     assert.equal(Number(/const apiVersion = (\d+)/.exec(go("model.go"))[1]), apiVersion);
-    assert.deepEqual(validatePingResult({ pong: true, api: 7 }), { api: 7 });
+    assert.deepEqual(validatePingResult({ pong: true, api: 8 }), { api: 8 });
     assert.deepEqual(validatePingResult({ pong: true }), { api: 1 }, "one from before the number existed");
 });
 
@@ -28,7 +28,7 @@ check("a new command raises the number", () => {
         if (kind !== "operation") assert.ok(code.includes('"' + kind + '"'), kind + " is known to the backend");
     const handled = go("handler.go").match(/case ("\w+"(?:, "\w+")*|commandThumbnail)/g).join();
     // Changed on purpose? Raise apiVersion on both sides, then write the new pair here.
-    assert.equal(apiVersion + " " + createHash("sha256").update(handled).digest("hex").slice(0, 12), "7 c15f40b1b05c");
+    assert.equal(apiVersion + " " + createHash("sha256").update(handled).digest("hex").slice(0, 12), "8 37eb6cd8b5f1");
 });
 
 check("validates the ask button's answers and a plan to draw", () => {

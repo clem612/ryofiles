@@ -128,6 +128,13 @@ const labels = {
     );
     assert.equal(Devices.deviceCoversPath([rootDev, phoneDev], phoneDev.path + "/DCIM"), true);
     assert.equal(Devices.deviceCoversPath([rootDev, phoneDev], phoneDev.path + "2"), false);
+    assert.equal(Devices.phoneCoversPath([rootDev, phoneDev], phoneDev.path), true);
+    assert.equal(Devices.phoneCoversPath([rootDev, phoneDev], phoneDev.path + "/DCIM/photo.jpg"), true);
+    assert.equal(Devices.phoneCoversPath([rootDev, phoneDev], phoneDev.path + "2"), false);
+    assert.equal(Devices.phoneCoversPath([rootDev], phoneDev.path + "/DCIM"), false);
+    assert.equal(Devices.phoneCoversPath([rootDev, { ...phoneDev, kind: "drive" }], phoneDev.path + "/DCIM"), false);
+    assert.equal(Devices.phoneCoversPath([rootDev, phoneDev], "trash:"), false);
+    assert.equal(Devices.phoneCoversPath(null, phoneDev.path + "/DCIM"), false);
     assert.deepEqual(
         Devices.removedMountpoints([phoneDev], { devices: [] }, phoneDev),
         [phoneDev.path]
