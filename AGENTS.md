@@ -104,6 +104,35 @@ did not follow all of them.
 
 ## Current state of the Ryoku fork, 2026-12-26
 
+Upstream `39d54b1` (update Go toolchain and module dependencies) is committed
+locally on `rebase/on-ryoku-dev-unstable-dev` after maintainer approval.
+`backend/go.mod` moves the backend to Go 1.26.0 and upgrades
+`golang.org/x/sys` to v0.51.0 and `golang.org/x/image` to v0.49.0, with
+matching `backend/go.sum` checksums. `updater/go.mod` remains at Go 1.25 as
+upstream left it. The fork's pinned `nix/package.nix` now uses the matching
+`vendorHash` `sha256-MEUaQvpi1fapdqp7DH+VQEm5+dgGyi1aJmx07A4cnPI=`. `go mod
+verify`, all 44 Node tests, backend Go tests (`-count=1`, `-count=1 -race`,
+`go vet` with `$RYOFILES_TEST_LDFLAGS` and `umask 022`) on Go 1.27.3 and Go
+1.26.10, updater Go tests and vet, and offscreen `tests/thumbnail-replacement.sh`
+and `tests/preview-pane.sh` passed. The Nix package built with Go 1.26.10 and
+passed its backend Go and Node checks at
+`/nix/store/3x6qid991xcd4rhaa1n5hj082mm59f98-ryofiles-0.36.1`, linked from
+`.nix-ryofiles` and `~/.local/bin/ryofiles`, with packaged QML matching
+`quickshell/`. Private headless Weston Wayland runs passed in
+`lithic/dark` and `material/dark` for workspace and installed QML on
+`tests/Search.qml`, and the installed launcher smoke launch loaded cleanly.
+Live hand testing of the installed build on the Ryoku desktop with isolated
+temporary config and cache confirmed the fixture listing showed the
+`sample.png` orange/blue thumbnail, wrote a 256x192 cached PNG with the
+expected pixel colours, and recursive search found the nested file, with no
+QML errors. The test app closed cleanly, the disposable fixture was removed
+and the real session stayed untouched. No functional or security compromise
+was made. There is no user-visible change, so `CHANGELOG.md` needs no entry;
+`SECURITY.md`, `AGENTS.md` and `REBASE.md` are updated. Committed locally;
+nothing was pushed.
+
+## Current state of the Ryoku fork, 2026-12-26
+
 Upstream `46cacf1` (share entry validation for list and search) is committed
 locally on `rebase/on-ryoku-dev-unstable-dev` after maintainer approval.
 `quickshell/lib/protocol.js` adds the optional `relative` field to

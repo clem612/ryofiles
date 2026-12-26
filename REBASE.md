@@ -1118,11 +1118,41 @@ run, install and live desktop hand test before approval.
     request. Committed locally on 2026-12-26 after maintainer approval;
     nothing was pushed.
 
-- [ ] `39d54b1` update Go toolchain and module dependencies
-  - Touches only `backend/go.mod` and `backend/go.sum`.
-  - Dry-run against current head: clean; no fork overlap. Watch-out: compare
-    with the fork's module/toolchain versions and keep the stronger pinned
-    version instead of downgrading; run Go tests with the available toolchain.
+- [x] `39d54b1` update Go toolchain and module dependencies
+  - Touches `backend/go.mod` and `backend/go.sum`; also needed the fork's
+    pinned `nix/package.nix`.
+  - Dry-run against current head: clean in `backend/go.mod` and
+    `backend/go.sum`; no source overlap.
+  - Fork-vs-upstream decision: adopted upstream's Go 1.26.0 directive and
+    newer `golang.org/x/sys` v0.51.0 and `golang.org/x/image` v0.49.0
+    (all upgrades over the fork's 1.25, v0.27.0 and v0.30.0; no downgrade).
+    Left `updater/go.mod` at Go 1.25 as upstream did. Updated the fork's
+    pinned Nix `vendorHash` to
+    `sha256-MEUaQvpi1fapdqp7DH+VQEm5+dgGyi1aJmx07A4cnPI=` so the Nix package
+    builds with the new module graph. No functional or security compromise.
+  - Verified on 2026-12-26: `go mod verify`, all 44 Node test files, backend
+    Go tests (`-count=1`, `-count=1 -race`, `go vet` with
+    `$RYOFILES_TEST_LDFLAGS` and `umask 022`) on Go 1.27.3 and Go 1.26.10,
+    updater Go tests and vet, and offscreen `tests/thumbnail-replacement.sh`
+    and `tests/preview-pane.sh`. The Nix package built with Go 1.26.10 and
+    passed its backend Go and Node checks at
+    `/nix/store/3x6qid991xcd4rhaa1n5hj082mm59f98-ryofiles-0.36.1` (linked
+    from `.nix-ryofiles` and `~/.local/bin/ryofiles`, packaged QML matching
+    `quickshell/`). Private headless Weston Wayland runs of `Search` passed
+    in `lithic/dark` and `material/dark` for workspace and installed QML
+    (`/tmp/opencode/port-39d54b1-wayland-search-{ws,inst}-{lithic,material}-dark.log`),
+    and an installed launcher smoke launch passed
+    (`/tmp/opencode/port-39d54b1-wayland-installed-smoke.log`). Live hand
+    testing of the installed build on the Ryoku desktop with isolated
+    temporary config and cache confirmed the fixture listing showed the
+    `sample.png` orange/blue thumbnail, wrote a 256x192 cached PNG with the
+    expected pixel colours, and recursive search found the nested file with
+    no QML errors. Screenshots and log:
+    `/tmp/opencode/port-39d54b1-live-{listing,thumbnail,search}.png` and
+    `/tmp/opencode/port-39d54b1-live.log`. The test app closed cleanly, the
+    disposable fixture was removed and the real session stayed untouched. No
+    premade hand-test folder per the 2026-12-25 maintainer request. Committed
+    locally on 2026-12-26 after maintainer approval; nothing was pushed.
 
 - [ ] `1b06e83` build local binaries as PIE with trimpath
   - Touches `backend/ob016_test.go` and `run.sh`.

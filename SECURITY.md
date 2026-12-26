@@ -3016,6 +3016,39 @@ files with exact names. The test app closed cleanly, the disposable fixture
 was removed and the previous desktop clipboard was restored. Committed
 locally; nothing was pushed.
 
+## 2026-12-26 Update Go toolchain and module dependencies (39d54b1)
+
+The upstream `39d54b1` port updates the backend Go directive to 1.26.0 and
+upgrades `golang.org/x/sys` from v0.27.0 to v0.51.0 and
+`golang.org/x/image` from v0.30.0 to v0.49.0, with matching `go.sum`
+checksums. The fork's pinned Nix package updates its `vendorHash` to
+`sha256-MEUaQvpi1fapdqp7DH+VQEm5+dgGyi1aJmx07A4cnPI=` so the package builds
+with the new module graph. `updater/go.mod` remains at Go 1.25 as upstream
+left it. No network, decoder sandbox, path authority or protocol change is
+introduced; in-process still decoding stays under the existing fixed caps and
+x/sys is still used for the same unix syscalls.
+
+Verified with `go mod verify`, all 44 Node test files, backend Go tests
+(`-count=1`, `-count=1 -race`, `go vet` with `$RYOFILES_TEST_LDFLAGS` and
+`umask 022`) on Go 1.27.3 and Go 1.26.10, updater Go tests and vet, and
+offscreen `tests/thumbnail-replacement.sh` and `tests/preview-pane.sh`. The
+Nix package built with Go 1.26.10 and passed its backend Go and Node checks at
+`/nix/store/3x6qid991xcd4rhaa1n5hj082mm59f98-ryofiles-0.36.1`, matching
+`quickshell/` and linked from `.nix-ryofiles` and `~/.local/bin/ryofiles`.
+Private headless Weston Wayland runs of `Search` passed in `lithic/dark` and
+`material/dark` for workspace and installed QML
+(`/tmp/opencode/port-39d54b1-wayland-search-{ws,inst}-{lithic,material}-dark.log`),
+and an installed launcher smoke launch passed
+(`/tmp/opencode/port-39d54b1-wayland-installed-smoke.log`). Live hand testing
+of the installed package on the Ryoku desktop with isolated temporary config
+and cache confirmed the `sample.png` orange/blue thumbnail and its 256x192
+cached PNG with expected pixel colours, plus recursive search finding the
+nested file, with no QML errors. Screenshots and log:
+`/tmp/opencode/port-39d54b1-live-{listing,thumbnail,search}.png` and
+`/tmp/opencode/port-39d54b1-live.log`. The test app closed cleanly, the
+disposable fixture was removed and the real session stayed untouched.
+Committed locally on 2026-12-26 after maintainer approval; nothing was pushed.
+
 ## Still open after the 2026-11-29 pass
 
 - inotify watches only the folder currently open (not Trash or subfolders);
