@@ -3303,6 +3303,22 @@ Go suites with `go test -count=1 -ldflags "$RYOFILES_TEST_LDFLAGS" ./...`
 and `-race`, and the device UI test with `bash tests/device-gvfs.sh`.
 See [REBASE.md](REBASE.md#featurephone-storage-plan) for the port checks.
 
+## 2026-12-27 Keep experimental snapshots tied to their source
+
+The snapshot helper reads `VERSION` from the archived commit and records
+that commit in `REVISION`. The normal and experimental source builders share
+the same module verification and refuse changes to committed dependency
+inputs. The snapshot uses a private staging directory under the checked
+distribution path and atomically creates the archive name, preserving any
+existing archive. Explicit publishing uses the selected push remote and
+asks GitHub CLI to verify the tag already exists before it creates a release.
+[GitHub CLI `release create`](https://cli.github.com/manual/gh_release_create)
+
+`tests/experimental-release.sh` checks version selection, revision numbering,
+archive preservation and publishing through a stub. `tests/package-release.sh`
+checks the normal source archive and offline build after sharing the vendoring
+step. An updater test also checks that an `.rN` release is skipped.
+
 ## Still open after the 2026-11-29 pass
 
 - inotify watches only the folder currently open (not Trash or subfolders);

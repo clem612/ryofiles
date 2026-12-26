@@ -7,6 +7,7 @@ set -euo pipefail
 umask 022
 here=$(cd -- "$(dirname -- "$0")/.." && pwd -P)
 source "$here/packaging/staging.sh"
+source "$here/packaging/vendor.sh"
 cd "$here"
 commit=$(git rev-parse --verify --end-of-options "${1:-HEAD}^{commit}")
 version=$(git show "$commit:VERSION")
@@ -21,26 +22,7 @@ git archive --prefix="$name/" "$commit" | tar -xC "$work"
 printf '%s\n' "$commit" > "$work/$name/REVISION"
 printf '%s\n' "$epoch" > "$work/$name/SOURCE_DATE_EPOCH"
 
-export GOTOOLCHAIN=local GOWORK=off GOFLAGS='' GOENV=off
-for module in backend updater; do
-    (
-        cd "$work/$name/$module"
-        # Download and verify against the committed module inputs. Refuse any
-        # change Go needed to make to those inputs while resolving the graph.
-        module_inputs() {
-            sha256sum go.mod
-            if [[ -f go.sum ]]; then sha256sum go.sum; fi
-        }
-        before=$(module_inputs)
-        go mod download
-        go mod vendor
-        go mod verify
-        if [[ "$(module_inputs)" != "$before" ]]; then
-            echo "Vendoring changed the committed $module module inputs." >&2
-            exit 1
-        fi
-    )
-done
+vendor_source_modules "$work/$name" backend updater
 
 tar --sort=name --owner=0 --group=0 --numeric-owner --mode='u+rwX,go+rX,go-w' \
     --mtime="@$epoch" -C "$work" -cf - "$name" | gzip -n9 > "$work/$archive"

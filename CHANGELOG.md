@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Build numbered snapshots for testers.** Run
+  `./scripts/experimental-release.sh` to create a source archive that records
+  its exact commit and includes vendored Go modules. Each archive gets its
+  own revision. `--push` publishes a GitHub prerelease for manual testing.
 - **Install Ryofiles on NixOS without rebuilding the desktop, and build
   releases without network access.** The NixOS installer now uses the running
   desktop's Ryoku QML modules with the checkout's locked Quickshell, checks

@@ -207,6 +207,19 @@ release branch. On a topic branch it pushes that branch. Review the changes
 and merge the version bump into `unstable` when ready. After the tests pass,
 GitHub publishes the tag, tarball and checksum.
 
+For a tester snapshot, run `./scripts/experimental-release.sh` from the
+checkout. It packages a commit into `dist/ryofiles-<VERSION>.r<N>.tar.gz`
+with verified vendored Go modules and a `REVISION` file recording the commit.
+It picks the next `.r<N>` from local archives and tags. Use `--revision N`
+to choose a new number or `--commit REV` to package an earlier commit.
+Share the archive name with the tester so they can include it in bug reports.
+
+With `--push`, the helper also considers remote tags, pushes the snapshot
+tag to the selected remote and publishes a GitHub prerelease with `gh`.
+Use `--remote NAME` to select the remote and `--repository OWNER/REPO`
+when its GitHub repository cannot be inferred. The regular updater skips
+experimental snapshots.
+
 > [!WARNING]
 > Ryofiles is pre-alpha and has not had a human security review. Try it on a
 > machine you can afford to reinstall, and keep backups of anything important.
@@ -434,6 +447,7 @@ updater helper does, and the Go backend keeps its no-network rule.
 - `node --test quickshell/lib/*.test.mjs`
 - `./package.sh --tarball` builds the release archive and checksum under `dist/`
 - `tests/release.sh` tests version bumps against a disposable local Git remote
+- `tests/experimental-release.sh` tests fork-style experimental snapshots against a disposable local remote and a stub `gh`
 - `tests/app-icon.sh` checks the four folder icons and launcher handling with `jq` in a disposable directory
 - `tests/file-gestures.sh` runs the app offscreen with QtTest and a disposable home
 - `tests/home.sh` covers Home, the way into a folder and back, and the double click

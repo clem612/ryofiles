@@ -104,9 +104,17 @@ did not follow all of them.
 
 ## Current state of the Ryoku fork, 2026-12-27
 
+The `d2b3e3a` port adds `scripts/experimental-release.sh` for numbered tester
+snapshots. The helper labels archives from the chosen commit, reserves a new
+revision without overwriting earlier archives, and shares the normal verified
+Go vendoring step. The release, package, updater and simulated publish tests
+passed. A test run produced `ryofiles-0.36.1.r233.tar.gz`. Its app
+built offline, launched from a disposable install on the live desktop, and
+opened its test folder. See [REBASE.md](REBASE.md#featureexperimental-snapshot-helper-plan).
+
 RF-QA-029 is ported on top of `1434841` on `rebase/on-ryoku-dev-unstable-dev`
-and approved for commit after the visible desktop test. The file menu and Delete key ask
-for permanent confirmation on phone storage. The backend refuses Trash,
+and committed locally as `c73fc96`. The file menu and Delete key ask for
+permanent confirmation on phone storage. The backend refuses Trash,
 pins the phone directory and its target parent, and stops accepting cancel
 once a single item's removal begins. The UI prunes successful deletions and
 records no Undo. Protocol 8 retains browsing against older helpers. Go,

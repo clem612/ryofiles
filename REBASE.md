@@ -1596,15 +1596,19 @@ the phone branch. Because it was based directly on the fork and not on the
 port branch, port it by cherry-pick after the other chains; merging it would
 roll back the port commits. Do not run its hand test until it is cherry-picked.
 
-- [ ] `d2b3e3a` add experimental fork-style snapshot helper
+- [x] `d2b3e3a` add experimental fork-style snapshot helper
   - Adds: `scripts/experimental-release.sh`, `tests/experimental-release.sh`.
   - Modified docs: `CHANGELOG.md`, `README.md`.
   - Behavior: builds `dist/ryofiles-<VERSION>.r<N>.tar.gz` with a `REVISION`
     file and vendored Go modules without changing `VERSION`; `--push` creates
     the `.rN` tag and a GitHub pre-release that the normal updater ignores.
-  - Conflict pre-check against current port head (`b3b47b5`): conflict only in
-    `CHANGELOG.md`; `README.md` and both new scripts/tests are additive. Re-run
-    after the remaining ports land and resolve the changelog line by hand.
+  - The pre-check against `c73fc96` found only a changelog conflict. The
+    port adds the snapshot entry alongside the existing entries.
+  - The helper assigns the next revision from local archives and tags,
+    protects existing archives with an atomic publish step, and reads the
+    version from the commit being packaged. Snapshots and normal releases
+    share verified vendoring. Publishing uses the selected push remote and
+    asks GitHub CLI to require the tag.
   - Hand-test guide exists at
     `/home/ryoku/Projects/ryofiles-hand-tests/README.md` under
     `d2b3e3a Experimental snapshot helper (separate branch)`. That file is
@@ -1613,6 +1617,13 @@ roll back the port commits. Do not run its hand test until it is cherry-picked.
     `tests/experimental-release.sh`; never push tags or releases unless the
     maintainer asks. Preserve `VERSION` and the normal updater's ignoring of
     `.rN` tags.
+  - Verified `tests/experimental-release.sh` with a local bare remote and
+    stub `gh`, `tests/release.sh`, `tests/package-release.sh`, and updater Go
+    tests and vet, including an explicit experimental tag in the update
+    check. A disposable real checkout built `ryofiles-0.36.1.r233.tar.gz`
+    offline. The archive's `REVISION` matched the selected commit, its
+    vendored tree built the app, and the resulting launcher opened the
+    disposable test folder on the maintainer's native Wayland desktop.
 
 ## Conflict pre-check commands
 
