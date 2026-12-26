@@ -65,10 +65,14 @@ lies the user has no way to detect.
 - A directory moved away from its displayed path stops supplying change
   events for that path. Refresh checks the path again and can attach a
   watch to the replacement.
+- Device inventory shows distinct loading, empty, ready, and unavailable
+  states instead of sample drives. A failed scan after a prior success marks
+  retained rows as stale and disables all device actions until a fresh scan
+  succeeds.
 
 Enforcement: `obf1_test.go`, the thumbnail key tests, `details.test.mjs`,
-`properties.test.mjs`, `tests/preview-pane.sh`, `backend/search_test.go`,
-`tests/search.sh`, review.
+`properties.test.mjs`, `devices.test.mjs`, `tests/preview-pane.sh`,
+`backend/search_test.go`, `tests/search.sh`, `tests/devices-state.sh`, review.
 
 ## P3 The frontend survives an older backend
 

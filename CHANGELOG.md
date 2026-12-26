@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Show honest device status instead of sample disks.** The Devices sidebar
+  shows distinct loading, empty, and unavailable states instead of pretending
+  an empty or failed scan is ready, and marks retained drives as stale with
+  actions disabled until a fresh device scan succeeds.
 - **Keep open tabs, active tab, and recent history across restarts.**
   Sessions now use the same 256 KiB UTF-8 size cap when saving and loading,
   keep the active tab and recent Back/Forward history centered around your

@@ -103,6 +103,13 @@ ShellRoot {
                 confirm.close();
                 tryVerify(() => !main.devices.some(device => device.device === "/dev/sdb1"));
                 tryVerify(() => main.currentPath !== mountPath);
+                compare(main.devicesStatus, "empty");
+                const emptyStatus = findChild(sidebar, "devicesStatusRow");
+                verify(emptyStatus !== null, "empty status row missing after eject");
+                compare(emptyStatus.name, "No devices found");
+                compare(emptyStatus.enabled, false);
+                compare(findChild(sidebar, "deviceRow"), null);
+                verify(!sidebar.drives.some(row => row.label === "ryoku" || row.label === "Basic data partition"));
                 console.log("DeviceMount passed");
                 Qt.quit();
             }

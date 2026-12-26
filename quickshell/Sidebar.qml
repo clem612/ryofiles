@@ -12,6 +12,7 @@ import Ryoku.Ui.Singletons
 import "Singletons"
 import "lib/places.js" as Places
 import "lib/protocol.js" as Protocol
+import "lib/devices.js" as Devices
 
 Item {
     id: sidebar
@@ -22,6 +23,9 @@ Item {
     // The date a Recent row shows while its results are on screen.
     property string recent: ""
     property var devices: []
+    property string devicesStatus: "loading"
+    property string devicesError: ""
+    readonly property bool devicesStale: sidebar.devicesStatus === "stale"
     // what names and menus may cover
     required property Item stage
     signal navigate(string path)
@@ -52,15 +56,56 @@ Item {
         { label: I18n.tr("Documents"), glyph: "description", hue: 6, path: "~/Documents" },
         { label: I18n.tr("Videos"), glyph: "movie", hue: 2, path: "~/Videos" }
     ]
+    readonly property var deviceLabels: ({
+        loading: I18n.tr("Loading devices..."),
+        empty: I18n.tr("No devices found"),
+        unavailable: I18n.tr("Devices unavailable"),
+        stale: I18n.tr("Stale"),
+        openInNewTab: I18n.tr("Open in New Tab"),
+        mount: I18n.tr("Mount"),
+        unmount: I18n.tr("Unmount"),
+        eject: I18n.tr("Eject")
+    })
+
+    onDevicesStaleChanged: {
+        if (sidebar.devicesStale) deviceMenu.close();
+    }
+    onDevicesChanged: {
+        if (deviceMenu.opened && (!sidebar.menuDevice
+            || !sidebar.devices.some(d => d.device === sidebar.menuDevice.device))) {
+            deviceMenu.close();
+        }
+    }
+
+    function _statusGlyph(kind) {
+        if (kind === "loading") return "hourglass_empty";
+        if (kind === "empty") return "hard_drive";
+        return "error";
+    }
+
     readonly property var pins: Config.pinnedPlaces.map(path => ({ label: Places.label(path), path: path, custom: true }))
-    // the partition holding the running system leads the list
-    readonly property var drives: sidebar.devices.filter(device => sidebar.isSystem(device))
-        .concat(sidebar.devices.filter(device => !sidebar.isSystem(device)))
-        .map(device => ({
-            label: device.name || device.label || device.device, path: device.path || "", device: device,
-            glyph: sidebar.isSystem(device) ? "computer" : device.removable ? "usb" : "hard_drive"
-        }))
-        .concat([{ label: I18n.tr("Network"), glyph: "lan", path: "/mnt" }])
+    // Honest device states (loading, empty, ready, unavailable, stale) followed
+    // by the fork's Network shortcut.
+    readonly property var drives: Devices.sidebarRows(
+        sidebar.devices, sidebar.devicesStatus, sidebar.devicesStale, sidebar.deviceLabels
+    ).map(row => row.statusKind
+        ? ({
+            label: row.label,
+            path: "",
+            statusKind: row.statusKind,
+            stale: !!row.stale,
+            trailing: row.trailing || "",
+            glyph: sidebar._statusGlyph(row.statusKind)
+        })
+        : ({
+            label: row.name || row.label || row.device,
+            path: row.path || "",
+            device: row,
+            stale: !!row.stale,
+            trailing: row.trailing || "",
+            glyph: sidebar.isSystem(row) ? "computer" : row.removable ? "usb" : "hard_drive"
+        })
+    ).concat([{ label: I18n.tr("Network"), glyph: "lan", path: "/mnt" }])
     readonly property var groups: [sidebar.places, sidebar.pins, sidebar.drives].filter(group => group.length > 0)
 
     function isSystem(device) { return device.path === "/" || device.mount === "/"; }
@@ -98,8 +143,8 @@ Item {
     function step(from, by) {
         let next = from;
         do next = next.nextItemInFocusChain(by > 0);
-        while (next && next !== from && !next.railButton);
-        if (next) next.forceActiveFocus(Qt.TabFocusReason);
+        while (next && next !== from && !(next.railButton && next.enabled));
+        if (next && next.railButton && next.enabled) next.forceActiveFocus(Qt.TabFocusReason);
     }
 
     component RailButton: T.AbstractButton {
@@ -115,9 +160,10 @@ Item {
         width: 38
         height: 38
         hoverEnabled: true
-        focusPolicy: Qt.TabFocus
+        focusPolicy: enabled ? Qt.TabFocus : Qt.NoFocus
         Accessible.name: name
-        opacity: place.device && place.device.mounted === false ? 0.55 : 1
+        opacity: place.statusKind ? 0.55
+            : ((place.stale || (place.device && place.device.mounted === false)) ? 0.55 : 1)
         Keys.onUpPressed: sidebar.step(button, -1)
         Keys.onDownPressed: sidebar.step(button, 1)
 
@@ -173,14 +219,16 @@ Item {
             }
         }
         TapHandler {
+            enabled: button.enabled
             acceptedButtons: Qt.RightButton
             onTapped: point => button.contextRequested(point.position.x, point.position.y)
         }
         TapHandler {
+            enabled: button.enabled
             acceptedButtons: Qt.MiddleButton
             onTapped: if (button.place.path) sidebar.newTabRequested(button.place.path)
         }
-        Keys.onMenuPressed: button.contextRequested(width, height / 2)
+        Keys.onMenuPressed: if (button.enabled) button.contextRequested(width, height / 2)
     }
 
     // One list of the rail. Each keeps its own rows: a drive whose free space changes
@@ -197,22 +245,33 @@ Item {
                 id: item
                 required property var modelData
                 readonly property var device: modelData.device || null
+                readonly property bool isStatusRow: !!modelData.statusKind
+                readonly property bool isStaleDevice: !!device && (!!modelData.stale || sidebar.devicesStale)
                 place: modelData
-                objectName: device ? "deviceRow" : "place-" + modelData.path
-                note: !device ? "" : device.mounted === false ? I18n.tr("not mounted")
+                objectName: isStatusRow ? "devicesStatusRow"
+                    : (device ? "deviceRow" : "place-" + modelData.path)
+                enabled: !isStatusRow && !isStaleDevice
+                note: isStatusRow
+                    ? (modelData.trailing || (modelData.statusKind === "unavailable" ? sidebar.devicesError : ""))
+                    : !device ? ""
+                    : isStaleDevice ? (modelData.trailing || sidebar.deviceLabels.stale)
+                    : device.mounted === false ? I18n.tr("not mounted")
                     : device.free ? I18n.tr("%1 free").arg(device.free) : device.size || ""
                 FileDropArea {
                     anchors.fill: parent
                     transfer: sidebar.transfer
-                    folder: item.modelData.path && (!item.device || item.device.mounted !== false)
+                    folder: item.modelData.path && !item.isStatusRow && !item.isStaleDevice
+                        && (!item.device || item.device.mounted !== false)
                         ? sidebar.resolved(item.modelData.path) : ""
                 }
                 onClicked: {
+                    if (isStatusRow || isStaleDevice || sidebar.devicesStale) return;
                     if (device && device.mounted === false && device.device) sidebar.mountPromptRequested(device);
                     else if (modelData.path) sidebar.navigate(modelData.path);
                     else if (modelData.recent) sidebar.recentRequested(modelData.recent);
                 }
                 onContextRequested: (x, y) => {
+                    if (isStatusRow || isStaleDevice || sidebar.devicesStale) return;
                     if (device && sidebar.deviceMenuItems(device).length > 0) {
                         sidebar.contextMenuOpened();
                         sidebar.openMenuAt(item, x, y);
@@ -293,17 +352,7 @@ Item {
     // mounted user filesystem and eject for a removable drive. Old backends
     // lack these fields, so no menu opens.
     function deviceMenuItems(device) {
-        if (!device || !device.device) return [];
-        var list = [];
-        if (device.mounted !== false && device.path)
-            list.push({ label: I18n.tr("Open in New Tab"), glyph: "add", action: "openInNewTab" });
-        if (device.mounted === false)
-            list.push({ label: I18n.tr("Mount"), glyph: "login", action: "mount" });
-        else if (device.unmountable)
-            list.push({ label: I18n.tr("Unmount"), glyph: "logout", action: "unmount" });
-        if (device.removable)
-            list.push({ label: I18n.tr("Eject"), glyph: "eject", action: "eject" });
-        return list;
+        return Devices.menuItems(device, sidebar.devicesStale, sidebar.deviceLabels);
     }
 
     Item {

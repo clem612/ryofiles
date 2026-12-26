@@ -34,6 +34,7 @@ import "lib/places.js" as Places
 import "lib/prefetch.js" as Prefetch
 import "lib/reader.js" as Reader
 import "lib/session.js" as Session
+import "lib/devices.js" as Devices
 import "lib/recipe.js" as Recipe
 
 DesignScope {
@@ -82,7 +83,17 @@ DesignScope {
     ]
     property var files: []
     property var devices: []
+    property string devicesStatus: "loading"
+    property string devicesError: ""
+    readonly property bool devicesStale: window.devicesStatus === "stale"
     property bool devicesBusy: false
+    property string _lastDeviceNotice: ""
+    onDevicesStaleChanged: {
+        if (window.devicesStale) {
+            if (mountConfirm.opened) mountConfirm.close();
+            if (ejectConfirm.opened) ejectConfirm.close();
+        }
+    }
     property var ejectTarget: null
     property var mountTarget: null
     readonly property bool windowActive: Window.window ? Window.window.active : false
@@ -3904,7 +3915,8 @@ DesignScope {
                 || kind === Protocol.kinds.peekFolder || kind === Protocol.kinds.shapes || kind === Protocol.kinds.overview
                 || kind === Protocol.kinds.search || kind === Protocol.kinds.listArchive || kind === Protocol.kinds.lookInto || kind === Protocol.kinds.alike || kind.startsWith("git")
                 || kind === Protocol.kinds.watchDir
-                || kind === Protocol.kinds.unwatchDir) return;
+                || kind === Protocol.kinds.unwatchDir
+                || kind === Protocol.kinds.devices) return;
             console.warn("ryofiles request failed:", kind, code, message);
             window._opens("");
             // A backend older than the startPath command must not leave the
@@ -4228,6 +4240,52 @@ DesignScope {
         else window.refreshListing();
     }
 
+    function _setDeviceNotice(text) {
+        window._lastDeviceNotice = text;
+        window.setNotice(text, true);
+    }
+
+    function _applyDevicesSuccess(list) {
+        const next = Devices.applySuccess({
+            devices: window.devices,
+            status: window.devicesStatus,
+            error: window.devicesError,
+            stale: window.devicesStale
+        }, list);
+        if (JSON.stringify(next.devices) !== JSON.stringify(window.devices))
+            window.devices = next.devices;
+        if (window.devicesStatus !== next.status)
+            window.devicesStatus = next.status;
+        if (window.devicesError !== next.error)
+            window.devicesError = next.error;
+        if (window._lastDeviceNotice !== "" && window.noticeIsError && window.notice === window._lastDeviceNotice) {
+            window.notice = "";
+            window.noticeIsError = false;
+        }
+        window._lastDeviceNotice = "";
+    }
+
+    function _applyDevicesFailure(message, code) {
+        const fallback = code === "unknown_command"
+            ? I18n.tr("Update the Ryofiles backend to list devices")
+            : I18n.tr("Could not list devices");
+        const next = Devices.applyFailure({
+            devices: window.devices,
+            status: window.devicesStatus,
+            error: window.devicesError,
+            stale: window.devicesStale
+        }, message, fallback);
+        if (JSON.stringify(next.devices) !== JSON.stringify(window.devices))
+            window.devices = next.devices;
+        if (window.devicesStatus !== next.status)
+            window.devicesStatus = next.status;
+        if (window.devicesError !== next.error)
+            window.devicesError = next.error;
+        if (window._lastDeviceNotice !== next.error) {
+            window._setDeviceNotice(next.error);
+        }
+    }
+
     // Device state is polled while the window is active and refreshed on
     // focus, so mounts and unplugs appear without restarting the app.
     function refreshDevices() {
@@ -4235,18 +4293,23 @@ DesignScope {
         window.devicesBusy = true;
         Backend.devices(list => {
             window.devicesBusy = false;
-            if (list && JSON.stringify(list) !== JSON.stringify(window.devices)) window.devices = list;
-        }, () => {
+            if (list) window._applyDevicesSuccess(list);
+        }, (message, code) => {
             window.devicesBusy = false;
+            window._applyDevicesFailure(message, code);
         });
     }
 
     function mountDevice(device) {
+        if (window.devicesStale) {
+            window._setDeviceNotice(I18n.tr("Devices are unavailable until a fresh scan succeeds"));
+            return;
+        }
         if (!device || !device.device || window.devicesBusy) return;
         window.devicesBusy = true;
         Backend.mountDevice(device.device, result => {
             window.devicesBusy = false;
-            window.devices = result.devices;
+            window._applyDevicesSuccess(result.devices);
             window.setNotice(I18n.tr("Mounted %1").arg(device.name), false);
             if (result.path) window.navigate(result.path);
         }, (message, code) => {
@@ -4259,12 +4322,20 @@ DesignScope {
     }
 
     function requestMountDevice(device) {
+        if (window.devicesStale) {
+            window._setDeviceNotice(I18n.tr("Devices are unavailable until a fresh scan succeeds"));
+            return;
+        }
         if (!device || !device.device) return;
         window.mountTarget = device;
         mountConfirm.open();
     }
 
     function unmountDevice(device) {
+        if (window.devicesStale) {
+            window._setDeviceNotice(I18n.tr("Devices are unavailable until a fresh scan succeeds"));
+            return;
+        }
         if (!device || !device.device || window.devicesBusy) return;
         if (window.tasks.some(task => !task.finished)) {
             window.setNotice(window.tasks.some(task => task.paused) ? I18n.tr("Go on with paused work or stop it before unmounting")
@@ -4274,7 +4345,7 @@ DesignScope {
         window.devicesBusy = true;
         Backend.unmountDevice(device.device, result => {
             window.devicesBusy = false;
-            window.devices = result.devices;
+            window._applyDevicesSuccess(result.devices);
             window.setNotice(I18n.tr("Unmounted %1").arg(device.name), false);
             const mount = device.path || "";
             if (mount && (window.currentPath === mount || window.currentPath.startsWith(mount + "/")))
@@ -4289,6 +4360,10 @@ DesignScope {
     }
 
     function requestEjectDevice(device) {
+        if (window.devicesStale) {
+            window._setDeviceNotice(I18n.tr("Devices are unavailable until a fresh scan succeeds"));
+            return;
+        }
         if (!device || !device.device || !device.removable) return;
         if (window.tasks.some(task => !task.finished)) {
             window.setNotice(window.tasks.some(task => task.paused) ? I18n.tr("Go on with paused work or stop it before ejecting")
@@ -4300,11 +4375,15 @@ DesignScope {
     }
 
     function ejectDevice(device) {
+        if (window.devicesStale) {
+            window._setDeviceNotice(I18n.tr("Devices are unavailable until a fresh scan succeeds"));
+            return;
+        }
         if (!device || !device.device || window.devicesBusy) return;
         window.devicesBusy = true;
         Backend.ejectDevice(device.device, result => {
             window.devicesBusy = false;
-            window.devices = result.devices;
+            window._applyDevicesSuccess(result.devices);
             window.setNotice(I18n.tr("Ejected %1").arg(device.name), false);
             const mount = device.path || "";
             if (mount && (window.currentPath === mount || window.currentPath.startsWith(mount + "/")))
@@ -4434,6 +4513,8 @@ DesignScope {
             currentPath: window.currentPath
             recent: window.recentDate
             devices: window.devices
+            devicesStatus: window.devicesStatus
+            devicesError: window.devicesError
             onNavigate: path => window.navigate(path)
             onNewTabRequested: path => window.newTab(path)
             onRecentRequested: date => window.showRecent(date)
@@ -4816,6 +4897,7 @@ DesignScope {
             BarButton {
                 objectName: "letGoDisk"
                 visible: window.openDisk !== null
+                enabled: !window.devicesStale
                 glyph: "eject"
                 accessibleName: window.openDisk && window.openDisk.removable ? I18n.tr("Eject") : I18n.tr("Unmount")
                 onClicked: window.openDisk.removable ? window.requestEjectDevice(window.openDisk) : window.unmountDevice(window.openDisk)

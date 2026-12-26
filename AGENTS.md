@@ -104,6 +104,38 @@ did not follow all of them.
 
 ## Current state of the Ryoku fork, 2026-12-26
 
+Upstream `c653a9b` (replace sample disks with honest device states) is ported
+using Option A on `rebase/on-ryoku-dev-unstable-dev` and awaits maintainer
+approval. `quickshell/lib/devices.js` tracks `loading`, `empty`, `ready`,
+`unavailable`, and `stale` device states without falling back to sample drives.
+`quickshell/MainWindow.qml` applies `_applyDevicesSuccess` and
+`_applyDevicesFailure`, keeps the `4cc53b7` `JSON.stringify` equality guard so
+2-second polling does not rebuild the rail, prevents `onFailed` from
+overwriting device notices with generic errors, closes open confirmation dialogs
+and disables `letGoDisk` and device actions when `devicesStale` is true, and
+preserves the fork's paused-work messages. `quickshell/Sidebar.qml` keeps the
+fork's `RailGroup`/`RailButton` icon rail and `Network` (`/mnt`) shortcut,
+renders honest `devicesStatusRow` and dimmed stale `deviceRow` entries with
+explicit status glyphs, skips disabled rows in `step()`, and disables clicks,
+menus, drops, and keyboard menu actions when stale. `POLICIES.md`,
+`CHANGELOG.md`, `quickshell/lib/devices.test.mjs`, `tests/DeviceMount.qml`,
+`tests/DevicesState.qml`, and `tests/devices-state.sh` are updated and adapted
+to the icon rail; `quickshell/nav/TreeRow.qml` and `BUG_REPORT.md` stay
+absent.
+
+Verified with `backend` (`go vet`, `-count=1`, `-count=1 -race` with
+`$RYOFILES_TEST_LDFLAGS` and `umask 022`) and `updater` (`go vet`, `-count=1`)
+Go suites, all 42 Node test files, all eight offscreen style/mode runs of
+`tests/devices-state.sh` and `tests/device-mount.sh`, `tests/keyboard.sh` and
+`tests/tabs.sh`, `./install.sh` at
+`/nix/store/xldi27g0q911dhbdvs0k5dsn2cz0hh0n-ryofiles-0.36.1` (`diff -rq`
+matching `quickshell/`), and private headless Weston Wayland runs of
+`tests/DevicesState.qml` and `tests/DeviceMount.qml` in `lithic/dark` and
+`material/dark` for both workspace and installed files plus an installed
+`.nix-ryofiles/bin/ryofiles` smoke launch. Uncommitted; nothing pushed.
+
+## Current state of the Ryoku fork, 2026-12-26
+
 Upstream `7695c97` (preserve active tab, history, and UTF-8 budget) is ported
 using Option A on `rebase/on-ryoku-dev-unstable-dev` and awaits maintainer
 approval. `quickshell/lib/session.js` measures serialized and parsed session
