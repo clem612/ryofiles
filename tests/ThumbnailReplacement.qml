@@ -185,6 +185,30 @@ ShellRoot {
                 tryCompare(settingsWin, "currentTab", 1);
             }
 
+            // Home can request a folder cover twice before a visible tile
+            // promotes the same image. Every caller still needs one answer.
+            function checkPromotion(cancel) {
+                const size = cancel ? 160 : 128;
+                const key = Backend.thumbnailKey(blueFixture, size);
+                const replies = [];
+                const collect = who => (file, version) => replies.push({ who, file, version });
+                verify(Backend.thumbnail(blueFixture, size, 1, collect("cover")));
+                const first = Backend._thumbIds[key];
+                verify(!Backend.thumbnail(blueFixture, size, 1, collect("joined")));
+                verify(Backend.thumbnail(blueFixture, size, 0, collect("visible")));
+                verify(first > 0 && Backend._thumbIds[key] !== first);
+                if (cancel) Backend.cancelThumbnail(blueFixture, size);
+
+                tryVerify(() => !Backend._pending[first] && !Backend.thumbnailPending(blueFixture, size)
+                    && replies.length >= 3, 5000, "every thumbnail caller should finish");
+                compare(replies.map(reply => reply.who).sort().join(), "cover,joined,visible");
+                compare(Backend.thumbnailReady(blueFixture, size), !cancel);
+                for (const reply of replies) {
+                    compare(reply.file, cancel ? undefined : Backend.thumbnails[key]);
+                    compare(reply.version, cancel ? undefined : Backend.thumbnailVersion(blueFixture, size));
+                }
+            }
+
             function test_replacement_and_restart() {
                 const phase = Quickshell.env("RF018_PHASE");
                 const here = main.currentPath;
@@ -195,6 +219,8 @@ ShellRoot {
                 verify(pane !== null && previewImage !== null);
 
                 if (phase === "replace") {
+                    checkPromotion(false);
+                    checkPromotion(true);
                     tryVerify(() => main.watchedPath === here);
                     wait(250);
                     if (!Config.showPreview) triggerMenuAction("togglePreview");
@@ -240,6 +266,15 @@ ShellRoot {
                 tryVerify(() => isBlue());
                 tryVerify(() => isTileBlue(swap));
 
+                // An ordinary edit may keep its old preview while reloading.
+                // Refreshing a different file should leave that stand-in alone.
+                const otherKey = Backend.thumbnailKey(blueFixture, 128);
+                Backend.thumbnail(blueFixture, 128, 1, null);
+                tryVerify(() => Backend.thumbnailReady(blueFixture, 128));
+                const standIn = Backend.thumbnails[otherKey];
+                Backend.forgetThumbnailsForPath(blueFixture);
+                compare(Backend.earlier[otherKey], standIn);
+
                 // Individual preview refresh regenerates the same cache path.
                 openThumbnailsSettings();
                 const refreshBtn = findChild(settingsWin, "refreshPreviewButton");
@@ -256,6 +291,8 @@ ShellRoot {
                 tryVerify(() => pane.previewFile !== "" && previewImage.status === Image.Ready, 5000);
                 tryVerify(() => String(previewImage.source) !== beforeRefreshUrl, 5000);
                 compare(pane.previewFile, beforeRefreshFile);
+                compare(Backend.earlier[otherKey], standIn);
+                verify(!Object.keys(Backend.earlier).some(key => key.startsWith(swap + "|")));
                 tryVerify(() => isBlue());
                 tryVerify(() => isTileBlue(swap), 5000);
 
@@ -270,6 +307,7 @@ ShellRoot {
                 tryVerify(() => !settingsWin.thumbnailBusy && thumbStatus.text === "Thumbnail cache cleared");
                 tryVerify(() => pane.previewFile !== "" && previewImage.status === Image.Ready, 5000);
                 tryVerify(() => String(previewImage.source) !== beforeClearUrl, 5000);
+                compare(Object.keys(Backend.earlier).length, 0);
                 tryVerify(() => isBlue());
                 tryVerify(() => isTileBlue(swap), 5000);
 

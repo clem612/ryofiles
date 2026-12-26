@@ -2726,6 +2726,19 @@ and a valid thumbnail through two theme changes. All eight style and mode
 combinations passed offscreen and on private Wayland for the source and
 installed package. The full backend suite and `TestSandboxIsolation` passed.
 
+## 2026-12-26 Keep Home folder covers and preview invalidation in sync
+
+The follow-up to `1a23a0f` keeps the stale thumbnail reply guard. When a
+visible request takes priority for the same path and size, it also takes
+the waiting callbacks. A late reply cannot publish an old image or notify
+those callers twice. After deleting cached images, the frontend discards
+their paths before requesting new previews. The backend's source identity
+checks, decoder isolation and size limits are unchanged.
+
+`tests/thumbnail-replacement.sh` covers completion, cancellation and
+discarding deleted image paths. `tests/layout.sh` checks that Home shows
+its folder tiles. Both passed on the corrected build.
+
 ## Still open after the 2026-11-29 pass
 
 - inotify watches only the folder currently open (not Trash or subfolders);

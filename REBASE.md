@@ -7,6 +7,47 @@ Last updated: 2026-12-26
 - Common ancestor for all tracked branches: `9b8983d`
 - Nothing pushed. Commit only after maintainer approval.
 
+## Home and preview follow-up, 2026-12-26
+
+This local correction to `1a23a0f` is separate from upstream `8d0be1d`.
+The layout fixture showed four folders on Home at `e62f68c` and `d537ff3`,
+then zero at `1a23a0f`, `8e99627` and with the icon port alone. A visible
+request for the same picture took priority over the folder cover. Ignoring
+the earlier reply also stranded four callbacks, leaving Home waiting.
+
+The new request now takes those callbacks. Only its reply can publish a
+preview, and cancelling it releases all waiting views once. This keeps the
+fork's priority queue and the stale reply guard. [Nautilus collects
+callbacks for the same image](https://github.com/GNOME/nautilus/blob/main/src/nautilus-thumbnails.c#L517-L547)
+and [Dolphin checks that the preview job is running and the item is still listed](https://github.com/KDE/dolphin/blob/master/src/kitemviews/kfileitemmodelrolesupdater.cpp#L556-L573).
+Ryofiles tracks the current request separately for each path and size.
+
+The old thumbnail test logs also showed two reads of deleted images during
+refresh and cache clearing. On a successful refresh, `Backend.qml` now
+discards older images for that path. Clearing the cache discards them all.
+Ordinary navigation and live edits can still reuse temporary images.
+
+The new checks in `tests/ThumbnailReplacement.qml` reproduced both problems
+before correction. All eight style and mode combinations passed after it.
+`tests/layout.sh` passed at scales 1 and 1.6. The four Home folders, preview
+replacement and restart passed on private Wayland in Material and Lithic
+dark with both source and installed files. The missing-image warnings are
+gone. After the tests finish, the existing QML shutdown warnings match
+the earlier builds. The icon tests passed all eight combinations on both
+builds, offscreen and on private Wayland.
+
+One concurrent `tests/live-refresh.sh` run stopped after the missing-folder
+messages. All eight isolated style and mode runs passed. The cause of the
+single failure remains unconfirmed. The test corrections for gestures and
+split view are a separate local change.
+
+`./install.sh` installed the combined build at
+`/nix/store/za3bjkb15xxsv5rv87262xcpy5nxv305-ryofiles-0.36.1`.
+The desktop entry and local launcher resolve to it. The launcher opened
+the packaged QML in private Weston. Logs are in
+`/tmp/ryofiles-8d0be1d.kuNgUhNw/final/`. The follow-up is committed locally on
+`rebase/on-ryoku-dev-unstable-dev`.
+
 ## Local Preview follow-up, 2026-12-26
 
 The partial count wording fix is separate from the upstream queue.
@@ -21,7 +62,7 @@ Verified live and committed locally at `f1081a2`. The next upstream port remains
 
 | Source branch | Tip | Unique work to port | State |
 |---|---|---|---|
-| `fix/bug-findings` | `9eb8dae` | 27 commits after the common ancestor. 24 ported and 3 remaining. RF-QA-028 is separate uncommitted work in its worktree. | Active plan below |
+| `fix/bug-findings` | `9eb8dae` | 27 commits after the common ancestor. 24 ported, including the pending icon change, and 3 remaining. RF-QA-028 is separate uncommitted work in its worktree. | Active plan below |
 | `fix/preservation-and-packaging` | `dad9009` | 10 unique commits after shared `e2c27ad`; the shared first 5 commits are in the `fix/bug-findings` Wave A plan | Separate plan below |
 | `feature/phone-storage` | `88c9db6` | RF-QA-025 commit `88c9db6` plus uncommitted RF-QA-029 changes in its worktree | Separate plan below |
 | `feature/experimental-snapshot-helper` | `d2b3e3a` | 1 commit on top of `e62f68c` adding the experimental release helper; neither upstream nor the fork contains it | Separate plan below |
@@ -621,7 +662,7 @@ the per-commit checklist.
     per the 2026-12-25 maintainer request.
 
 - [x] `8d0be1d` draw neutral glyphs when theme icons are missing (RF-QA-022)
-  - Approved for local commit. The dry run against `8e99627` conflicted
+  - Committed locally as `26d6eb8`. The dry run against `8e99627` conflicted
     in `AGENTS.md`, `CHANGELOG.md`, the absent `BUG_REPORT.md`, `FilePreview.qml`
     and `PreviewPane.qml`. Upstream added test names to older image controls.
     The fork uses `FolderArt`, text pages and `Print` instead. Both components

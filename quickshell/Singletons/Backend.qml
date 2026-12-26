@@ -614,25 +614,25 @@ Singleton {
             if (callback) callback(cached, backend._thumbVersionForKey(key));
             return false;
         }
-        // A visible request may promote a queued prefetch job. Any other
-        // request for a key that is already pending is a duplicate: its
-        // callback joins the entry so every waiter hears the same reply.
         const existingId = backend._thumbIds[key];
-        if (existingId) {
-            const existing = backend._pending[existingId];
-            if (existing && (existing.priority || 0) <= (priority || 0)) {
-                if (callback) {
-                    if (!existing.callbacks) existing.callbacks = [];
-                    existing.callbacks.push(callback);
-                }
-                return false;
-            }
+        const existing = existingId ? backend._pending[existingId] : null;
+        if (existing && (existing.priority || 0) <= (priority || 0)) {
+            if (callback) existing.callbacks.push(callback);
+            return false;
         }
-        const callbacks = callback ? [callback] : [];
+
+        // A visible request can overtake a prefetch for the same thumbnail.
+        // Move its listeners with it, including Home's folder covers. Only
+        // the new owner can complete them or publish the image.
+        const callbacks = existing ? existing.callbacks : [];
+        if (callback) callbacks.push(callback);
         const id = backend._send(Protocol.kinds.thumbnail,
             { path: path, size: backend.pixels(size), priority: priority || 0 },
             { path: key, callbacks: callbacks, priority: priority || 0 });
-        if (backend._pending[id]) backend._thumbIds[key] = id;
+        if (backend._pending[id]) {
+            if (existing) existing.callbacks = [];
+            backend._thumbIds[key] = id;
+        }
         return true;
     }
 
@@ -661,7 +661,7 @@ Singleton {
 
     // Drop every cached size for one source path, and its first lines, after a
     // manual refresh or a change on the disk.
-    function forgetThumbnailsForPath(path) {
+    function forgetThumbnailsForPath(path, filesRemoved = false) {
         if (!path) return;
         delete backend._glances["text|" + path];
         const affected = [];
@@ -680,8 +680,16 @@ Singleton {
                 affected.push(key);
         }
         backend.thumbnails = next;
-        // the last picture stays until there is a new one
-        if (Object.keys(old).length) backend.earlier = Object.assign({}, backend.earlier, old);
+        // Keep a stand-in during a live edit. A successful cache refresh
+        // has already unlinked every size, including older stand-ins.
+        if (filesRemoved) {
+            const kept = ({});
+            for (const key in backend.earlier)
+                if (!backend._thumbKeyMatchesPath(key, path)) kept[key] = backend.earlier[key];
+            backend.earlier = kept;
+        } else if (Object.keys(old).length) {
+            backend.earlier = Object.assign({}, backend.earlier, old);
+        }
         for (let i = 0; i < affected.length; i++)
             backend._invalidateThumbKey(affected[i]);
         backend.thumbnailInvalidated(path);
@@ -740,12 +748,16 @@ Singleton {
     // decode, an edited one is served under a new entry name, and the bumped
     // epoch also gets past Qt's per-URL image cache when a cache entry was
     // regenerated at the same path.
-    function resetThumbnails() {
+    function resetThumbnails(cacheCleared = false) {
         backend._cancelAllThumbRequests();
         backend._thumbEpoch++;
-        // ponytail: starts over past a few thousand, no order of age kept
-        const old = Object.keys(backend.earlier).length < 4000 ? backend.earlier : {};
-        backend.earlier = Object.assign({}, old, backend.thumbnails);
+        // Navigation can reuse older images. Clearing the disk cache removes them.
+        if (cacheCleared) {
+            backend.earlier = ({});
+        } else {
+            const old = Object.keys(backend.earlier).length < 4000 ? backend.earlier : {};
+            backend.earlier = Object.assign({}, old, backend.thumbnails);
+        }
         backend.thumbnails = ({});
         backend._glances = ({});
         backend.thumbnailsReset();

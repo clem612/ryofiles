@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Keep folder tiles visible on Home while photos load.** A photo requested
+  by both a folder cover and a visible preview now reaches both. Refreshing
+  a preview or clearing the cache also stops tiles from trying to reopen
+  deleted thumbnail files.
 - **Keep shortcut badges visible when the icon theme is incomplete.**
   A built-in link mark identifies shortcuts in the listing and Preview.
   Files and folders also get a drag icon while their snapshot loads.

@@ -396,7 +396,7 @@ FloatingWindow {
         settingsWin.thumbnailStatus = "";
         Backend.operation("refreshThumbnail", { path: path }, (ok, code, message) => {
             settingsWin.thumbnailBusy = false;
-            Backend.forgetThumbnailsForPath(path);
+            Backend.forgetThumbnailsForPath(path, ok);
             if (ok) {
                 settingsWin.thumbnailStatusError = false;
                 settingsWin.thumbnailStatus = I18n.tr("Preview refreshed for %1").arg(Files.basename(path));
@@ -418,7 +418,7 @@ FloatingWindow {
         Backend.operation("clearThumbnailCache", {}, (ok, code, message) => {
             settingsWin.thumbnailBusy = false;
             if (ok) {
-                Backend.resetThumbnails();
+                Backend.resetThumbnails(true);
                 settingsWin.thumbnailStatusError = false;
                 settingsWin.thumbnailStatus = I18n.tr("Thumbnail cache cleared");
                 settingsWin.refreshRequested();
