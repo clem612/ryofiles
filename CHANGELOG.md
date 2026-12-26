@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Install Ryofiles on NixOS without rebuilding the desktop, and build
+  releases without network access.** The NixOS installer now uses the running
+  desktop's Ryoku QML modules with the checkout's locked Quickshell, checks
+  the build plan before building, and keeps the installed command and app menu
+  on the same GC root. Release packaging now builds PIE binaries from a
+  verified vendored source archive and rejects unsafe staging paths.
 - **Use the Ryofiles fixes on the Ryoku desktop build.** The Home preview,
   device, Trash, transfer, Undo and Redo, search and file-opening improvements
   below now sit on the current Ryoku fork without dropping its file jobs,

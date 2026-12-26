@@ -20,6 +20,7 @@ set -euo pipefail
 
 script="$(readlink -f -- "$0")"
 here="$(cd "$(dirname "$script")" && pwd)"
+source "$here/packaging/staging.sh"
 prefix=/usr
 destdir=""
 tarball=0
@@ -62,9 +63,31 @@ command -v go >/dev/null 2>&1 || {
 }
 
 build="$(mktemp -d)"
-trap 'rm -rf "$build"' EXIT
 
-build_args=(-trimpath)
+stage=""
+cleanup() {
+    rm -rf -- "$build"
+    if [[ -n "$stage" ]]; then rm -rf -- "$stage"; fi
+}
+trap cleanup EXIT
+
+if [[ "$tarball" == 1 ]]; then
+    prepare_dist "$here"
+    stage=$(mktemp -d "$here/dist/.package.XXXXXXXX")
+else
+    destdir=${destdir:-"$here/dist/ryofiles-$version"}
+    check_install_stage "$destdir" "$prefix" "$here"
+    target="$destdir$prefix"
+    mkdir -p -- "$(dirname -- "$target")"
+    stage=$(mktemp -d "$(dirname -- "$target")/.package.XXXXXXXX")
+fi
+
+export GOWORK=off GOTOOLCHAIN=local
+build_args=(-buildmode=pie -trimpath -buildvcs=false)
+if [[ -f "$here/REVISION" ]]; then
+    export GOPROXY=off GOSUMDB=off GOVCS='*:off'
+    build_args+=(-mod=vendor)
+fi
 if [ -n "${RYOFILES_LDFLAGS:-}" ]; then
     build_args+=(-ldflags "$RYOFILES_LDFLAGS")
 fi
@@ -85,7 +108,7 @@ if [ "$tarball" -eq 1 ]; then
         "$out/share/icons/hicolor/256x256/apps" \
         "$out/share/licenses/ryofiles"
 else
-    out="$destdir$prefix"
+    out="$stage/tree"
     install -d "$out/bin" \
         "$out/share/ryofiles/backend" \
         "$out/share/ryofiles/updater" \
@@ -99,7 +122,6 @@ install -m755 "$here/ryoku-ryofiles-lock" "$out/bin/ryoku-ryofiles-lock"
 install -m755 "$build/ryofiles-backend" "$out/share/ryofiles/backend/ryofiles-backend"
 install -m755 "$build/ryofiles-updater" "$out/share/ryofiles/updater/ryofiles-updater"
 install -m644 "$here/VERSION" "$out/share/ryofiles/VERSION"
-rm -rf "$out/share/ryofiles/quickshell"
 cp -a "$here/quickshell" "$out/share/ryofiles/quickshell"
 
 if [ "$tarball" -eq 0 ]; then
@@ -141,6 +163,11 @@ if [ ! -x "$qs_bin" ]; then
     exit 1
 fi
 export RYOFILES_INSTALL_ROOT="$here"
+LAUNCHER
+if [[ "$tarball" == 0 ]]; then
+    echo 'export RYOFILES_AUTOUPDATE=0' >> "$out/bin/ryofiles"
+fi
+cat >> "$out/bin/ryofiles" <<'LAUNCHER'
 exec "$here/bin/ryoku-ryofiles-lock" "$qs_bin" -p "$here/share/ryofiles/quickshell" -- "$@"
 LAUNCHER
 chmod 755 "$out/bin/ryofiles"
@@ -148,18 +175,22 @@ chmod 755 "$out/bin/ryofiles"
 if [ "$tarball" -eq 1 ]; then
     install -m755 "$here/packaging/install.sh" "$out/install.sh"
     arch="$(uname -m)"
-    archive="$here/dist/ryofiles-$version-$arch.tar.gz"
-    install -d "$here/dist"
-    rm -f "$archive" "$archive.sha256"
+    archive="ryofiles-$version-$arch.tar.gz"
+    epoch=${SOURCE_DATE_EPOCH:-}
+    if [[ -z "$epoch" && -f "$here/SOURCE_DATE_EPOCH" ]]; then
+        epoch=$(cat "$here/SOURCE_DATE_EPOCH")
+    fi
     echo "Packing $archive..."
     tar --sort=name --owner=0 --group=0 --numeric-owner \
-        --mtime="@${SOURCE_DATE_EPOCH:-$(date +%s)}" \
-        -czf "$archive" -C "$build" "ryofiles-$version"
-    (cd "$here/dist" && sha256sum "$(basename -- "$archive")" > "$(basename -- "$archive").sha256")
-    echo "Built $archive."
-    echo "The matching checksum is $archive.sha256."
+        --mtime="@${epoch:-$(date +%s)}" \
+        -C "$build" -cf - "ryofiles-$version" | gzip -n > "$stage/$archive"
+    (cd "$stage" && sha256sum "$archive" > "$archive.sha256")
+    mv -fT -- "$stage/$archive" "$here/dist/$archive"
+    mv -fT -- "$stage/$archive.sha256" "$here/dist/$archive.sha256"
+    echo "Built $here/dist/$archive and its checksum."
     exit 0
 fi
 
-echo "Staged Ryofiles $version under $out."
-echo "Install the tree under $prefix, or run $out/bin/ryofiles from here."
+mv -T -- "$out" "$target"
+echo "Staged Ryofiles $version under $target."
+echo "Install the tree under $prefix, or run $target/bin/ryofiles from here."

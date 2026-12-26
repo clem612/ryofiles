@@ -89,6 +89,9 @@ project to try and to pick apart, not a daily driver.
 
 ## Install
 
+On **Ryoku on NixOS**, start with the [NixOS instructions](#nixos).
+The release tarball expects helpers under `/usr/bin`.
+
 ### Release tarball (recommended)
 
 Already running the **0.36.0 tarball**? Open **Settings → Updates**, click
@@ -122,7 +125,7 @@ once. See [Ryoku Ink folder icon](#ryoku-ink-folder-icon) for live switching.
 
 ### From a source checkout
 
-For development, clone the repository and run the checkout installer:
+For development on an Arch-based Ryoku system, clone the repository and run the checkout installer:
 
 1. `git clone https://github.com/clem612/ryofiles.git`
 2. `cd ryofiles`
@@ -212,24 +215,36 @@ GitHub publishes the tag, tarball and checksum.
 
 ## NixOS
 
-NixOS has no `/usr/bin`, so there `./install.sh` builds the flake package
-instead. It links the build to `.nix-ryofiles` in this checkout and points the
-app menu entry at it. Run `./install.sh` again after pulling changes. The
-flake builds the backend with every helper tool pinned to its Nix store path,
-and the launcher uses Ryoku's QML modules (Lithic, Ryoku.Ui) from the Ryoku
-flake. The flake owns updates on NixOS; the in-app updater refuses to run
-there.
+### Install for the current user on Ryoku
 
-| Platform | How it runs |
-| :--- | :--- |
-| Arch and CachyOS | the release tarball, or `./install.sh` for a checkout |
-| NixOS | `./install.sh` builds the flake and links `.nix-ryofiles` |
+From a trusted checkout on x86_64, run these commands as your normal user.
 
-- Install for the app menu: `./install.sh`
-- Try it once: `nix run .`
-- Install for your user: `nix profile install .#ryofiles`
-- Develop: `nix develop`, then `./run.sh` and
-  `cd backend && go test -count=1 -ldflags "$RYOFILES_TEST_LDFLAGS" ./...`
+```sh
+./nix/build-desktop.sh --dry-run
+./install.sh
+~/.local/bin/ryofiles
+```
+
+The installer pins the Lithic and Ryoku.Ui modules from the running
+generation and uses the checkout's locked Quickshell, so the UI keeps the Qt
+version its QML needs. It uses the standalone flake's backend, helper paths,
+decoder isolation and tests. It includes new Go and QML sources in your
+working tree, even before you stage them. It leaves your system generation,
+profile packages and default file manager alone.
+
+The local build uses one job and one core. It disables binary substitution
+and stops if the plan includes anything beyond Ryofiles, its updater, Go
+modules and launcher. The fixed-output Go module step may need network
+access on a first build. If inputs are missing, check the reported plan
+before populating the store. A standalone flake build or `nix develop`
+can otherwise compile a separate Qt and Ryoku stack.
+
+Keep this checkout in place. The app menu and `~/.local/bin/ryofiles` use
+its `.nix-ryofiles` result link. Rerun `./install.sh` to pick up new sources
+or a new desktop runtime. The in-app updater is disabled. Use
+`./install.sh --adaptive-icon` only if you want the optional user service.
+
+### Install declaratively
 
 In a system flake that already uses Ryoku, add the input and reuse its Ryoku
 and nixpkgs, so the compiled QML plugins match the Qt that Quickshell uses:
@@ -248,8 +263,12 @@ Only `x86_64-linux` builds for now.
 
 ## Day to day
 
-`./run.sh` builds the backend and opens the app from this checkout. Use this
-when changing code instead of launching from the app menu.
+On Ryoku on NixOS, open **Ryofiles** in the app menu or run
+`~/.local/bin/ryofiles`. After editing the checkout, close Ryofiles and
+follow the [NixOS install steps](#nixos) to rebuild and reopen it.
+
+On Arch-based Ryoku, `./run.sh` builds the backend and opens the app
+directly from this checkout.
 
 | Key | What it does |
 | :--- | :--- |
@@ -409,8 +428,8 @@ updater helper does, and the Go backend keeps its no-network rule.
 
 ## Checks
 
-- `cd backend && go test ./...` (on NixOS, `nix build` runs the suite with
-  the pinned tools, or use the dev shell command above)
+- `cd backend && go test ./...` (the NixOS package runs the suite with
+  pinned helpers, excluding the two checks that require the host's block devices)
 - `cd updater && go test ./...`
 - `node --test quickshell/lib/*.test.mjs`
 - `./package.sh --tarball` builds the release archive and checksum under `dist/`

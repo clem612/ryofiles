@@ -3082,6 +3082,51 @@ and `/tmp/opencode/port-1b06e83-live.log`. The test app closed cleanly, the
 disposable fixture was removed and the real session stayed untouched.
 Committed locally on 2026-12-26 after maintainer approval; nothing was pushed.
 
+## 2026-12-26 Split packaging and add the NixOS desktop build (3c974bb)
+
+The upstream `3c974bb` port splits release packaging into
+`packaging/staging.sh` (symlink, alias and occupied-prefix checks),
+`packaging/make-source.sh` (committed-tree source archive with vendored Go
+modules and a verified `REVISION`, refusing module-file changes), and
+`packaging/build-release.sh` (offline extraction and deterministic PIE binary
+builds with checksum checks). `package.sh` uses those helpers and keeps the
+fork's `--ask` fast path and `--` launcher arguments. `nix/build-desktop.sh`
+and `nix/desktop.nix` add the guarded NixOS desktop build against the running
+generation's Ryoku QML modules, and `install.sh` uses it on NixOS. The fork's
+pinned tools, `nix/package.nix` launcher behavior and decoder isolation are
+unchanged; the package gains PIE builds and the `qsBin` override. The
+workflow publishes both binary and source tarballs. No backend network code,
+path authority or decoder sandbox rule changes.
+
+One adaptation was required after the installed launcher smoke test exposed a
+real compatibility regression: the running generation's Quickshell 0.3.0
+(Qt 6.11) lacks `Accessible.expanded`, which the fork's `RecipeStep.qml` uses,
+so the installed app logged QML errors. The NixOS desktop build therefore
+keeps the checkout's locked Quickshell 0.3.2 (Qt 6.12) while still pinning the
+running generation's Ryoku QML runtime; the installed launcher then loaded
+cleanly. README.md states this behavior.
+
+Verified with `tests/nix-desktop.sh`, `tests/release.sh`, `tests/app-icon.sh`,
+`tests/package-release.sh`, `tests/licensing.sh` with
+`RYOKU_FLOCK=$(command -v flock)`, `./nix/build-desktop.sh --dry-run` (only
+the launcher and Ryofiles derivations), and `./nix/build-desktop.sh`. The
+rebuilt package
+`/nix/store/0qnqvxh8hdkpnp6f9xm1w0f1rbqgn45w-ryofiles-0.36.1` matches
+`quickshell/`, has DYN PIE backend and updater binaries, is linked from
+`.nix-ryofiles` and `~/.local/bin/ryofiles`, and passed the installed launcher
+smoke test under private headless Weston
+(`/tmp/opencode/port-3c974bb-wayland-installed-smoke.log`). Private Wayland
+`tests/Search.qml` runs passed in `lithic/dark` and `material/dark` for
+workspace and installed QML. `./install.sh` completed the FHS build and wrote
+the desktop entry. Live hand testing of the installed package on the Ryoku
+desktop with isolated temporary config and cache confirmed the fixture listing
+showed `notes.txt`, the orange/blue `sample.png` thumbnail and `sub`, wrote a
+128x96 cached PNG with expected pixel colours, and search for `deep` found
+`deep.txt` with no QML errors. Screenshots and log:
+`/tmp/opencode/port-3c974bb-live-{listing,search}.png` and
+`/tmp/opencode/port-3c974bb-live.log`. The test app closed cleanly, the
+disposable fixture was removed and the real session stayed untouched.
+
 ## Still open after the 2026-11-29 pass
 
 - inotify watches only the folder currently open (not Trash or subfolders);

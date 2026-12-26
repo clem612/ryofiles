@@ -104,6 +104,53 @@ did not follow all of them.
 
 ## Current state of the Ryoku fork, 2026-12-26
 
+Upstream `3c974bb` (split packaging and add the NixOS desktop build) is
+committed locally on `rebase/on-ryoku-dev-unstable-dev` after maintainer
+approval following live hand testing. `packaging/staging.sh`, `packaging/make-source.sh` and
+`packaging/build-release.sh` split staging checks, pinned vendored source
+construction and the offline release build, and `package.sh` builds PIE
+binaries and keeps the fork's `--ask` fast path and `--` launcher arguments.
+`nix/build-desktop.sh` and `nix/desktop.nix` provide the guarded NixOS desktop
+build, packaging the checkout's working tree against the running generation's
+Ryoku QML modules; the build keeps the checkout's locked Quickshell because the
+running system's Quickshell 0.3.0 (Qt 6.11) lacks `Accessible.expanded` used by
+the fork's QML, while the locked Quickshell 0.3.2 (Qt 6.12) loads cleanly.
+`install.sh` on NixOS builds and links that package, and its FHS branch now
+writes the upstream desktop entry categories while keeping the fork's pinned
+launcher. `nix/package.nix` retains the fork's pinned tools and closure,
+`--ask` wrapper, desktop `Exec` substitution and `RYOFILES_AUTOUPDATE=0`, and
+adds the `qsBin` override and PIE build flags. `.github/workflows/release.yml`
+publishes both the binary and source tarballs. Test and docs references:
+`tests/nix-desktop.sh`, `tests/package-release.sh`, `README.md` and
+`tests/licensing.sh` (adds `RYOKU_FLOCK`).
+
+Checks passed on 2026-12-26: `tests/nix-desktop.sh`, `tests/release.sh`,
+`tests/app-icon.sh`, `tests/package-release.sh`, `tests/licensing.sh` with
+`RYOKU_FLOCK=$(command -v flock)`, `./nix/build-desktop.sh --dry-run` (exactly
+the Quickshell wrapper and Ryofiles derivations), and `./nix/build-desktop.sh`.
+The rebuilt package is
+`/nix/store/0qnqvxh8hdkpnp6f9xm1w0f1rbqgn45w-ryofiles-0.36.1` (linked from
+`.nix-ryofiles` and `~/.local/bin/ryofiles`, packaged QML matching
+`quickshell/`), with DYN PIE backend and updater binaries. `./install.sh` also
+completed its FHS build and wrote the desktop entry. Private headless Weston
+Wayland runs passed in `lithic/dark` and `material/dark` for workspace and
+installed QML on `tests/Search.qml`, and an installed launcher smoke launch
+loaded cleanly with no QML errors
+(`/tmp/opencode/port-3c974bb-wayland-installed-smoke.log`). Live hand testing
+of the installed build on the Ryoku desktop with isolated temporary config,
+cache and fixture confirmed the listing showed `notes.txt`, the orange/blue
+`sample.png` thumbnail and `sub`, wrote a 128x96 cached PNG with expected pixel
+colours, and search for `deep` found `deep.txt` with no QML errors. Screenshots
+and log: `/tmp/opencode/port-3c974bb-live-{listing,search}.png` and
+`/tmp/opencode/port-3c974bb-live.log`. The test app closed cleanly, the
+disposable fixture was removed and the real session stayed untouched. No
+functional or security compromise was made; the only adaptation is keeping the
+checkout's locked Quickshell instead of the running generation's older 0.3.0
+so the fork's existing QML loads cleanly. `CHANGELOG.md`, `SECURITY.md`,
+`AGENTS.md` and `REBASE.md` are updated. Committed locally; nothing pushed.
+
+## Current state of the Ryoku fork, 2026-12-26
+
 Upstream `1b06e83` (build local binaries as PIE with trimpath) is committed
 locally on `rebase/on-ryoku-dev-unstable-dev` after maintainer approval.
 `run.sh` builds `ryofiles-backend` and `ryofiles-updater` with

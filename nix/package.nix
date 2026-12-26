@@ -12,6 +12,7 @@
   runCommand,
   makeWrapper,
   quickshell,
+  qsBin ? lib.getExe' quickshell "qs",
   bubblewrap,
   util-linux,
   udisks2,
@@ -56,11 +57,18 @@ let
         meta.mainProgram = "ryofiles-qs";
       }
       ''
-        makeWrapper ${lib.getExe' quickshell "qs"} $out/bin/ryofiles-qs \
+        makeWrapper ${qsBin} $out/bin/ryofiles-qs \
           --set QML_IMPORT_PATH "${ryokuQmlRuntime}/lib/qt-6/qml" \
           --set QML2_IMPORT_PATH "${ryokuQmlRuntime}/lib/qt-6/qml"
       '';
   qs = lib.getExe qsWrapper;
+
+  # The pinned buildGoModule owns GOFLAGS. Extend its vendor and trimpath
+  # flags in the build shell without defining a second derivation attribute.
+  goBuild = ''
+    export GOFLAGS="$GOFLAGS -buildmode=pie"
+    export GOMAXPROCS="$NIX_BUILD_CORES"
+  '';
 
   # The updater is a separate Go module. NixOS refuses to update through it
   # because the flake owns updates, but shipping it lets Settings name that
@@ -71,6 +79,7 @@ let
     src = ../updater;
     vendorHash = null;
     env.CGO_ENABLED = 0;
+    preBuild = goBuild;
     ldflags = [
       "-s"
       "-w"
@@ -160,6 +169,7 @@ buildGoModule {
   vendorHash = "sha256-MEUaQvpi1fapdqp7DH+VQEm5+dgGyi1aJmx07A4cnPI=";
 
   env.CGO_ENABLED = 0;
+  preBuild = goBuild;
   ldflags = [
     "-s"
     "-w"
@@ -226,6 +236,7 @@ buildGoModule {
     ln -s ../licenses/ryofiles/LICENSE $share/LICENSE
 
     makeWrapper $out/libexec/ryoku-ryofiles-lock $out/bin/ryofiles \
+      --set RYOFILES_AUTOUPDATE 0 \
       --run 'if [ "''${1:-}" = --ask ]; then shift; export RYOKU_QS="''${RYOKU_QS:-${qs}}"; exec '"$share"'/backend/ryofiles-backend ask "$@"; fi' \
       --add-flags "${qs} -p $share/quickshell --"
 

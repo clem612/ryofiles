@@ -1185,7 +1185,7 @@ run, install and live desktop hand test before approval.
     premade hand-test folder per the 2026-12-25 maintainer request. Committed
     locally on 2026-12-26 after maintainer approval; nothing was pushed.
 
-- [ ] `3c974bb` split packaging and add the NixOS desktop build
+- [x] `3c974bb` split packaging and add the NixOS desktop build
   - Adds: `nix/build-desktop.sh`, `nix/desktop.nix`,
     `packaging/build-release.sh`, `packaging/make-source.sh`,
     `packaging/staging.sh`, `tests/nix-desktop.sh`,
@@ -1196,6 +1196,46 @@ run, install and live desktop hand test before approval.
     `package.sh`. Watch-out: the fork already has its own NixOS `install.sh`
     and pinned `nix/package.nix`; compare both packaging flows and keep the
     stronger pinned one without breaking the fork's launcher and desktop entry.
+  - Fork-vs-upstream decision: kept the fork's pinned tools, decoder closure,
+    `nix/package.nix` `--ask` wrapper, desktop `Exec` substitution and
+    `RYOFILES_AUTOUPDATE=0`, the fork's `package.sh` `--ask` fast path and
+    `--` launcher arguments, the workflow's `libarchive-tools` install, and
+    the fork's icon fallback files. Added the upstream packaging split,
+    staging checks, vendored offline release build, PIE flags, `qsBin`
+    override, source archive workflow asset, and NixOS desktop build.
+    Adapted `nix/build-desktop.sh` to copy the checkout's `flake.nix` and
+    `flake.lock` into the scratch source so the fork's locked nixpkgs and
+    Ryoku inputs are reused instead of planning an unrelated desktop rebuild.
+    `tests/licensing.sh` adds `RYOKU_FLOCK` so it passes on this NixOS host.
+    The first installed launcher smoke test exposed a real regression:
+    pinning the running generation's system Quickshell 0.3.0 (Qt 6.11) fails
+    on `RecipeStep.qml`'s `Accessible.expanded`, which only the locked
+    Quickshell 0.3.2 (Qt 6.12) provides. The strongest safe adaptation keeps
+    the checkout's locked Quickshell and pins only the running generation's
+    Ryoku QML runtime, so the installed app loads cleanly without changing
+    fork QML or weakening the build guard. README.md records this. No
+    functional or security compromise.
+  - Approved by the maintainer and committed locally on 2026-12-26 after live
+    hand testing; nothing was pushed. `tests/nix-desktop.sh`,
+    `tests/release.sh`,
+    `tests/app-icon.sh`, `tests/package-release.sh`, `tests/licensing.sh`
+    with `RYOKU_FLOCK=$(command -v flock)`, `./nix/build-desktop.sh --dry-run`
+    and `./nix/build-desktop.sh` passed. The built package
+    `/nix/store/0qnqvxh8hdkpnp6f9xm1w0f1rbqgn45w-ryofiles-0.36.1` (linked from
+    `.nix-ryofiles` and `~/.local/bin/ryofiles`, packaged QML matching
+    `quickshell/`, DYN PIE backend and updater) passed the installed launcher
+    smoke launch under private Wayland, and private Wayland `Search` runs
+    passed in `lithic/dark` and `material/dark` for workspace and installed
+    QML. `./install.sh` completed its FHS build and wrote the desktop entry.
+    Live hand testing of the installed build on the Ryoku desktop with
+    isolated temporary config and cache confirmed the fixture listing showed
+    `notes.txt`, the orange/blue `sample.png` thumbnail and `sub`, wrote a
+    128x96 cached PNG with expected pixel colours, and search for `deep`
+    found `deep.txt` with no QML errors. Screenshots and log:
+    `/tmp/opencode/port-3c974bb-live-{listing,search}.png` and
+    `/tmp/opencode/port-3c974bb-live.log`. The app closed cleanly, the
+    disposable fixture was removed and the real session stayed untouched. No
+    premade hand-test folder per the 2026-12-25 maintainer request.
 
 - [ ] `2afd863` update docs for unsupported names and ACL rules
   - Fork overlap: `AGENTS.md`, `POLICIES.md`.

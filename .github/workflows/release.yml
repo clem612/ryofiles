@@ -27,7 +27,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version-file: backend/go.mod
+          go-version: '1.27.5'
           cache: false
       - name: Install the tools the tests use when present
         run: |
@@ -37,11 +37,16 @@ jobs:
             shared-mime-info jq libarchive-tools
           # Ubuntu 24.04 restricts unprivileged user namespaces. The sandbox
           # tests use bwrap for real, so lift it for this throwaway runner.
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Go tests
         run: |
           (cd backend && go test -count=1 ./...)
           (cd updater && go test -count=1 ./...)
+      - name: Require the sandbox isolation probe to pass
+        shell: bash
+        run: |
+          (cd backend && go test -count=1 -v -run '^TestSandboxIsolation$' .) | tee "$RUNNER_TEMP/isolation.log"
+          grep -F -- '--- PASS: TestSandboxIsolation (' "$RUNNER_TEMP/isolation.log"
       - name: Trace seccomp-killed media decoders
         if: failure()
         run: |
@@ -62,6 +67,7 @@ jobs:
       - name: Check the release helper and desktop icons
         run: |
           tests/release.sh
+          tests/package-release.sh
           tests/app-icon.sh
 
   release:
@@ -76,7 +82,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-go@v5
         with:
-          go-version-file: backend/go.mod
+          go-version: '1.27.5'
           cache: false
 
       - name: Read VERSION
@@ -117,9 +123,9 @@ jobs:
           fi
           echo "exists=false" >> "$GITHUB_OUTPUT"
 
-      - name: Build the tarball
+      - name: Build the verified source and offline binary tarballs
         if: steps.check.outputs.exists == 'false'
-        run: ./package.sh --tarball
+        run: packaging/build-release.sh "$GITHUB_SHA"
 
       - name: Publish the release once every asset is attached
         if: steps.check.outputs.exists == 'false'
@@ -129,11 +135,13 @@ jobs:
           version="${{ steps.version.outputs.version }}"
           tag="v$version"
           archive="dist/ryofiles-$version-$(uname -m).tar.gz"
+          source="dist/ryofiles-$version-source.tar.gz"
+          assets=("$archive" "$archive.sha256" "$source" "$source.sha256")
           if [ "${{ steps.check.outputs.draft }}" = "true" ]; then
             # A previous run left the release as a draft; finish it.
-            gh release upload "$tag" "$archive" "$archive.sha256" --clobber
+            gh release upload "$tag" "${assets[@]}" --clobber
           else
-            gh release create "$tag" "$archive" "$archive.sha256" \
+            gh release create "$tag" "${assets[@]}" \
               --target "$GITHUB_SHA" \
               --title "${{ steps.version.outputs.title }}" \
               --generate-notes \
