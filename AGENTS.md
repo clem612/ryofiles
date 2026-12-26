@@ -104,6 +104,34 @@ did not follow all of them.
 
 ## Current state of the Ryoku fork, 2026-12-26
 
+Upstream `ddc3673` (expose ACL state and block permission edits) is committed
+locally on `rebase/on-ryoku-dev-unstable-dev` after maintainer approval.
+`backend/acl.go` adds `aclState`; `backend/stat.go` and `backend/model.go`
+report `hasACL` and `aclUnknown`; `backend/permissions.go` refuses ACL edits
+before chmod with `errUnsupported` and `msgACLProtected`, or `errOperation` and
+`msgACLUnknown` when the check fails. The two pinned messages were restored in
+`backend/errors.go` and `backend/errors_test.go` because the earlier `e368b3d`
+fork port dropped them. `quickshell/lib/protocol.js` forwards the ACL fields,
+`quickshell/lib/properties.js` keeps ACL and unknown-ACL items read-only, and
+`quickshell/PropertiesDialog.qml` names the reason. New
+`backend/copy_metadata_test.go` covers ACL and attribute preservation, refusal
+paths, unknown versus absent status and replacement under an inherited ACL.
+The fork's permission editor symlink and Trash guards remain. All eight
+offscreen style and mode runs of `tests/permissions-edit.sh`, backend Go tests
+(`-count=1`, `-count=1 -race`, `go vet` with `$RYOFILES_TEST_LDFLAGS` and
+`umask 022`), updater Go tests and vet, and all 44 Node tests passed. Private
+headless Weston Wayland runs passed in `lithic/dark` and `material/dark` for
+workspace and installed QML with a real ACL hint, the installed backend ACL
+probe passed, and the installed launcher smoke launch loaded the packaged
+configuration. The rebuilt Nix package is
+`/nix/store/8wvzz91c8qy742jyvl1y8nxp312ijhs9-ryofiles-0.36.1`, linked from
+`.nix-ryofiles` and `~/.local/bin/ryofiles`, with packaged QML matching
+`quickshell/`. No functional or security compromise was made.
+`CHANGELOG.md`, `SECURITY.md`, `AGENTS.md` and `REBASE.md` are updated.
+Committed locally; nothing was pushed.
+
+## Current state of the Ryoku fork, 2026-12-26
+
 The 32 port commits have been replayed in one pass onto `ryoku-dev/unstable-dev`
 at `2efd426` on branch `rebase/on-ryoku-dev-unstable-dev`; the 32nd port commit is
 `d5f1bb9` (`[ryoku] ryofiles: reject non-UTF-8 names in backend paths and JSON`).

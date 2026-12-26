@@ -69,6 +69,8 @@ type FileStat struct {
 	Group       string `json:"group"`
 	Permissions string `json:"permissions"`
 	Mode        int    `json:"mode"`
+	HasACL      bool   `json:"hasACL,omitempty"`
+	ACLUnknown  bool   `json:"aclUnknown,omitempty"`
 	Files       int    `json:"files"`
 	Folders     int    `json:"folders"`
 	Target      string `json:"target,omitempty"`

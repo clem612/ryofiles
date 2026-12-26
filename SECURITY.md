@@ -2941,6 +2941,43 @@ installed launcher smoke launch, `double-click-open` and `live-refresh`
 installed `drag-selection-actions` in both designs with direct action calls
 for headless Weston's inactive-window shortcut checks. Nothing was pushed.
 
+## 2026-12-26 Keep ACL-protected items read-only in Properties (ddc3673)
+
+Approved by the maintainer and committed locally on 2026-12-26.
+`backend/acl.go` adds `aclState`, which treats missing and unsupported ACL
+attributes as absent and anything else as unknown. `backend/stat.go` reports
+`hasACL` and `aclUnknown` for regular files and directories through
+`Lgetxattr`, and `backend/model.go` carries the fields. `backend/permissions.go`
+checks the pinned proc fd before chmod and refuses ACL-protected items with
+`errUnsupported` and `msgACLProtected`, or unknown ACL status with
+`errOperation` and `msgACLUnknown`. Those two pinned messages are restored in
+`backend/errors.go` and `backend/errors_test.go` because the earlier `e368b3d`
+fork port had dropped them. `quickshell/lib/protocol.js` forwards the two
+fields, `quickshell/lib/properties.js` makes the basic permission editor
+read-only for ACL and unknown-ACL items, and `quickshell/PropertiesDialog.qml`
+names the reason.
+
+`backend/copy_metadata_test.go` covers copying ACLs, default ACLs, user
+attributes and mtimes, blocking chmod on access and default ACLs, telling
+unknown apart from absent ACL status, refusing replacement under an
+incompatible inherited ACL before touching the destination, and copying a
+read-only file with attributes. No network code, decoder, sandbox or path
+authority change is introduced.
+
+Verified with backend Go tests (`-count=1`, `-count=1 -race`, `go vet` with
+`$RYOFILES_TEST_LDFLAGS` and `umask 022`), updater Go tests and vet, all 44
+Node test files, and all eight style and mode combinations of
+`tests/permissions-edit.sh`. Private headless Weston Wayland runs passed in
+`lithic/dark` and `material/dark` for workspace and installed QML
+(`/tmp/opencode/wayland-ddc3673-perm-{ws,inst}-{lithic,material}-dark.log`),
+including the ACL read-only hint with a real filesystem ACL. The rebuilt Nix
+package `/nix/store/8wvzz91c8qy742jyvl1y8nxp312ijhs9-ryofiles-0.36.1`
+matches `quickshell/`, passed the installed backend ACL probe
+(`/tmp/opencode/port-ddc3673-installed-probe.log`: `hasACL` set, ACL edits
+refused, plain edits allowed), and passed the installed launcher smoke launch
+under private Wayland. The desktop entry and `~/.local/bin/ryofiles` target
+that package. Committed locally on `rebase/on-ryoku-dev-unstable-dev`; nothing was pushed.
+
 ## Still open after the 2026-11-29 pass
 
 - inotify watches only the folder currently open (not Trash or subfolders);

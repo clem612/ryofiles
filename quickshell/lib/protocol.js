@@ -165,6 +165,8 @@ function validateStatResult(result) {
             group: typeof stat.group === "string" ? stat.group : "",
             permissions: typeof stat.permissions === "string" ? stat.permissions : "",
             mode: typeof stat.mode === "number" ? stat.mode : -1,
+            hasACL: stat.hasACL === true,
+            aclUnknown: stat.aclUnknown === true,
             files: typeof stat.files === "number" ? stat.files : 0,
             folders: typeof stat.folders === "number" ? stat.folders : 0,
             target: typeof stat.target === "string" ? stat.target : "",

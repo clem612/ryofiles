@@ -86,6 +86,13 @@ function permissionsInfo(paths, good, options) {
     if (options && options.atTrash) {
         return { editable: false, paths: paths.slice(), mode: -1, text: "", octal: "", reason: "trash" };
     }
+    const aclReason = good.some(stat => stat.hasACL) ? "acl"
+        : good.some(stat => stat.aclUnknown) ? "aclUnknown" : "";
+    if (aclReason) {
+        const same = good.every(stat => stat.permissions === good[0].permissions);
+        return { editable: false, paths: paths.slice(), mode: -1,
+            text: same ? (good[0].permissions || "") : "Mixed", octal: "", reason: aclReason };
+    }
     if (good.some(stat => stat.kind === "link")) {
         return {
             editable: false, paths: paths.slice(), mode: -1,

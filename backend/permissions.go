@@ -68,6 +68,11 @@ func setPermissionsEntryWithHistory(path string, perm *int, h *historyGuard) (Pe
 	// Preserve any special mode bits (setuid/setgid/sticky) and update only 0o777.
 	targetMode := (st.Mode & 0o7000) | (uint32(*perm) & 0o777)
 	procFD := fmt.Sprintf("/proc/self/fd/%d", entryFd)
+	if present, unknown := aclState(procFD, st.Mode&unix.S_IFMT == unix.S_IFDIR, unix.Getxattr); present {
+		return PermissionsResult{}, apiError(errUnsupported, msgACLProtected)
+	} else if unknown {
+		return PermissionsResult{}, apiError(errOperation, msgACLUnknown)
+	}
 	if err := h.check(entryFd, ""); err != nil {
 		return PermissionsResult{}, err
 	}

@@ -13,6 +13,8 @@ import (
 	"sync"
 	"syscall"
 	"unicode/utf8"
+
+	"golang.org/x/sys/unix"
 )
 
 // A batch is bounded so one request cannot make us stat an unbounded list.
@@ -83,6 +85,10 @@ func statPaths(paths []string) (StatResult, *APIError) {
 		}
 
 		owner, group := ownerAndGroup(info)
+		var hasACL, aclUnknown bool
+		if info.Mode().IsRegular() || info.IsDir() {
+			hasACL, aclUnknown = aclState(clean, info.IsDir(), unix.Lgetxattr)
+		}
 
 		row := FileStat{
 			Path:        clean,
@@ -93,6 +99,8 @@ func statPaths(paths []string) (StatResult, *APIError) {
 			Owner:       owner,
 			Group:       group,
 			Permissions: info.Mode().String(),
+			HasACL:      hasACL,
+			ACLUnknown:  aclUnknown,
 			Mode:        int(info.Mode().Perm()),
 			Target:      target,
 			TargetKind:  targetKind,

@@ -62,6 +62,8 @@ const (
 	msgRenamedPartly         = "Something changed while the names did. Look at the folder before you go on"
 	msgBadConflict           = "Choose how to handle the existing item"
 	msgNoFreeName            = "Could not find a free name"
+	msgACLProtected          = "Use an ACL editor to change these permissions"
+	msgACLUnknown            = "Could not check this item's access control list"
 	msgCopyMetadata          = "Cannot preserve the file's permissions or extended attributes"
 	msgSourceChanged         = "The source changed during the transfer"
 	msgDestinationChanged    = "The destination changed during the transfer"

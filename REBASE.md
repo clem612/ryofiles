@@ -986,15 +986,35 @@ first because the fork head will have changed.
     non-NixOS branch). No premade hand-test folder per the 2026-12-25
     maintainer request.
 
-- [ ] `ddc3673` expose ACL state and block permission edits
+- [x] `ddc3673` expose ACL state and block permission edits
   - Depends on `584f770` for `backend/acl.go`. Adds
     `backend/copy_metadata_test.go`.
   - Fork overlap: `backend/model.go`, `backend/stat.go`,
     `quickshell/PropertiesDialog.qml`, plus `backend/permissions.go`,
     `quickshell/lib/properties.js` and `properties.test.mjs`.
-  - Dry-run against current head: conflict in `backend/acl.go`,
-    `backend/permissions.go` and `backend/stat.go`. Watch-out: compare ACL
-    blocking with the fork's permission editor and keep symlink/Trash guards.
+  - Dry-run against current head: clean after the prerequisite ports; the old
+    conflict note no longer applies. Fork-vs-upstream decision: adopted the
+    upstream ACL state and refusal behavior while keeping the fork's
+    permission editor symlink and Trash guards. Restored the pinned
+    `msgACLProtected` and `msgACLUnknown` messages and their contract entries
+    dropped by the earlier `e368b3d` fork port, and added `hasACL` and
+    `aclUnknown` to `quickshell/lib/protocol.js` validation with tests so the
+    QML boundary does not strip them. No functional or security compromise.
+  - Committed locally on 2026-12-26 after maintainer approval. Verified
+    with backend Go tests (`-count=1`, `-count=1 -race`, `go vet` with
+    `$RYOFILES_TEST_LDFLAGS` and `umask 022`), updater Go tests and vet, all 44
+    Node test files, all eight offscreen style and mode combinations of
+    `tests/permissions-edit.sh`, private headless Weston Wayland runs of
+    `PermissionsEdit` with a real ACL hint in `lithic/dark` and `material/dark`
+    for workspace and installed QML
+    (`/tmp/opencode/wayland-ddc3673-perm-{ws,inst}-{lithic,material}-dark.log`),
+    an installed-backend ACL probe
+    (`/tmp/opencode/port-ddc3673-installed-probe.log`), and an installed
+    launcher smoke launch. Installed store path:
+    `/nix/store/8wvzz91c8qy742jyvl1y8nxp312ijhs9-ryofiles-0.36.1` (linked from
+    `.nix-ryofiles` and `~/.local/bin/ryofiles`, packaged QML matching
+    `quickshell/`). No premade hand-test folder per the 2026-12-25 maintainer
+    request. Committed locally; nothing was pushed.
 
 - [ ] `1cf7937` keep literal escape text distinct in path display
   - Fork overlap: `quickshell/ConflictDialog.qml`, `quickshell/lib/drop.js`,

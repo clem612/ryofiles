@@ -310,6 +310,8 @@ Dialog {
                     topPadding: LithicTokens.space.s2
                     text: {
                         const reason = accessCard.perms ? accessCard.perms.reason : "";
+                        if (reason === "acl") return I18n.tr("Basic permissions are read-only because an item has an access control list (ACL)");
+                        if (reason === "aclUnknown") return I18n.tr("Basic permissions are read-only because an item's access control list could not be checked");
                         if (reason === "link") return I18n.tr("Permissions cannot be edited on a shortcut");
                         if (reason === "mixed") return I18n.tr("Select items with matching permissions to edit them together");
                         if (reason === "trash") return I18n.tr("Restore items from Trash to edit permissions");

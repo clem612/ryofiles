@@ -188,6 +188,7 @@ check("validates stat properties", () => {
     assert.deepEqual(stats.stats[0], {
         path: "/home/clem/notes", kind: "dir", size: 4096, modified: 1700000000,
         owner: "clem", group: "clem", permissions: "drwxr-xr-x", mode: -1,
+        hasACL: false, aclUnknown: false,
         type: "", files: 3, folders: 2, target: "", targetKind: "", disk: 0, originalPath: "/home/clem/Documents/notes", error: ""
     });
     const withMode = validateStatResult({
@@ -197,6 +198,16 @@ check("validates stat properties", () => {
         }]
     });
     assert.equal(withMode.stats[0].mode, 0o755);
+    const withACL = validateStatResult({
+        stats: [
+            { path: "/home/clem/acl", kind: "file", size: 1, modified: 1700000000, hasACL: true },
+            { path: "/home/clem/unknown", kind: "dir", size: 4096, modified: 1700000000, aclUnknown: true }
+        ]
+    });
+    assert.equal(withACL.stats[0].hasACL, true);
+    assert.equal(withACL.stats[0].aclUnknown, false);
+    assert.equal(withACL.stats[1].hasACL, false);
+    assert.equal(withACL.stats[1].aclUnknown, true);
 });
 
 check("validates link targets", () => {

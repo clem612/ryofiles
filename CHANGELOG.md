@@ -10,6 +10,12 @@
   Malformed UTF-8 in requests, filenames, symlink targets, Trash records and
   environment paths is now refused or skipped with a clear notice. Folders
   still show readable files and report how many names could not be displayed.
+- **Keep items with access control lists read-only in Properties.** Basic
+  permission editing now refuses files and folders that have an ACL and says
+  why instead of changing the group mask. Unknown ACL status is also named
+  instead of guessed. Copies keep ACLs, default ACLs and user attributes, and
+  replacing a destination with an incompatible inherited ACL refuses before
+  touching it.
 - **Open empty files with your default app and explain when opening fails.**
   A newly created empty text file now opens in the app the desktop uses for
   empty files, or in the app configured for the file's extension when no

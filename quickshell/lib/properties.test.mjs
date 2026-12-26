@@ -276,4 +276,18 @@ function labels(sections) {
     assert.equal(uniform.permissions.mode, 0o644);
 }
 
+{
+    const regular = { path: "/a", kind: "file", permissions: "-rw-r--r--", mode: 0o644 };
+    for (const reason of ["acl", "aclUnknown"]) {
+        const flags = reason === "acl" ? { hasACL: true } : { aclUnknown: true };
+        const restricted = Object.assign({ ...regular, path: "/b" }, flags);
+        const folder = { ...restricted, kind: "dir", mode: 0o755 };
+        for (const stats of [[restricted], [regular, restricted], [regular, folder]]) {
+            const result = Properties.summarize(stats.map(stat => stat.path), stats);
+            assert.equal(result.permissions.editable, false);
+            assert.equal(result.permissions.reason, reason);
+        }
+    }
+}
+
 console.log("ok properties");
