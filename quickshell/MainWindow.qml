@@ -86,10 +86,25 @@ DesignScope {
     property string devicesStatus: "loading"
     property string devicesError: ""
     readonly property bool devicesStale: window.devicesStatus === "stale"
-    property bool devicesBusy: false
+    property bool devicesScanning: false
+    property bool deviceActionBusy: false
+    readonly property bool devicesBusy: window.devicesScanning || window.deviceActionBusy
+    property string deviceActionKind: ""
+    property string deviceActionDevice: ""
+    property var _queuedDeviceAction: null
+    property int _devicesScanSeq: 0
     property string _lastDeviceNotice: ""
+    readonly property var _deviceRevalidateLabels: ({
+        missing: I18n.tr("That device is no longer connected"),
+        changed: I18n.tr("That device changed before the action could run"),
+        alreadyMounted: I18n.tr("That device is already mounted"),
+        notMounted: I18n.tr("That device is not mounted"),
+        system: I18n.tr("System partitions cannot be unmounted"),
+        notRemovable: I18n.tr("Only removable devices can be ejected")
+    })
     onDevicesStaleChanged: {
         if (window.devicesStale) {
+            window._queuedDeviceAction = null;
             if (mountConfirm.opened) mountConfirm.close();
             if (ejectConfirm.opened) ejectConfirm.close();
         }
@@ -4337,38 +4352,159 @@ DesignScope {
         }
     }
 
+    function _syncOpenDeviceConfirmations() {
+        if (mountConfirm.opened && window.mountTarget) {
+            const mountCheck = Devices.revalidateAction("mount", window.mountTarget, window.devices, window._deviceRevalidateLabels);
+            if (!mountCheck.ok) {
+                window.mountTarget = null;
+                mountConfirm.close();
+                window.setNotice(mountCheck.message, true);
+            } else {
+                window.mountTarget = mountCheck.device;
+            }
+        }
+        if (ejectConfirm.opened && window.ejectTarget) {
+            const ejectCheck = Devices.revalidateAction("eject", window.ejectTarget, window.devices, window._deviceRevalidateLabels);
+            if (!ejectCheck.ok) {
+                window.ejectTarget = null;
+                ejectConfirm.close();
+                window.setNotice(ejectCheck.message, true);
+            } else {
+                window.ejectTarget = ejectCheck.device;
+            }
+        }
+    }
+
+    function _queuedDeviceNotice(kind, device) {
+        const label = (device && (device.name || device.device)) || I18n.tr("device");
+        if (kind === "mount") return I18n.tr("Checking devices before mounting %1...").arg(label);
+        if (kind === "unmount") return I18n.tr("Checking devices before unmounting %1...").arg(label);
+        return I18n.tr("Checking devices before ejecting %1...").arg(label);
+    }
+
+    function _prepareDeviceAction(kind, device) {
+        if (window.devicesStale) {
+            window._setDeviceNotice(I18n.tr("Devices are unavailable until a fresh scan succeeds"));
+            return null;
+        }
+        if (!device || !device.device) return null;
+        if ((kind === "unmount" || kind === "eject") && window.tasks.some(task => !task.finished)) {
+            const paused = window.tasks.some(task => task.paused);
+            window.setNotice(kind === "unmount"
+                ? (paused ? I18n.tr("Go on with paused work or stop it before unmounting")
+                    : I18n.tr("Wait for running work to finish before unmounting"))
+                : (paused ? I18n.tr("Go on with paused work or stop it before ejecting")
+                    : I18n.tr("Wait for running work to finish before ejecting")), true);
+            return null;
+        }
+        if (window.deviceActionBusy) {
+            window.setNotice(I18n.tr("Wait for the current device action to finish"), true);
+            return null;
+        }
+        if (window.devicesScanning) {
+            if (window._queuedDeviceAction) {
+                if (window._queuedDeviceAction.kind === kind
+                    && window._queuedDeviceAction.device.device === device.device) {
+                    window.setNotice(window._queuedDeviceNotice(kind, device), false);
+                } else {
+                    window.setNotice(I18n.tr("Wait for the pending device action to finish"), true);
+                }
+                return null;
+            }
+            window._queuedDeviceAction = { kind: kind, device: Object.assign({}, device) };
+            window.setNotice(window._queuedDeviceNotice(kind, device), false);
+            return null;
+        }
+        const check = Devices.revalidateAction(kind, device, window.devices, window._deviceRevalidateLabels);
+        if (!check.ok) {
+            window.setNotice(check.message, true);
+            return null;
+        }
+        return check.device;
+    }
+
+    function _drainQueuedDeviceAction() {
+        const queued = window._queuedDeviceAction;
+        if (!queued) return;
+        window._queuedDeviceAction = null;
+        const check = Devices.revalidateAction(queued.kind, queued.device, window.devices, window._deviceRevalidateLabels);
+        if (!check.ok) {
+            window.setNotice(check.message, true);
+            return;
+        }
+        if (queued.kind === "mount") window.mountDevice(check.device);
+        else if (queued.kind === "unmount") window.unmountDevice(check.device);
+        else if (queued.kind === "eject") window.ejectDevice(check.device);
+    }
+
+    function _handleDeviceActionFailure(kind, fallbackMessage, message, code, errResult) {
+        window.deviceActionBusy = false;
+        window.deviceActionKind = "";
+        window.deviceActionDevice = "";
+        if (errResult && Array.isArray(errResult.devices)) {
+            window._applyDevicesSuccess(errResult.devices);
+            window._syncOpenDeviceConfirmations();
+        } else if (code === "device_changed" || code === "device_not_found"
+            || code === "device_not_mounted" || code === "device_not_removable") {
+            window.refreshDevices();
+        }
+        if (code === "unknown_command") {
+            if (kind === "mount") window.setNotice(I18n.tr("Update the Ryofiles backend to mount devices"), true);
+            else if (kind === "unmount") window.setNotice(I18n.tr("Update the Ryofiles backend to unmount devices"), true);
+            else window.setNotice(I18n.tr("Update the Ryofiles backend to eject devices"), true);
+        } else {
+            window.setNotice(message || fallbackMessage, true);
+        }
+    }
+
     // Device state is polled while the window is active and refreshed on
     // focus, so mounts and unplugs appear without restarting the app.
     function refreshDevices() {
-        if (window.devicesBusy) return;
-        window.devicesBusy = true;
+        if (window.devicesScanning || window.deviceActionBusy) return;
+        const scanSeq = ++window._devicesScanSeq;
+        window.devicesScanning = true;
         Backend.devices(list => {
-            window.devicesBusy = false;
-            if (list) window._applyDevicesSuccess(list);
+            window.devicesScanning = false;
+            if (scanSeq !== window._devicesScanSeq || window.deviceActionBusy) return;
+            if (list) {
+                window._applyDevicesSuccess(list);
+                window._syncOpenDeviceConfirmations();
+            }
+            window._drainQueuedDeviceAction();
         }, (message, code) => {
-            window.devicesBusy = false;
+            window.devicesScanning = false;
+            if (scanSeq !== window._devicesScanSeq || window.deviceActionBusy) return;
+            const queued = window._queuedDeviceAction;
+            window._queuedDeviceAction = null;
             window._applyDevicesFailure(message, code);
+            if (queued && window.devicesError) {
+                window.setNotice(window.devicesError, true);
+            }
         });
     }
 
     function mountDevice(device) {
-        if (window.devicesStale) {
-            window._setDeviceNotice(I18n.tr("Devices are unavailable until a fresh scan succeeds"));
-            return;
-        }
-        if (!device || !device.device || window.devicesBusy) return;
-        window.devicesBusy = true;
-        Backend.mountDevice(device.device, result => {
-            window.devicesBusy = false;
+        const target = window._prepareDeviceAction("mount", device);
+        if (!target) return;
+        window._devicesScanSeq++;
+        window.deviceActionBusy = true;
+        window.deviceActionKind = "mount";
+        window.deviceActionDevice = target.device;
+        Backend.mountDevice(target.device, Devices.identitySnapshot(target, "mount"), result => {
+            window.deviceActionBusy = false;
+            window.deviceActionKind = "";
+            window.deviceActionDevice = "";
             window._applyDevicesSuccess(result.devices);
-            window.setNotice(I18n.tr("Mounted %1").arg(device.name), false);
-            if (result.path) window.navigate(result.path);
-        }, (message, code) => {
-            window.devicesBusy = false;
-            if (code === "unknown_command")
-                window.setNotice(I18n.tr("Update the Ryofiles backend to mount devices"), true);
-            else
-                window.setNotice(message || I18n.tr("Could not mount that device"), true);
+            window._syncOpenDeviceConfirmations();
+            window.setNotice(I18n.tr("Mounted %1").arg(target.name), false);
+            if (result.path) {
+                if (window.currentPath === result.path)
+                    window._requestListing(result.path, window.activeTabId, { kind: "visit" }, true);
+                else
+                    window.navigate(result.path, true);
+            }
+        }, (message, code, errResult) => {
+            window._handleDeviceActionFailure("mount", I18n.tr("Could not mount that device"), message, code, errResult);
         });
     }
 
@@ -4377,8 +4513,16 @@ DesignScope {
             window._setDeviceNotice(I18n.tr("Devices are unavailable until a fresh scan succeeds"));
             return;
         }
+        if (window.deviceActionBusy) {
+            window.setNotice(I18n.tr("Wait for the current device action to finish"), true);
+            return;
+        }
+        if (window._queuedDeviceAction) {
+            window.setNotice(I18n.tr("Wait for the pending device action to finish"), true);
+            return;
+        }
         if (!device || !device.device) return;
-        window.mountTarget = device;
+        window.mountTarget = Object.assign({}, device);
         mountConfirm.open();
     }
 
@@ -4439,29 +4583,23 @@ DesignScope {
     }
 
     function unmountDevice(device) {
-        if (window.devicesStale) {
-            window._setDeviceNotice(I18n.tr("Devices are unavailable until a fresh scan succeeds"));
-            return;
-        }
-        if (!device || !device.device || window.devicesBusy) return;
-        if (window.tasks.some(task => !task.finished)) {
-            window.setNotice(window.tasks.some(task => task.paused) ? I18n.tr("Go on with paused work or stop it before unmounting")
-                : I18n.tr("Wait for running work to finish before unmounting"), true);
-            return;
-        }
-        window.devicesBusy = true;
-        Backend.unmountDevice(device.device, result => {
+        const target = window._prepareDeviceAction("unmount", device);
+        if (!target) return;
+        window._devicesScanSeq++;
+        window.deviceActionBusy = true;
+        window.deviceActionKind = "unmount";
+        window.deviceActionDevice = target.device;
+        Backend.unmountDevice(target.device, Devices.identitySnapshot(target, "unmount"), result => {
             const previousDevices = window.devices;
-            window.devicesBusy = false;
+            window.deviceActionBusy = false;
+            window.deviceActionKind = "";
+            window.deviceActionDevice = "";
             window._applyDevicesSuccess(result.devices);
-            const removedMounts = Devices.removedMountpoints(previousDevices, result, device);
-            window._handleRemovedMounts(removedMounts, I18n.tr("Unmounted %1").arg(device.name));
-        }, (message, code) => {
-            window.devicesBusy = false;
-            if (code === "unknown_command")
-                window.setNotice(I18n.tr("Update the Ryofiles backend to unmount devices"), true);
-            else
-                window.setNotice(message || I18n.tr("Could not unmount that device"), true);
+            window._syncOpenDeviceConfirmations();
+            const removedMounts = Devices.removedMountpoints(previousDevices, result, target);
+            window._handleRemovedMounts(removedMounts, I18n.tr("Unmounted %1").arg(target.name));
+        }, (message, code, errResult) => {
+            window._handleDeviceActionFailure("unmount", I18n.tr("Could not unmount that device"), message, code, errResult);
         });
     }
 
@@ -4470,40 +4608,42 @@ DesignScope {
             window._setDeviceNotice(I18n.tr("Devices are unavailable until a fresh scan succeeds"));
             return;
         }
+        if (window.deviceActionBusy) {
+            window.setNotice(I18n.tr("Wait for the current device action to finish"), true);
+            return;
+        }
+        if (window._queuedDeviceAction) {
+            window.setNotice(I18n.tr("Wait for the pending device action to finish"), true);
+            return;
+        }
         if (!device || !device.device || !device.removable) return;
         if (window.tasks.some(task => !task.finished)) {
             window.setNotice(window.tasks.some(task => task.paused) ? I18n.tr("Go on with paused work or stop it before ejecting")
                 : I18n.tr("Wait for running work to finish before ejecting"), true);
             return;
         }
-        window.ejectTarget = device;
+        window.ejectTarget = Object.assign({}, device);
         ejectConfirm.open();
     }
 
     function ejectDevice(device) {
-        if (window.devicesStale) {
-            window._setDeviceNotice(I18n.tr("Devices are unavailable until a fresh scan succeeds"));
-            return;
-        }
-        if (!device || !device.device || window.devicesBusy) return;
-        if (window.tasks.some(task => !task.finished)) {
-            window.setNotice(window.tasks.some(task => task.paused) ? I18n.tr("Go on with paused work or stop it before ejecting")
-                : I18n.tr("Wait for running work to finish before ejecting"), true);
-            return;
-        }
-        window.devicesBusy = true;
-        Backend.ejectDevice(device.device, result => {
+        const target = window._prepareDeviceAction("eject", device);
+        if (!target) return;
+        window._devicesScanSeq++;
+        window.deviceActionBusy = true;
+        window.deviceActionKind = "eject";
+        window.deviceActionDevice = target.device;
+        Backend.ejectDevice(target.device, Devices.identitySnapshot(target, "eject"), result => {
             const previousDevices = window.devices;
-            window.devicesBusy = false;
+            window.deviceActionBusy = false;
+            window.deviceActionKind = "";
+            window.deviceActionDevice = "";
             window._applyDevicesSuccess(result.devices);
-            const removedMounts = Devices.removedMountpoints(previousDevices, result, device);
-            window._handleRemovedMounts(removedMounts, I18n.tr("Ejected %1").arg(device.name));
-        }, (message, code) => {
-            window.devicesBusy = false;
-            if (code === "unknown_command")
-                window.setNotice(I18n.tr("Update the Ryofiles backend to eject devices"), true);
-            else
-                window.setNotice(message || I18n.tr("Could not eject that device"), true);
+            window._syncOpenDeviceConfirmations();
+            const removedMounts = Devices.removedMountpoints(previousDevices, result, target);
+            window._handleRemovedMounts(removedMounts, I18n.tr("Ejected %1").arg(target.name));
+        }, (message, code, errResult) => {
+            window._handleDeviceActionFailure("eject", I18n.tr("Could not eject that device"), message, code, errResult);
         });
     }
     property int lastListingId: 0
@@ -5983,7 +6123,10 @@ DesignScope {
         title: window.mountTarget
             ? I18n.tr("Mount %1?").arg(window.mountTarget.name)
             : I18n.tr("Mount device?")
-        text: I18n.tr("This device is not mounted. Mount it to open its files.")
+        text: window.devicesScanning
+            ? I18n.tr("This device is not mounted. Mount it to open its files.") + "\n\n"
+                + I18n.tr("Refreshing devices. Confirming will check the device again first.")
+            : I18n.tr("This device is not mounted. Mount it to open its files.")
         actionText: I18n.tr("Mount")
         cancelText: I18n.tr("Cancel")
         destructive: false
@@ -6003,7 +6146,10 @@ DesignScope {
         title: window.ejectTarget
             ? I18n.tr("Eject %1?").arg(window.ejectTarget.name)
             : I18n.tr("Eject device?")
-        text: I18n.tr("Unmount this device and power it off? Make sure no files are open from it.")
+        text: window.devicesScanning
+            ? I18n.tr("Unmount this device and power it off? Make sure no files are open from it.") + "\n\n"
+                + I18n.tr("Refreshing devices. Confirming will check the device again first.")
+            : I18n.tr("Unmount this device and power it off? Make sure no files are open from it.")
         actionText: I18n.tr("Eject")
         cancelText: I18n.tr("Cancel")
         destructive: true

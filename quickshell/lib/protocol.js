@@ -406,7 +406,7 @@ function validateDevicesResult(result) {
         const device = typeof item.device === "string" ? item.device : "";
         if (device !== "" && !device.startsWith("/dev/")) return null;
         if (!mounted && device === "") return null;
-        out.push({
+        const entry = {
             name: item.name,
             label: typeof item.label === "string" ? item.label : "",
             path: item.path,
@@ -417,7 +417,13 @@ function validateDevicesResult(result) {
             mounted: mounted,
             removable: item.removable === true,
             unmountable: item.unmountable === true
-        });
+        };
+        if (typeof item.model === "string" && item.model !== "") entry.model = item.model;
+        if (typeof item.fsType === "string" && item.fsType !== "") entry.fsType = item.fsType;
+        if (typeof item.uuid === "string" && item.uuid !== "") entry.uuid = item.uuid;
+        if (typeof item.partUuid === "string" && item.partUuid !== "") entry.partUuid = item.partUuid;
+        if (typeof item.serial === "string" && item.serial !== "") entry.serial = item.serial;
+        out.push(entry);
     }
     return out;
 }

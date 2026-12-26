@@ -105,6 +105,10 @@ stuck "unknown command" notice was the founding bug of this policy.
 - Older `unmountDevice` and `ejectDevice` replies that omit `removedMounts`
   fall back to diffing mounted paths known before the action against the
   post-action device list.
+- Older `mountDevice`, `unmountDevice` and `ejectDevice` backends that omit
+  device identity fields or omit `devices` on error replies degrade to
+  frontend identity revalidation and trigger a fresh device scan after
+  state-mismatch errors.
 
 Enforcement: the protocol node tests, and a wire probe against the built
 binary, including the previous release's binary when a command changes.
@@ -187,10 +191,15 @@ moment in the app's day, so it gets the strictest rules.
   has running work. Safe eject asks for confirmation, refuses non-removable
   drives, and unmounts every mounted filesystem on the drive before powering
   it off. Running work in the app blocks eject, and the backend checks the
-  drive again before running the pinned `udisksctl` helper. After unmount or
-  eject, active tabs on any detached mountpoint (including nested folders)
-  navigate Home and affected inactive tabs clear cached listings and enter an
-  unavailable state until remounted or navigated away.
+  drive again before running the pinned `udisksctl` helper. Inventory polling
+  never drops a requested or confirmed device action: scans and actions stay
+  separate, queued actions revalidate the target's identity against the fresh
+  scan before running, and the backend checks `deviceExpected` under a lock
+  so a swapped or changed block device is refused without touching
+  `udisksctl`. After unmount or eject, active tabs on any detached mountpoint
+  (including nested folders) navigate Home and affected inactive tabs clear
+  cached listings and enter an unavailable state until remounted or navigated
+  away.
 - Paused work is still work. A paused copy, move, extract or compress keeps its
   half-written files and holds no place in the worker pool. Stop always gets
   through and cleans up; a paused move across disks has removed nothing at the

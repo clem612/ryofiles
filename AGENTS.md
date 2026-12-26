@@ -104,6 +104,44 @@ did not follow all of them.
 
 ## Current state of the Ryoku fork, 2026-12-26
 
+Upstream `d2036ed` (queue and revalidate device actions during polling) is
+ported on `rebase/on-ryoku-dev-unstable-dev` and awaits maintainer approval.
+`backend/devices.go` exposes `fsType`, `uuid`, `partUuid`, and `serial` from
+`lsblk` while keeping the fork's `free` (`FSAVAIL`) field. `backend/protocol.go`
+adds `DeviceIdentity` (`deviceExpected`), `backend/errors.go` adds
+`errDeviceChanged`/`msgDeviceChanged`, `backend/handler.go` routes mount/unmount/eject
+through `wrapDeviceActionReply`, and `backend/device_actions.go` serializes
+device actions under `deviceActionMu`, validates `deviceExpected` against the
+live block tree (preserving the root-mount check on eject), and returns
+`device_changed`/`device_not_found` with the refreshed `devices` inventory on
+error replies (`keepResultOnError`). `quickshell/lib/protocol.js`,
+`quickshell/lib/devices.js`, `quickshell/Singletons/Backend.qml`,
+`quickshell/Sidebar.qml`, and `quickshell/MainWindow.qml` split
+`devicesScanning` from `deviceActionBusy`, queue overlapping actions during a
+scan to revalidate via `Devices.revalidateAction`, sync open confirmations and
+`deviceMenu` via `Devices.sameIdentity`, show pending refresh notes in
+`mountConfirm`/`ejectConfirm`, keep post-mount `keepNotice` navigation, and
+preserve the fork's paused-work unmount/eject notices. `POLICIES.md`,
+`CHANGELOG.md`, `SECURITY.md`, `backend/devices_test.go`,
+`backend/errors_test.go`, `backend/device_actions_test.go`,
+`quickshell/lib/devices.test.mjs`, `quickshell/lib/protocol.test.mjs`,
+`tests/DevicePollingOverlap.qml`, and `tests/device-polling-overlap.sh` are
+updated; `BUG_REPORT.md` stays absent.
+
+Verified with `gofmt`, `backend` (`go vet`, `-count=1`, `-count=1 -race` with
+`$RYOFILES_TEST_LDFLAGS` and `umask 022`) and `updater` (`go vet`, `-count=1`)
+Go suites, all 42 Node test files, all eight offscreen style/mode runs of
+`tests/device-polling-overlap.sh`, `tests/device-mount.sh`,
+`tests/devices-state.sh`, `tests/device-eject.sh`, `tests/pause.sh`, and
+`tests/tabs.sh`, `./install.sh` at
+`/nix/store/s9g3jy9spa7hlhyhid727pq652b98hsg-ryofiles-0.36.1` (`diff -rq`
+matching `quickshell/`), and private headless Weston Wayland runs of
+`tests/DevicePollingOverlap.qml` in `lithic/dark` and `material/dark` for both
+workspace and installed files plus an installed `.nix-ryofiles/bin/ryofiles`
+smoke launch. Uncommitted; nothing pushed.
+
+## Current state of the Ryoku fork, 2026-12-26
+
 Upstream `15b66b2` (close sibling partitions and stale tabs on eject) is
 ported using Option A on `rebase/on-ryoku-dev-unstable-dev` and awaits
 maintainer approval. `backend/device_actions.go` and `backend/devices.go`

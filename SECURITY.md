@@ -2609,6 +2609,21 @@ The backend suite and race suite ran with the Nix tool pins and `umask 022`.
 checks passed. See [RF-QA-009](BUG_REPORT.md#rf-qa-009) for the permission
 fixtures, reference implementations and UI coverage.
 
+## 2026-12-26 Revalidate device identity and serialize actions (d2036ed)
+
+Mount, unmount, and eject requests now carry an optional `deviceExpected`
+identity snapshot (`kind`, `label`, `size`, `model`, `fsType`, `uuid`,
+`partUuid`, `serial`, `removable`, and `mounted` for mount/unmount) sourced from
+`lsblk` (`backend/devices.go`, `backend/protocol.go`,
+`quickshell/lib/devices.js`). In `backend/device_actions.go`, all three actions
+acquire `deviceActionMu`, re-read `lsblk`, and verify `deviceExpected` against
+the live listed device before invoking the pinned `udisksctl` helper. If the
+block node was swapped or changed identity, the backend refuses with pinned
+error `device_changed` (`"That device changed before the action could run"`) and
+includes the refreshed `devices` list on the error reply so QML clears stale
+rows without ever running `udisksctl` against the wrong drive. No new path
+authority or network code is introduced.
+
 ## Still open after the 2026-11-29 pass
 
 - inotify watches only the folder currently open (not Trash or subfolders);

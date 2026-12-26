@@ -37,11 +37,11 @@ func handleCommand(ctx context.Context, req Request, h *historyGuard) (any, *API
 	case "devices":
 		return listDevices(ctx)
 	case "mountDevice":
-		return mountDevice(ctx, req.Device)
+		return wrapDeviceActionReply(mountDeviceExpected(ctx, req.Device, req.DeviceExpected))
 	case "unmountDevice":
-		return unmountDevice(ctx, req.Device)
+		return wrapDeviceActionReply(unmountDeviceExpected(ctx, req.Device, req.DeviceExpected))
 	case "ejectDevice":
-		return ejectDevice(ctx, req.Device)
+		return wrapDeviceActionReply(ejectDeviceExpected(ctx, req.Device, req.DeviceExpected))
 	case "listTrash":
 		return listTrash()
 	case "startPath":

@@ -188,4 +188,59 @@ const labels = {
     assert.equal(Devices.deviceCoversPath([rootDev], "/media/user/Other/photos"), false);
 }
 
+// Identity snapshots and action revalidation catch missing, swapped, and invalid devices.
+{
+    const usb1 = {
+        name: "USB", label: "USB", path: "", kind: "partition", size: "8G",
+        model: "Flash", fsType: "vfat", uuid: "1111-2222", partUuid: "aaaa-bbbb",
+        serial: "SER-1", device: "/dev/sdb1", mounted: false, removable: true, unmountable: false
+    };
+    const usb1Mounted = {
+        ...usb1, path: "/media/user/USB", mounted: true, unmountable: true
+    };
+    const usb2Swapped = {
+        ...usb1, name: "Other", label: "Other", size: "32G", uuid: "9999-8888", serial: "SER-2"
+    };
+
+    const mountSnap = Devices.identitySnapshot(usb1, "mount");
+    assert.equal(mountSnap.uuid, "1111-2222");
+    assert.equal(mountSnap.serial, "SER-1");
+    assert.equal(mountSnap.mounted, false);
+
+    const ejectSnap = Devices.identitySnapshot(usb1Mounted, "eject");
+    assert.equal("mounted" in ejectSnap, false);
+
+    assert.equal(Devices.sameIdentity(usb1, usb1Mounted), true);
+    assert.equal(Devices.sameIdentity(usb1, usb2Swapped), false);
+    assert.equal(Devices.sameIdentity(usb1, { ...usb1, name: "Renamed" }), false);
+
+    const mountOk = Devices.revalidateAction("mount", usb1, [rootDev, usb1], labels);
+    assert.equal(mountOk.ok, true);
+    assert.equal(mountOk.device.device, "/dev/sdb1");
+
+    const mountAlready = Devices.revalidateAction("mount", usb1, [rootDev, usb1Mounted], labels);
+    assert.equal(mountAlready.ok, false);
+    assert.equal(mountAlready.reason, "already_mounted");
+
+    const ejectChanged = Devices.revalidateAction("eject", usb1Mounted, [rootDev, usb2Swapped], labels);
+    assert.equal(ejectChanged.ok, false);
+    assert.equal(ejectChanged.reason, "changed");
+
+    const ejectMissing = Devices.revalidateAction("eject", usb1Mounted, [rootDev], labels);
+    assert.equal(ejectMissing.ok, false);
+    assert.equal(ejectMissing.reason, "missing");
+
+    // Eject remains valid when the same physical drive was unmounted externally.
+    const ejectUnmountedSame = Devices.revalidateAction("eject", usb1Mounted, [rootDev, usb1], labels);
+    assert.equal(ejectUnmountedSame.ok, true);
+
+    const unmountNotMounted = Devices.revalidateAction("unmount", usb1Mounted, [rootDev, usb1], labels);
+    assert.equal(unmountNotMounted.ok, false);
+    assert.equal(unmountNotMounted.reason, "not_mounted");
+
+    const unmountSystem = Devices.revalidateAction("unmount", rootDev, [rootDev], labels);
+    assert.equal(unmountSystem.ok, false);
+    assert.equal(unmountSystem.reason, "system");
+}
+
 console.log("ok devices");

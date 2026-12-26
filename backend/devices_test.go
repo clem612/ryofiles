@@ -385,3 +385,22 @@ func TestDevicesMountedRemovableFlag(t *testing.T) {
 		t.Fatalf("internal partition marked removable: %+v", devices[1])
 	}
 }
+
+func TestDevicesIncludeIdentityFields(t *testing.T) {
+	data := []byte(`{"blockdevices":[
+		{"name":"sdb","type":"disk","rm":true,"hotplug":true,"model":"FlashDrive","serial":"DRV-999","children":[
+			{"name":"sdb1","label":"USB","type":"part","fstype":"vfat","uuid":"1111-2222","partuuid":"aaaa-bbbb","mountpoint":null,"size":"8G"}
+		]}
+	]}`)
+	devices, err := devicesFromJSON(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(devices) != 1 {
+		t.Fatalf("got %d devices, want 1: %+v", len(devices), devices)
+	}
+	got := devices[0]
+	if got.FSType != "vfat" || got.UUID != "1111-2222" || got.PartUUID != "aaaa-bbbb" || got.Serial != "DRV-999" {
+		t.Fatalf("identity fields = %+v", got)
+	}
+}

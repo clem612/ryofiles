@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Keep mount, unmount, and eject requests during device refreshes.**
+  Requesting or confirming a device action while Ryofiles is refreshing the
+  device list no longer disappears silently: open confirmations explain that a
+  refresh is running, overlapping actions wait for the refresh to finish and
+  recheck the device first, and a swapped or disconnected drive is refused
+  without acting on the wrong device.
 - **Close sibling partitions and stale tabs when ejecting a drive.**
   Ejecting a removable drive or unmounting a partition now navigates active
   tabs (including nested folders) away from every detached mountpoint on the

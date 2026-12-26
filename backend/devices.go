@@ -24,6 +24,10 @@ type Device struct {
 	Model       string `json:"model"`
 	Mount       string `json:"mount,omitempty"`
 	Device      string `json:"device"`
+	FSType      string `json:"fsType,omitempty"`
+	UUID        string `json:"uuid,omitempty"`
+	PartUUID    string `json:"partUuid,omitempty"`
+	Serial      string `json:"serial,omitempty"`
 	Mounted     bool   `json:"mounted"`
 	Removable   bool   `json:"removable,omitempty"`
 	Unmountable bool   `json:"unmountable,omitempty"`
@@ -58,6 +62,9 @@ type lsblkDevice struct {
 	Hotplug     bool          `json:"hotplug"`
 	FSType      string        `json:"fstype"`
 	PartType    string        `json:"parttype"`
+	UUID        string        `json:"uuid"`
+	PartUUID    string        `json:"partuuid"`
+	Serial      string        `json:"serial"`
 	Children    []lsblkDevice `json:"children"`
 }
 
@@ -234,8 +241,8 @@ func mountableFS(item lsblkDevice) bool {
 // shape can be tested without depending on the machine's disks.
 func devicesFromTree(parsed lsblkOutput) []Device {
 	out := make([]Device, 0)
-	var walk func(lsblkDevice, bool, bool)
-	walk = func(item lsblkDevice, inheritedRemovable, systemDisk bool) {
+	var walk func(lsblkDevice, bool, bool, string)
+	walk = func(item lsblkDevice, inheritedRemovable, systemDisk bool, inheritedSerial string) {
 		if item.Type != "disk" && item.Type != "part" {
 			return
 		}
@@ -246,6 +253,10 @@ func devicesFromTree(parsed lsblkOutput) []Device {
 			return
 		}
 		removable := inheritedRemovable || item.RM || item.Hotplug
+		serial := item.Serial
+		if serial == "" {
+			serial = inheritedSerial
+		}
 		points := deviceMountpoints(item)
 		mounted := len(points) > 0
 		visible := mounted || (mountableFS(item) && (removable || !systemDisk))
@@ -260,16 +271,17 @@ func devicesFromTree(parsed lsblkOutput) []Device {
 				Name: displayName(shown), Label: item.Label, Path: mount,
 				Kind: deviceKind(shown), Size: item.Size, Free: item.FSAvail, Model: item.Model,
 				Mount: mount, Device: "/dev/" + item.Name,
+				FSType: item.FSType, UUID: item.UUID, PartUUID: item.PartUUID, Serial: serial,
 				Mounted: mounted, Removable: removable,
 				Unmountable: mounted && !hasSystemMount(item),
 			})
 		}
 		for _, sub := range item.Children {
-			walk(sub, removable, systemDisk)
+			walk(sub, removable, systemDisk, serial)
 		}
 	}
 	for _, item := range parsed.BlockDevices {
-		walk(item, false, hasSystemContent(item))
+		walk(item, false, hasSystemContent(item), "")
 	}
 	return out
 }
@@ -295,7 +307,7 @@ func loadLSBLK(ctx context.Context) (lsblkOutput, *APIError) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	command := exec.CommandContext(ctx, lsblkBin, "--json", "-o",
-		"NAME,LABEL,TYPE,MOUNTPOINT,MOUNTPOINTS,MODEL,SIZE,FSAVAIL,TRAN,ROTA,RM,HOTPLUG,FSTYPE,PARTTYPE")
+		"NAME,LABEL,TYPE,MOUNTPOINT,MOUNTPOINTS,MODEL,SIZE,FSAVAIL,TRAN,ROTA,RM,HOTPLUG,FSTYPE,PARTTYPE,UUID,PARTUUID,SERIAL")
 	output, err := command.Output()
 	if err != nil {
 		return parsed, apiError(errDevices, msgDevices)

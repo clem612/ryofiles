@@ -225,6 +225,111 @@ function deviceCoversPath(devices, path) {
     return false;
 }
 
+function identitySnapshot(device, action) {
+    if (!device || !device.device) return null;
+    var out = {
+        kind: typeof device.kind === "string" ? device.kind : "",
+        label: typeof device.label === "string" ? device.label : "",
+        size: typeof device.size === "string" ? device.size : "",
+        model: typeof device.model === "string" ? device.model : "",
+        fsType: typeof device.fsType === "string" ? device.fsType : "",
+        uuid: typeof device.uuid === "string" ? device.uuid : "",
+        partUuid: typeof device.partUuid === "string" ? device.partUuid : "",
+        serial: typeof device.serial === "string" ? device.serial : "",
+        removable: !!device.removable
+    };
+    if (action === "mount" || action === "unmount") {
+        out.mounted = device.mounted !== false;
+    }
+    return out;
+}
+
+function sameIdentity(expected, current) {
+    if (!expected || !current || !expected.device || expected.device !== current.device) {
+        return false;
+    }
+    var fields = ["kind", "label", "size", "model", "fsType", "uuid", "partUuid", "serial"];
+    for (var i = 0; i < fields.length; i++) {
+        var key = fields[i];
+        var a = typeof expected[key] === "string" ? expected[key] : "";
+        var b = typeof current[key] === "string" ? current[key] : "";
+        if (a !== b) return false;
+    }
+    if (!!expected.removable !== !!current.removable) return false;
+    if ((expected.mounted !== false) === (current.mounted !== false)) {
+        var expectedName = typeof expected.name === "string" ? expected.name : "";
+        var currentName = typeof current.name === "string" ? current.name : "";
+        if (expectedName && currentName && expectedName !== currentName) return false;
+    }
+    return true;
+}
+
+function revalidateAction(action, expectedDevice, devices, labels) {
+    var text = labels || {};
+    if (!expectedDevice || !expectedDevice.device) {
+        return {
+            ok: false,
+            reason: "missing",
+            message: text.missing || "That device is no longer connected"
+        };
+    }
+    var list = Array.isArray(devices) ? devices : [];
+    var current = null;
+    for (var i = 0; i < list.length; i++) {
+        if (list[i] && list[i].device === expectedDevice.device) {
+            current = list[i];
+            break;
+        }
+    }
+    if (!current) {
+        return {
+            ok: false,
+            reason: "missing",
+            message: text.missing || "That device is no longer connected"
+        };
+    }
+    if (!sameIdentity(expectedDevice, current)) {
+        return {
+            ok: false,
+            reason: "changed",
+            message: text.changed || "That device changed before the action could run"
+        };
+    }
+    if (action === "mount") {
+        if (current.mounted !== false) {
+            return {
+                ok: false,
+                reason: "already_mounted",
+                message: text.alreadyMounted || "That device is already mounted"
+            };
+        }
+    } else if (action === "unmount") {
+        if (current.mounted === false) {
+            return {
+                ok: false,
+                reason: "not_mounted",
+                message: text.notMounted || "That device is not mounted"
+            };
+        }
+        if (!current.unmountable) {
+            return {
+                ok: false,
+                reason: "system",
+                message: text.system || "System partitions cannot be unmounted"
+            };
+        }
+    } else if (action === "eject") {
+        if (!current.removable) {
+            return {
+                ok: false,
+                reason: "not_removable",
+                message: text.notRemovable || "Only removable devices can be ejected"
+            };
+        }
+    }
+    return { ok: true, device: current };
+}
+
 if (typeof module !== "undefined" && module.exports) {
     module.exports = {
         initialState: initialState,
@@ -237,6 +342,9 @@ if (typeof module !== "undefined" && module.exports) {
         pathMatchesMount: pathMatchesMount,
         pathInMountpoints: pathInMountpoints,
         removedMountpoints: removedMountpoints,
-        deviceCoversPath: deviceCoversPath
+        deviceCoversPath: deviceCoversPath,
+        identitySnapshot: identitySnapshot,
+        sameIdentity: sameIdentity,
+        revalidateAction: revalidateAction
     };
 }

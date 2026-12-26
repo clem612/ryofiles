@@ -71,10 +71,17 @@ Item {
         if (sidebar.devicesStale) deviceMenu.close();
     }
     onDevicesChanged: {
-        if (deviceMenu.opened && (!sidebar.menuDevice
-            || !sidebar.devices.some(d => d.device === sidebar.menuDevice.device))) {
+        if (!deviceMenu.opened) return;
+        if (!sidebar.menuDevice) {
             deviceMenu.close();
+            return;
         }
+        const match = sidebar.devices.find(d => d.device === sidebar.menuDevice.device);
+        if (!match || !Devices.sameIdentity(sidebar.menuDevice, match)) {
+            deviceMenu.close();
+            return;
+        }
+        sidebar.menuDevice = match;
     }
 
     function _statusGlyph(kind) {

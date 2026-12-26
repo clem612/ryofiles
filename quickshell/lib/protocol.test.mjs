@@ -323,8 +323,16 @@ check("validates device results against the backend shape", () => {
     assert.equal(devices.length, 1);
     assert.deepEqual(devices[0], {
         name: "Storage", label: "Storage", path: "/mnt/storage", kind: "partition",
-        size: "931.5G", free: "", device: "/dev/sda1", mounted: true, removable: false, unmountable: false
+        size: "931.5G", free: "", model: "ST1000LM048-2E7172", device: "/dev/sda1", mounted: true,
+        removable: false, unmountable: false
     });
+    const withIdentity = validateDevicesResult({
+        devices: [{ ...backendDevice, fsType: "btrfs", uuid: "1111-2222", partUuid: "aaaa-bbbb", serial: "SER-1" }]
+    });
+    assert.equal(withIdentity[0].fsType, "btrfs");
+    assert.equal(withIdentity[0].uuid, "1111-2222");
+    assert.equal(withIdentity[0].partUuid, "aaaa-bbbb");
+    assert.equal(withIdentity[0].serial, "SER-1");
     const unmountable = validateDevicesResult({ devices: [{ ...backendDevice, unmountable: true }] });
     assert.equal(unmountable[0].unmountable, true);
     assert.equal(validateDevicesResult({ devices: [{ ...backendDevice, free: "22.7G" }] })[0].free, "22.7G");

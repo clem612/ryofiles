@@ -251,19 +251,27 @@ Singleton {
         backend._send(Protocol.kinds.devices, {}, { callback: callback, onFailure: onFailure });
     }
 
-    function mountDevice(device, callback, onFailure) {
-        backend._send(Protocol.kinds.mountDevice, { device: device },
-            { callback: callback, onFailure: onFailure });
+    function _sendDeviceAction(kind, device, expected, callback, onFailure) {
+        if (typeof expected === "function") {
+            onFailure = callback;
+            callback = expected;
+            expected = null;
+        }
+        const fields = { device: device };
+        if (expected) fields.deviceExpected = expected;
+        backend._send(kind, fields, { callback: callback, onFailure: onFailure });
     }
 
-    function unmountDevice(device, callback, onFailure) {
-        backend._send(Protocol.kinds.unmountDevice, { device: device },
-            { callback: callback, onFailure: onFailure });
+    function mountDevice(device, expected, callback, onFailure) {
+        backend._sendDeviceAction(Protocol.kinds.mountDevice, device, expected, callback, onFailure);
     }
 
-    function ejectDevice(device, callback, onFailure) {
-        backend._send(Protocol.kinds.ejectDevice, { device: device },
-            { callback: callback, onFailure: onFailure });
+    function unmountDevice(device, expected, callback, onFailure) {
+        backend._sendDeviceAction(Protocol.kinds.unmountDevice, device, expected, callback, onFailure);
+    }
+
+    function ejectDevice(device, expected, callback, onFailure) {
+        backend._sendDeviceAction(Protocol.kinds.ejectDevice, device, expected, callback, onFailure);
     }
 
     function stat(paths, callback, onFailure) {
@@ -808,7 +816,12 @@ Singleton {
         delete backend._pending[reply.id];
 
         if (!reply.ok) {
-            if (pending && pending.onFailure) pending.onFailure(reply.error, reply.code);
+            let errorResult = null;
+            if (reply.result !== undefined) {
+                const validator = Protocol.validatorFor(pendingKind);
+                if (validator) errorResult = validator(reply.result);
+            }
+            if (pending && pending.onFailure) pending.onFailure(reply.error, reply.code, errorResult);
             if (holding || pendingKind === Protocol.kinds.cancel || pendingKind === Protocol.kinds.listDir && pending.callback) return;
             if (pendingKind === Protocol.kinds.thumbnail)
                 backend._clearThumbId(pending, reply.id);

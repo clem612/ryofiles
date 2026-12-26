@@ -25,45 +25,61 @@ const (
 // Request is one line in. Every request carries an id so replies can be
 // matched up when several are in flight.
 type Request struct {
-	RecordHistory      bool      `json:"recordHistory,omitempty"`
-	HistoryCmd         string    `json:"historyCmd,omitempty"`
-	HistoryID          string    `json:"historyId,omitempty"`
-	HistoryDestination string    `json:"historyDestination,omitempty"`
-	HistoryName        string    `json:"historyName,omitempty"`
-	HistoryIDs         []string  `json:"historyIds,omitempty"`
-	ID                 int       `json:"id"`
-	Cmd                string    `json:"cmd"`
-	Path               string    `json:"path,omitempty"`
-	Dates              bool      `json:"dates,omitempty"`
-	Paths              []string  `json:"paths,omitempty"`
-	Names              []string  `json:"names,omitempty"`
-	Mode               string    `json:"mode,omitempty"`
-	IfOwned            bool      `json:"ifOwned,omitempty"`
-	Perm               *int      `json:"perm,omitempty"`
-	Name               string    `json:"name,omitempty"`
-	Target             string    `json:"target,omitempty"`
-	Conflict           string    `json:"conflict,omitempty"`
-	NoCrossDevice      bool      `json:"noCrossDevice,omitempty"`
-	Device             string    `json:"device,omitempty"`
-	Size               int       `json:"size,omitempty"`
-	Priority           int       `json:"priority,omitempty"`
-	CancelID           int       `json:"cancelId,omitempty"`
-	CancelKind         string    `json:"cancelKind,omitempty"`
-	Query              string    `json:"query,omitempty"`
-	FilterType         string    `json:"filterType,omitempty"`
-	MinSize            int64     `json:"minSize,omitempty"`
-	MaxSize            int64     `json:"maxSize,omitempty"`
-	MaxSizeSet         bool      `json:"maxSizeSet,omitempty"` // explicit maximum, including zero
-	ModifiedAfter      int64     `json:"modifiedAfter,omitempty"`
-	ModifiedBefore     int64     `json:"modifiedBefore,omitempty"`
-	Content            string    `json:"content,omitempty"`
-	ShowHidden         bool      `json:"showHidden,omitempty"`
-	Text               string    `json:"text,omitempty"`
-	Stamp              string    `json:"stamp,omitempty"`
-	From               int       `json:"from,omitempty"`
-	Longest            int       `json:"longest,omitempty"`
-	Quality            int       `json:"quality,omitempty"`
-	Box                []float64 `json:"box,omitempty"`
+	RecordHistory      bool            `json:"recordHistory,omitempty"`
+	HistoryCmd         string          `json:"historyCmd,omitempty"`
+	HistoryID          string          `json:"historyId,omitempty"`
+	HistoryDestination string          `json:"historyDestination,omitempty"`
+	HistoryName        string          `json:"historyName,omitempty"`
+	HistoryIDs         []string        `json:"historyIds,omitempty"`
+	ID                 int             `json:"id"`
+	Cmd                string          `json:"cmd"`
+	Path               string          `json:"path,omitempty"`
+	Dates              bool            `json:"dates,omitempty"`
+	Paths              []string        `json:"paths,omitempty"`
+	Names              []string        `json:"names,omitempty"`
+	Mode               string          `json:"mode,omitempty"`
+	IfOwned            bool            `json:"ifOwned,omitempty"`
+	Perm               *int            `json:"perm,omitempty"`
+	Name               string          `json:"name,omitempty"`
+	Target             string          `json:"target,omitempty"`
+	Conflict           string          `json:"conflict,omitempty"`
+	NoCrossDevice      bool            `json:"noCrossDevice,omitempty"`
+	Device             string          `json:"device,omitempty"`
+	DeviceExpected     *DeviceIdentity `json:"deviceExpected,omitempty"`
+	Size               int             `json:"size,omitempty"`
+	Priority           int             `json:"priority,omitempty"`
+	CancelID           int             `json:"cancelId,omitempty"`
+	CancelKind         string          `json:"cancelKind,omitempty"`
+	Query              string          `json:"query,omitempty"`
+	FilterType         string          `json:"filterType,omitempty"`
+	MinSize            int64           `json:"minSize,omitempty"`
+	MaxSize            int64           `json:"maxSize,omitempty"`
+	MaxSizeSet         bool            `json:"maxSizeSet,omitempty"` // explicit maximum, including zero
+	ModifiedAfter      int64           `json:"modifiedAfter,omitempty"`
+	ModifiedBefore     int64           `json:"modifiedBefore,omitempty"`
+	Content            string          `json:"content,omitempty"`
+	ShowHidden         bool            `json:"showHidden,omitempty"`
+	Text               string          `json:"text,omitempty"`
+	Stamp              string          `json:"stamp,omitempty"`
+	From               int             `json:"from,omitempty"`
+	Longest            int             `json:"longest,omitempty"`
+	Quality            int             `json:"quality,omitempty"`
+	Box                []float64       `json:"box,omitempty"`
+}
+
+// DeviceIdentity captures the device attributes the user confirmed before a
+// mount, unmount or eject action so a swapped or changed block device is refused.
+type DeviceIdentity struct {
+	Kind      *string `json:"kind,omitempty"`
+	Label     *string `json:"label,omitempty"`
+	Size      *string `json:"size,omitempty"`
+	Model     *string `json:"model,omitempty"`
+	FSType    *string `json:"fsType,omitempty"`
+	UUID      *string `json:"uuid,omitempty"`
+	PartUUID  *string `json:"partUuid,omitempty"`
+	Serial    *string `json:"serial,omitempty"`
+	Removable *bool   `json:"removable,omitempty"`
+	Mounted   *bool   `json:"mounted,omitempty"`
 }
 
 // Response is one line out. Result stays raw so a new command never has to
