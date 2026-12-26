@@ -3127,6 +3127,39 @@ showed `notes.txt`, the orange/blue `sample.png` thumbnail and `sub`, wrote a
 `/tmp/opencode/port-3c974bb-live.log`. The test app closed cleanly, the
 disposable fixture was removed and the real session stayed untouched.
 
+## 2026-12-26 Update docs for unsupported names and ACL rules (2afd863)
+
+The upstream `2afd863` port is documentation only. `POLICIES.md` P2 records
+that a byte string that cannot survive JSON is never replaced by another
+filename, omitted names are reported and Empty Trash is blocked while such
+names remain, and confirmation escapes ambiguous characters while keeping the
+original path for the operation. P4 records staged copy/cross-device move with
+metadata checks and sync before replacement, a recheck before Trash and safe
+rollback, the publication cancellation cutoff, source retirement after syncing
+the published entry, recorded-only cleanup on failure, and refusing transfers
+or permission edits when required metadata or ACL state cannot be preserved.
+The enforcement list was adapted to the fork's existing `transfer*_test.go`,
+`copy_metadata_test.go` and `tests/transfer-storage.sh`; it does not name the
+not-yet-ported `tests/file-preservation.sh`. `AGENTS.md` records the upstream
+RF-QA-005 handoff without restoring `BUG_REPORT.md`. No source, test or
+behavior changed.
+
+Verified with backend Go tests (`-count=1`, `-count=1 -race`, `go vet` with
+`$RYOFILES_TEST_LDFLAGS` and `umask 022`), focused transfer/ACL/name/Trash
+tests, updater Go tests and vet, all 44 Node tests, and offscreen
+`tests/names.sh`. `./nix/build-desktop.sh --dry-run` and
+`./nix/build-desktop.sh` reported the package already built at
+`/nix/store/0qnqvxh8hdkpnp6f9xm1w0f1rbqgn45w-ryofiles-0.36.1`, `./install.sh`
+completed its FHS build, packaged QML matched `quickshell/`, and both packaged
+binaries remained DYN PIE. Private headless Weston Wayland `tests/Search.qml`
+passed in `lithic/dark` and `material/dark` for workspace and installed QML,
+and the installed launcher smoke test loaded cleanly. A live desktop check of
+the installed build with isolated temporary config and cache showed the
+fixture listing and search with no QML errors; screenshots and logs:
+`/tmp/opencode/port-2afd863-live-{listing,search}.png` and
+`/tmp/opencode/port-2afd863-live.log`. The app closed cleanly, the fixture was
+removed and the real session stayed untouched.
+
 ## Still open after the 2026-11-29 pass
 
 - inotify watches only the folder currently open (not Trash or subfolders);

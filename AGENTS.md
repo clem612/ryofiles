@@ -104,6 +104,35 @@ did not follow all of them.
 
 ## Current state of the Ryoku fork, 2026-12-26
 
+Upstream `2afd863` (update docs for unsupported names and ACL rules) is
+prepared on `rebase/on-ryoku-dev-unstable-dev` and awaits maintainer approval.
+`POLICIES.md` now records filename identity and confirmation escaping under P2,
+plus staged transfers, the publication cancellation cutoff, source retirement,
+recorded-entry cleanup and ACL/metadata preservation under P4. The enforcement
+list was adapted to the fork's existing `transfer*_test.go`,
+`copy_metadata_test.go` and `tests/transfer-storage.sh`; it does not name the
+not-yet-ported `tests/file-preservation.sh`. `AGENTS.md` records the upstream
+RF-QA-005 handoff without restoring `BUG_REPORT.md`, noting that the fork's
+transfer rewrite and permanent conflict/history/race regressions already cover
+it. No source, test or behavior changed, so there is no user-visible change
+and no `CHANGELOG.md` entry. Checks passed on 2026-12-26: backend Go tests
+(`-count=1`, `-count=1 -race`, `go vet` with `$RYOFILES_TEST_LDFLAGS` and
+`umask 022`), focused transfer/ACL/name/Trash tests, updater Go tests and vet,
+all 44 Node tests, offscreen `tests/names.sh`, `./nix/build-desktop.sh
+--dry-run` and `./nix/build-desktop.sh` (already built at
+`/nix/store/0qnqvxh8hdkpnp6f9xm1w0f1rbqgn45w-ryofiles-0.36.1`), and
+`./install.sh`. Packaged QML matched `quickshell/`; both packaged binaries
+remained DYN PIE. Private headless Weston Wayland `tests/Search.qml` passed in
+`lithic/dark` and `material/dark` for workspace and installed QML, and the
+installed launcher smoke test loaded cleanly. A live desktop check of the
+installed build with isolated temporary config and cache showed the fixture
+listing and search with no QML errors; screenshots and logs are
+`/tmp/opencode/port-2afd863-live-{listing,search}.png` and
+`/tmp/opencode/port-2afd863-live.log`. The app closed cleanly, the fixture was
+removed and the real session stayed untouched.
+
+## Current state of the Ryoku fork, 2026-12-26
+
 Upstream `3c974bb` (split packaging and add the NixOS desktop build) is
 committed locally on `rebase/on-ryoku-dev-unstable-dev` after maintainer
 approval following live hand testing. `packaging/staging.sh`, `packaging/make-source.sh` and
@@ -849,6 +878,15 @@ ported; RF-QA-020 (`091952f`) is at `4e778af` with
 `tests/BackendExitRecovery.qml` and `tests/backend-exit-recovery.sh` adapted
 to the fork's `Paper`/`FindBar` layout, leaving `stage`, its watch, the git
 command guard and `saveText` intact.
+
+Upstream records RF-QA-005 as fixed and verified on the installed 0.36.1
+build by the `584f770` transfer rewrite: copy and move checks for free and
+occupied chosen names passed, the running QML dialog passed both cases, and
+the maintainer saw the expected outcomes. The fork carries that transfer code,
+and permanent coverage already lives in `backend/conflict_test.go`,
+`backend/history_test.go`, `backend/transfer_race_test.go`,
+`tests/Conflict.qml` and `tests/conflict.sh`. `BUG_REPORT.md` stays absent, so
+no report entry is added.
 
 ## Current state of the Ryoku fork, 2026-12-24
 

@@ -1242,6 +1242,32 @@ run, install and live desktop hand test before approval.
   - Dry-run against current head: conflict in both docs. Watch-out: adapt the
     rules to the fork's docs and current-state sections; do not restore
     `BUG_REPORT.md`.
+  - Fork-vs-upstream decision: documentation only. Applied the upstream P2
+    filename identity/confirmation bullet and the P4 staged transfer,
+    publication cutoff, source retirement, recorded cleanup and ACL/metadata
+    bullets to the fork's existing policies. Adapted the enforcement list to
+    the fork's `transfer*_test.go`, `copy_metadata_test.go` and
+    `tests/transfer-storage.sh`, keeping all fork-specific entries and
+    omitting not-yet-ported `tests/file-preservation.sh`. Added the upstream
+    RF-QA-005 handoff note in `AGENTS.md` without restoring `BUG_REPORT.md`,
+    pointing to the fork's permanent conflict/history/race coverage. No
+    source, test or behavior change; no CHANGELOG entry.
+  - Prepared on 2026-12-26 and awaiting maintainer approval (not yet
+    committed). Backend Go tests (`-count=1`, `-count=1 -race`, `go vet` with
+    `$RYOFILES_TEST_LDFLAGS` and `umask 022`), focused transfer/ACL/name/Trash
+    tests, updater Go tests and vet, all 44 Node tests, offscreen
+    `tests/names.sh`, `./nix/build-desktop.sh --dry-run` and
+    `./nix/build-desktop.sh` (already built at
+    `/nix/store/0qnqvxh8hdkpnp6f9xm1w0f1rbqgn45w-ryofiles-0.36.1`), and
+    `./install.sh` passed. Packaged QML matched `quickshell/`; both packaged
+    binaries remained DYN PIE. Private headless Weston Wayland
+    `tests/Search.qml` passed in `lithic/dark` and `material/dark` for
+    workspace and installed QML, and the installed launcher smoke test loaded
+    cleanly. The live desktop check with isolated config and cache showed the
+    fixture listing and search with no QML errors
+    (`/tmp/opencode/port-2afd863-live-{listing,search}.png` and
+    `/tmp/opencode/port-2afd863-live.log`); the app closed cleanly and the
+    disposable fixture was removed.
 
 - [ ] `937c0bd` drop Qt.quit from the QML tests
   - Fork overlap/touched tests: `tests/Conflict.qml`,

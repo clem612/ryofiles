@@ -62,6 +62,10 @@ lies the user has no way to detect.
   its original listing and path. Unreadable entries keep their names and
   show unavailable metadata. Folder item counts and file byte sizes sort
   separately.
+- Never substitute a different filename when a byte string cannot survive
+  JSON. Report omitted names and block Empty Trash while it contains such
+  names. Escape ambiguous characters for confirmation, keeping the original
+  path for the operation.
 - Search results say they are incomplete only when an additional matching
   entry was found beyond the 500-result cap or the visited-entry cap stopped
   the walk. Reaching the result cap exactly is a complete result
@@ -145,16 +149,24 @@ moment in the app's day, so it gets the strictest rules.
   that is taken is always asked about. Drops from another app show the same menu and confirm every source path and
   destination before running; the drag protocol from other apps is accepted as
   copy-only, and drags out of Ryofiles offer copy only.
+- Copy and cross-device Move finish staging, checking metadata and syncing
+  the copy before displacing a replacement. Check the destination again
+  before Trash and never overwrite a new claimant during rollback.
 - Preserve hard links within a single staged tree, including Restore.
   Refuse publication when the destination cannot preserve that relationship.
   Check the pinned inode and exact change in link count after creating or
   removing a shared name. Use the observed change time for the next check.
-- Cancellation reports what actually happened. Stopping during a copy
-  leaves the source intact and says cancelled; a copy that fully landed
-  always proceeds to its removal, because stopping there would silently
-  leave a duplicate; a removal that fails says "Copied, but the original
-  could not be removed" instead of claiming a clean move.
-- A failed operation removes the partial artifact it created (OB-029).
+- Accept cancellation before publication. Once Trash or the final rename
+  begins, a late cancel reports `stopped: false`. A failed rename that did
+  nothing can return to cancellable copying or retry a free name.
+- Sync the published directory entry before removing a move source. Recheck
+  both trees and remove only entries recorded during copying. Report a
+  partial move or recovery location when safe removal cannot finish.
+- Failed transfers clean up only their own recorded staging entries (OB-029).
+  Leave unfamiliar entries alone and report incomplete cleanup.
+- Refuse a transfer when required permissions or metadata cannot be
+  preserved. The basic permission editor cannot change ACL masks or act
+  when ACL status is unknown.
 - Saving a text replaces it whole or not at all, and only if the file is still
   the one that was opened. If another program changed or removed it, the reader
   decides. A text that would not come back byte for byte is shown, never saved.
@@ -227,8 +239,8 @@ moment in the app's day, so it gets the strictest rules.
   source; closing the backend ends paused jobs like stopped ones. Unmount,
   eject and updates wait for it like for running work.
 
-Enforcement: `pause_test.go`, `tests/pause.sh`, `movedev_test.go`, `ob029_test.go`, `edit_test.go`, `archive_test.go`, `git_test.go`,
-`tests/file-gestures.sh`, `selection.test.mjs`, `tests/drag-selection-actions.sh`, `tests/text-editor.sh`, `tests/archive.sh`, `tests/git.sh`, `tests/shelf.sh`, `tests/kept.sh`,
+Enforcement: `pause_test.go`, `tests/pause.sh`, `movedev_test.go`, `ob029_test.go`, `transfer*_test.go`, `copy_metadata_test.go`, `edit_test.go`, `archive_test.go`, `git_test.go`,
+`tests/file-gestures.sh`, `tests/transfer-storage.sh`, `selection.test.mjs`, `tests/drag-selection-actions.sh`, `tests/text-editor.sh`, `tests/archive.sh`, `tests/git.sh`, `tests/shelf.sh`, `tests/kept.sh`,
 `tests/beside.sh`, `names_test.go`, `tests/names.sh`, `shrink_test.go`, `tests/recipe.sh`, `space_test.go`, `copies_test.go`, `tests/space.sh`,
 the sandbox isolation test and the race suite.
 
