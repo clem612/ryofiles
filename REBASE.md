@@ -876,7 +876,7 @@ after `e2c27ad`. It does not include the later `fix/bug-findings` commits
 `fix/bug-findings`, re-running the dry-run pre-check for each commit first
 because the fork head will have changed.
 
-- [ ] `88e1adf` reject non-UTF-8 names in backend paths and JSON
+- [x] `88e1adf` reject non-UTF-8 names in backend paths and JSON
   - Adds: `backend/filename_identity_test.go`, `backend/json_unicode.go`,
     `backend/json_unicode_test.go`.
   - Fork overlap: `backend/devices.go`, `backend/operations.go`,
@@ -886,6 +886,34 @@ because the fork head will have changed.
   - Dry-run against current head: clean. Watch-out: compare how the fork
     handles paths names and JSON replies across these files; add the shared
     UTF-8 check without dropping any fork-specific path guards.
+  - Committed locally on 2026-12-26; maintainer hand testing pending. Added
+    `backend/json_unicode.go` and its tests plus `backend/filename_identity_test.go`,
+    and updated the backend path, protocol, operation, stat, thumbnail, Trash,
+    userdir and watcher files. The fork's existing U+FFFD refusal in
+    `expandPath` and resolved-target UTF-8 checks remain intact. The new
+    listing test uses `listDir(dir, false)` and the Trash restore assertion
+    expects the fork's `errBadPath` / `msgUnreadableName` guard for U+FFFD
+    paths. No functional or security compromise was made; `BUG_REPORT.md`
+    stays absent.
+  - Verified on 2026-12-26: backend Go tests (`-count=1`, `-count=1 -race`,
+    `go vet` with `$RYOFILES_TEST_LDFLAGS` and `umask 022`), updater Go tests
+    and vet, all 43 Node test files, offscreen QML tests (`navigation`,
+    `search`, `live-refresh`, `undo-redo`, `desktop-clipboard`, `names`,
+    `file-creation`, `device-mount`), private headless Weston Wayland runs of
+    `tests/live-refresh.sh` in `lithic/dark` and `material/dark` for workspace
+    and installed QML
+    (`/tmp/opencode/wayland-88e1adf-live-refresh-{ws,inst}-{lithic,material}-dark.log`),
+    an installed-backend wire probe for valid Unicode listing, skipped invalid
+    names, raw invalid UTF-8 and unpaired surrogate rejection, and valid
+    surrogate pairs (`/tmp/opencode/port-88e1adf-installed-probe.log`), and an
+    installed launcher smoke launch
+    (`/tmp/opencode/wayland-installed-88e1adf-smoke.log`).
+  - Installed store path:
+    `/nix/store/cash5bxr2mhy0npwdffsn5nck49nkp34-ryofiles-0.36.1` (linked from
+    `.nix-ryofiles` and `~/.local/bin/ryofiles`; the desktop entry targets that
+    launcher because `/etc/NIXOS` is absent and `./install.sh` took its
+    non-NixOS branch). No premade hand-test folder per the 2026-12-25
+    maintainer request.
 
 - [ ] `ddc3673` expose ACL state and block permission edits
   - Depends on `584f770` for `backend/acl.go`. Adds

@@ -2857,6 +2857,38 @@ under private Wayland (`/tmp/opencode/wayland-installed-9eb8dae-smoke.log`).
 Approved by the maintainer and committed locally on
 `rebase/on-ryoku-dev-unstable-dev`; nothing was pushed.
 
+## 2026-12-26 Reject non-UTF-8 names in backend paths and JSON (88e1adf)
+
+`backend/json_unicode.go` adds `unmarshalIdentityJSON`, which validates raw
+UTF-8 and rejects unpaired UTF-16 surrogate escapes after `encoding/json`
+parsing, so a malformed request cannot be silently turned into a different
+path containing U+FFFD. `parseRequest` and the `lsblk` JSON parsers use it.
+`backend/paths.go` rejects invalid UTF-8 before and after path resolution
+while keeping the fork's existing U+FFFD refusal; `backend/operations.go`
+validates new names and resolved source directories; `backend/stat.go` drops
+invalid UTF-8 symlink targets; `backend/thumbnails.go` and
+`backend/userdirs.go` reject invalid UTF-8 cache and home paths;
+`backend/trash_info.go` refuses invalid UTF-8 Trash original paths;
+`backend/watch.go` filters invalid UTF-8 event names; `backend/devices.go`
+decodes the first rune when capitalizing mount names. No network code,
+decoder, sandbox or path authority change is introduced.
+
+Verified with new `backend/filename_identity_test.go` and
+`backend/json_unicode_test.go` (adapted to the fork's `listDir(path, dates)`
+signature and its existing U+FFFD path guard), plus backend Go tests
+(`-count=1`, `-count=1 -race`, `go vet` with `$RYOFILES_TEST_LDFLAGS` and
+`umask 022`), updater Go tests and vet, all 43 Node test files, offscreen QML
+tests (`navigation`, `search`, `live-refresh`, `undo-redo`,
+`desktop-clipboard`, `names`, `file-creation`, `device-mount`), and private
+headless Weston Wayland runs of `tests/live-refresh.sh` in `lithic/dark` and
+`material/dark` for workspace and installed QML. The rebuilt Nix package at
+`/nix/store/cash5bxr2mhy0npwdffsn5nck49nkp34-ryofiles-0.36.1` passed an
+installed-backend wire probe (valid Unicode listing with one skipped invalid
+name, raw invalid UTF-8 and unpaired surrogate rejected as `bad_json` with the
+request id preserved, valid surrogate pair accepted) and an installed launcher
+smoke launch. Committed locally on `rebase/on-ryoku-dev-unstable-dev`; nothing
+was pushed.
+
 ## Still open after the 2026-11-29 pass
 
 - inotify watches only the folder currently open (not Trash or subfolders);

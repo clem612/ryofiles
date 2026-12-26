@@ -3,7 +3,10 @@
 
 package main
 
-import "os"
+import (
+	"os"
+	"unicode/utf8"
+)
 
 // startPath picks the folder the app opens with when there is no saved
 // session. Home is the cold-start folder: it always exists, so a fresh
@@ -13,6 +16,9 @@ func startPath() (string, *APIError) {
 	home, err := os.UserHomeDir()
 	if err != nil || home == "" {
 		return "", apiError(errNoHome, msgNoHome)
+	}
+	if !utf8.ValidString(home) {
+		return "", apiError(errBadPath, msgUnsupportedName)
 	}
 	return home, nil
 }

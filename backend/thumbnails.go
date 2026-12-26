@@ -21,6 +21,7 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+	"unicode/utf8"
 )
 
 const (
@@ -74,6 +75,9 @@ func thumbnailCacheDir() (string, *APIError) {
 			return "", apiError(errNoCache, msgNoCache)
 		}
 		base = filepath.Join(home, ".cache")
+	}
+	if !utf8.ValidString(base) {
+		return "", apiError(errNoCache, msgUnsupportedName)
 	}
 	return filepath.Join(base, "ryofiles", "thumbnails"), nil
 }

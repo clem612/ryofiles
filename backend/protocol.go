@@ -120,7 +120,8 @@ func parseRequest(line string) (Request, *APIError) {
 	if len(line) > maxRequestBytes {
 		return req, apiError(errBadRequest, msgTooLarge)
 	}
-	if err := json.Unmarshal([]byte(line), &req); err != nil {
+	data := []byte(line)
+	if err := unmarshalIdentityJSON(data, &req); err != nil {
 		return req, apiError(errBadJSON, msgInvalidRequest)
 	}
 	if req.Cmd == tooLongCommand {

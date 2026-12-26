@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Reject unreadable filenames instead of acting on the wrong file.**
+  Malformed UTF-8 in requests, filenames, symlink targets, Trash records and
+  environment paths is now refused or skipped with a clear notice. Folders
+  still show readable files and report how many names could not be displayed.
 - **Open empty files with your default app and explain when opening fails.**
   A newly created empty text file now opens in the app the desktop uses for
   empty files, or in the app configured for the file's extension when no

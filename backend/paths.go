@@ -23,6 +23,9 @@ func expandTargetPath(path string) (string, *APIError) {
 // expandPath turns a user-supplied path into a clean absolute one. An empty
 // path means the home directory; ~ and ~/... are expanded.
 func expandPath(path string) (string, *APIError) {
+	if !utf8.ValidString(path) {
+		return "", apiError(errBadPath, msgUnsupportedName)
+	}
 	if strings.Contains(path, "\x00") {
 		return "", apiError(errBadPath, msgBadPath)
 	}
@@ -47,6 +50,9 @@ func expandPath(path string) (string, *APIError) {
 	absolute, err := filepath.Abs(path)
 	if err != nil {
 		return "", apiError(errBadPath, msgResolvePath)
+	}
+	if !utf8.ValidString(absolute) {
+		return "", apiError(errBadPath, msgUnsupportedName)
 	}
 	return filepath.Clean(absolute), nil
 }

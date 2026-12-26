@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"unicode/utf8"
 )
 
 // A batch is bounded so one request cannot make us stat an unbounded list.
@@ -152,7 +153,7 @@ func targetKindOf(path string) Kind {
 // links before they were reported as links.
 func linkTarget(path string) (string, string) {
 	stored, err := os.Readlink(path)
-	if err != nil {
+	if err != nil || !utf8.ValidString(stored) {
 		return "", ""
 	}
 	if !filepath.IsAbs(stored) {

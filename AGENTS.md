@@ -104,6 +104,41 @@ did not follow all of them.
 
 ## Current state of the Ryoku fork, 2026-12-26
 
+Upstream `88e1adf` (reject non-UTF-8 names in backend paths and JSON) is
+committed locally on `rebase/on-ryoku-dev-unstable-dev`; maintainer hand
+testing is pending. `backend/json_unicode.go` adds `unmarshalIdentityJSON`,
+which validates raw UTF-8 and rejects unpaired UTF-16 surrogate escapes after
+`encoding/json` parsing, and `parseRequest` plus the `lsblk` JSON parsers use
+it. `backend/paths.go` rejects invalid UTF-8 before and after path resolution
+while keeping the fork's existing U+FFFD refusal; `backend/operations.go`
+validates new names and resolved source directories; `backend/stat.go` drops
+invalid UTF-8 symlink targets; `backend/thumbnails.go` and
+`backend/userdirs.go` reject invalid UTF-8 cache and home paths;
+`backend/trash_info.go` refuses invalid UTF-8 Trash original paths;
+`backend/watch.go` filters invalid UTF-8 event names; `backend/devices.go`
+decodes the first rune when capitalizing mount names. New
+`backend/filename_identity_test.go` and `backend/json_unicode_test.go` cover
+the behavior; the listing test uses the fork's `listDir(dir, false)` signature
+and the Trash restore assertion expects the fork's existing `errBadPath` /
+`msgUnreadableName` guard for U+FFFD paths. `BUG_REPORT.md` stays absent. All
+backend Go tests (`-count=1`, `-count=1 -race`, `go vet` with
+`$RYOFILES_TEST_LDFLAGS` and `umask 022`), updater Go tests and vet, all 43
+Node tests, offscreen QML tests (`navigation`, `search`, `live-refresh`,
+`undo-redo`, `desktop-clipboard`, `names`, `file-creation`, `device-mount`),
+and private headless Weston Wayland runs of `tests/live-refresh.sh` in
+`lithic/dark` and `material/dark` for workspace and installed QML passed. The
+rebuilt Nix package is
+`/nix/store/cash5bxr2mhy0npwdffsn5nck49nkp34-ryofiles-0.36.1`, linked from
+`.nix-ryofiles` and `~/.local/bin/ryofiles`, with the desktop entry targeting
+that launcher. Its installed backend passed a wire probe for valid Unicode
+listing, skipped invalid names, raw invalid UTF-8 and unpaired surrogate
+rejection, and valid surrogate pairs, and the installed launcher smoke launch
+loaded the packaged configuration. No functional or security compromise was
+made. `CHANGELOG.md`, `SECURITY.md`, `AGENTS.md` and `REBASE.md` are updated.
+Committed locally; nothing was pushed.
+
+## Current state of the Ryoku fork, 2026-12-26
+
 Upstream `9eb8dae` (open empty files with desktop handlers) is committed
 locally on `rebase/on-ryoku-dev-unstable-dev` after maintainer approval and
 no functional compromise. `backend/operations.go` accepts the

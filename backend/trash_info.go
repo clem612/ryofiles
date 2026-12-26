@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 
 	"golang.org/x/sys/unix"
 )
@@ -208,7 +209,7 @@ func hexValue(c byte) (byte, bool) {
 // Relative values resolve from the directory holding the Trash directory.
 // Traversal components, the root directory and NUL are refused.
 func resolveTrashOriginal(decoded, baseDir string) (string, bool) {
-	if decoded == "" || strings.ContainsRune(decoded, '\x00') {
+	if !utf8.ValidString(decoded) || decoded == "" || strings.ContainsRune(decoded, '\x00') {
 		return "", false
 	}
 	for _, part := range strings.Split(decoded, "/") {
@@ -224,7 +225,7 @@ func resolveTrashOriginal(decoded, baseDir string) (string, bool) {
 		path = filepath.Join(baseDir, path)
 	}
 	clean := filepath.Clean(path)
-	if !filepath.IsAbs(clean) || clean == "/" {
+	if !utf8.ValidString(clean) || !filepath.IsAbs(clean) || clean == "/" {
 		return "", false
 	}
 	name := filepath.Base(clean)

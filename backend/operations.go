@@ -42,6 +42,9 @@ func validConflict(conflict string) *APIError {
 
 // validNewName rejects names that could escape the parent directory.
 func validNewName(name string) *APIError {
+	if !utf8.ValidString(name) {
+		return apiError(errBadName, msgUnsupportedName)
+	}
 	if strings.TrimSpace(name) == "" {
 		return apiError(errBadName, msgEnterName)
 	}
@@ -263,6 +266,9 @@ func renameEntryWithHistory(path, name string, h *historyGuard) (string, *APIErr
 	sourceDir, err := filepath.EvalSymlinks(filepath.Dir(clean))
 	if err != nil {
 		return "", apiError(errBadSource, msgBadSource)
+	}
+	if !utf8.ValidString(sourceDir) {
+		return "", apiError(errBadSource, msgUnsupportedName)
 	}
 	dirFd, err := openDirNoSymlinks(sourceDir)
 	if err != nil {

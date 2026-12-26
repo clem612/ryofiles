@@ -5,11 +5,11 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"os"
 	"os/exec"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // Device is one disk or partition for the sidebar. Path is the mount point
@@ -92,7 +92,8 @@ func displayName(item lsblkDevice) string {
 		parts := strings.Split(strings.Trim(mount, "/"), "/")
 		base := parts[len(parts)-1]
 		if base != "" {
-			return strings.ToUpper(base[:1]) + base[1:]
+			_, width := utf8.DecodeRuneInString(base)
+			return strings.ToUpper(base[:width]) + base[width:]
 		}
 	}
 	if item.Model != "" {
@@ -312,7 +313,7 @@ func devicesFromTree(parsed lsblkOutput) []Device {
 // devicesFromJSON parses lsblk output and returns the flat device list.
 func devicesFromJSON(data []byte) ([]Device, error) {
 	var parsed lsblkOutput
-	if err := json.Unmarshal(data, &parsed); err != nil {
+	if err := unmarshalIdentityJSON(data, &parsed); err != nil {
 		return nil, err
 	}
 	return devicesFromTree(parsed), nil
@@ -335,8 +336,8 @@ func loadLSBLK(ctx context.Context) (lsblkOutput, *APIError) {
 	if err != nil {
 		return parsed, apiError(errDevices, msgDevices)
 	}
-	if err := json.Unmarshal(output, &parsed); err != nil {
-		return parsed, apiError(errDevices, msgDevices)
+	if err := unmarshalIdentityJSON(output, &parsed); err != nil {
+		return lsblkOutput{}, apiError(errDevices, msgDevices)
 	}
 	return parsed, nil
 }

@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"unicode/utf8"
 
 	"golang.org/x/sys/unix"
 )
@@ -194,7 +195,7 @@ func (w *dirWatcher) run(fd int, path string, watchID int, stop <-chan struct{},
 					return
 				}
 				listing = true
-				if name != "" && !seen[name] && len(names) < maxWatchNames {
+				if name != "" && utf8.ValidString(name) && !seen[name] && len(names) < maxWatchNames {
 					seen[name] = true
 					names = append(names, name)
 				}
