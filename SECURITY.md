@@ -2889,6 +2889,55 @@ request id preserved, valid surrogate pair accepted) and an installed launcher
 smoke launch. Committed locally on `rebase/on-ryoku-dev-unstable-dev`; nothing
 was pushed.
 
+## 2026-12-26 Rebase the 32 port commits onto fork tip 2efd426
+
+The 32 ported commits were replayed onto `ryoku-dev/unstable-dev` at `2efd426`
+on branch `rebase/on-ryoku-dev-unstable-dev`. The backup branch
+`backup/rebase-20261226-before-fork-2efd426` was left untouched. Every conflict
+was resolved as a union of fork features and ported fixes and recorded in
+`/tmp/opencode/rebase-2efd426-conflicts.md`.
+
+Security-relevant resolutions:
+
+- `gio` calls keep the fork's `gioLock` `ExtraFiles` handoff while routing
+  through the ported `runGioCommand`; `XDG_DATA_HOME` stays pinned for
+  `gio trash`. Both `gsBin` and `terminalExecBin` remain pinned.
+- The ported `openTarget` struct was renamed `openTargetInfo` so the fork's
+  `openTarget(ctx, path)` job helper stays intact.
+- The fork's on-demand Trash identity loading (`OriginalPath` through `stat`
+  and `statPaths`) remains in place; ported tests were adapted
+  (`backend/trash_data_home_test.go`, `backend/filename_identity_test.go`,
+  `tests/DragSelectionActions.qml`) instead of restoring per-entry Trash
+  record reads.
+- Fork-only file jobs, recipes, shelves, drawer, mount Trash discovery and
+  multi-step history operations are preserved, with the ported identity guards
+  extended across the fork's extra operations.
+- No conflict resolution added network code, a decoder, a sandbox change or
+  new path authority.
+
+Verified on the rebased tree: backend Go tests (`-count=1`, `-count=1 -race`,
+`go vet` with `$RYOFILES_TEST_LDFLAGS` and `umask 022`), updater Go tests and
+vet, all 44 Node test files, offscreen QML tests including all eight style and
+mode combinations for the UI-heavy suites, `tests/release.sh`,
+`tests/archive.sh` with pinned `bsdtar`, and `tests/transfer-storage.sh` with
+its NixOS branch forced under pinned tools
+(`/tmp/opencode/rebase-2efd426-full-go.log`,
+`/tmp/opencode/rebase-2efd426-race-vet.log`,
+`/tmp/opencode/rebase-2efd426-updater-node.log`). `tests/style-gate.sh` fails
+at `lithic dark` identically on untouched `2efd426` because its isolated home
+does not seed `langs.json` for the Arabic mirroring fixture; this is a
+pre-existing test fixture gap, not a rebase regression. `tests/licensing.sh`
+and `tests/open-folder.sh` hit the missing `/usr/bin/flock` on this NixOS host
+when their FHS branch runs. The Nix package rebuilt after the rebase is
+`/nix/store/azis4yiqnmzxkkwqgmmf5ankih6fdfyc-ryofiles-0.36.1`, linked from
+`.nix-ryofiles` and `~/.local/bin/ryofiles`, with packaged QML matching
+`quickshell/`. Installed backend probes passed for empty-file opening and
+UTF-8 identity, and private headless Weston Wayland runs passed for the
+installed launcher smoke launch, `double-click-open` and `live-refresh`
+(workspace and installed QML, `lithic/dark` and `material/dark`) and
+installed `drag-selection-actions` in both designs with direct action calls
+for headless Weston's inactive-window shortcut checks. Nothing was pushed.
+
 ## Still open after the 2026-11-29 pass
 
 - inotify watches only the folder currently open (not Trash or subfolders);

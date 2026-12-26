@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Use the Ryofiles fixes on the Ryoku desktop build.** The Home preview,
+  device, Trash, transfer, Undo and Redo, search and file-opening improvements
+  below now sit on the current Ryoku fork without dropping its file jobs,
+  recipes, shelves or drawer.
 - **Reject unreadable filenames instead of acting on the wrong file.**
   Malformed UTF-8 in requests, filenames, symlink targets, Trash records and
   environment paths is now refused or skipped with a clear notice. Folders

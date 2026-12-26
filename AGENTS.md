@@ -104,6 +104,61 @@ did not follow all of them.
 
 ## Current state of the Ryoku fork, 2026-12-26
 
+The 32 port commits have been replayed in one pass onto `ryoku-dev/unstable-dev`
+at `2efd426` on branch `rebase/on-ryoku-dev-unstable-dev`; the 32nd port commit is
+`d5f1bb9` (`[ryoku] ryofiles: reject non-UTF-8 names in backend paths and JSON`).
+The backup branch `backup/rebase-20261226-before-fork-2efd426` is untouched and
+nothing was pushed. Every conflict and resolution is recorded in
+`/tmp/opencode/rebase-2efd426-conflicts.md`.
+
+Conflict resolutions kept both fork features and ported fixes: `backend/tools.go`
+keeps `gsBin` alongside `terminalExecBin`; `backend/trash.go` and
+`backend/gio_command.go` combine the fork's `gioLock` `ExtraFiles` handoff with
+pinned `XDG_DATA_HOME` and `runGioCommand`; the ported `openTarget` struct was
+renamed `openTargetInfo` because the fork has `openTarget(ctx, path)` in
+`backend/job_ask.go`; the fd-based ported `stampAt` helper became
+`transferStampAt` beside the fork's job `stampAt`; the fork's on-demand Trash
+identity (`stat`/`statPaths`) remains, with `backend/trash_data_home_test.go`,
+`backend/filename_identity_test.go` and `tests/DragSelectionActions.qml`
+adapted to it; fork file jobs, recipes, shelves, drawer, mount Trash discovery
+and multi-step history operations were kept intact. The adapted
+`tests/DragSelectionActions.qml` was folded into the drag-selection port
+(`83fbe75`) so the branch has exactly 32 port commits and a clean tree.
+
+Verification on the rebased tree passed: backend Go tests (`-count=1`,
+`-count=1 -race`, `go vet` with `$RYOFILES_TEST_LDFLAGS` and `umask 022`),
+updater Go tests and vet, all 44 Node test files, and the offscreen QML suite
+(`search`, `live-refresh`, `navigation`, `tabs`, `session`, `undo-redo`,
+`conflict`, `kept`, `desktop-clipboard`, `permissions-edit`, `file-creation`,
+`preview-pane`, `home`, `layout`, `settings-and-menu`, `double-click-open`,
+`keyboard`, `devices-state`, `device-polling-overlap`, `device-boot-filter`,
+`device-mount`, `device-eject`, `backend-exit-recovery`, `backend-restart`,
+`beside`, `closing`, `ctrl-wheel-zoom`, `file-gestures`, `icon-fallback`,
+`job`, `names`, `old-backend`, `pause`, `recipe`, `scroll`, `shelf`,
+`slow-trash`, `space`, `app-icon`, `disk`, `git`, `launch`, `text-editor`,
+`thumbnail-replacement`, `update-install-type` and `drag-selection-actions`,
+including all eight style and mode combinations for the UI-heavy suites).
+`tests/release.sh` passed; `tests/archive.sh` passed with pinned `bsdtar`;
+`tests/transfer-storage.sh` passed with its NixOS branch forced under pinned
+tools because this host has no `/etc/NIXOS`. `tests/style-gate.sh` fails at
+`lithic dark` identically on untouched `2efd426` because its isolated home
+lacks `langs.json` for the Arabic mirroring fixture, so it is a pre-existing
+test gap, not a rebase regression. `tests/licensing.sh` and
+`tests/open-folder.sh` hit the missing `/usr/bin/flock` through their FHS
+branch. After the rebase, the Nix package was rebuilt at
+`/nix/store/azis4yiqnmzxkkwqgmmf5ankih6fdfyc-ryofiles-0.36.1` (linked from
+`.nix-ryofiles` and `~/.local/bin/ryofiles`; packaged QML matches `quickshell/`
+with `diff -rq`). Installed backend probes passed for empty-file opening and
+UTF-8 path identity. Private headless Weston Wayland runs passed for the
+installed launcher smoke launch, `double-click-open` and `live-refresh` in
+both workspace and installed QML in `lithic/dark` and `material/dark`, and
+installed `drag-selection-actions` in both designs with direct action calls
+for the four shortcut presses because headless Weston does not activate
+windows (offscreen keeps the shortcut checks). `CHANGELOG.md`, `SECURITY.md`,
+`AGENTS.md` and `REBASE.md` are updated. Nothing was pushed.
+
+## Current state of the Ryoku fork, 2026-12-26
+
 Upstream `88e1adf` (reject non-UTF-8 names in backend paths and JSON) is
 committed locally on `rebase/on-ryoku-dev-unstable-dev`; maintainer hand
 testing is pending. `backend/json_unicode.go` adds `unmarshalIdentityJSON`,

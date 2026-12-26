@@ -2,10 +2,81 @@
 
 Last updated: 2026-12-26
 
-- Fork target branch: `ryoku-dev/unstable-dev` at `e62f68c`
+- Fork target branch: `ryoku-dev/unstable-dev` at `2efd426`
 - Port branch: `rebase/on-ryoku-dev-unstable-dev` in `/home/ryoku/Projects/ryofiles-app-rebase`
+- Port branch state: 32 port commits on top of `2efd426` (port tip `d5f1bb9`), plus this handoff docs commit
+- Backup branch: `backup/rebase-20261226-before-fork-2efd426` (untouched)
+- Conflict log: `/tmp/opencode/rebase-2efd426-conflicts.md`
 - Common ancestor for all tracked branches: `9b8983d`
 - Nothing pushed. Commit only after maintainer approval.
+
+## Single-pass rebase onto fork tip 2efd426, 2026-12-26
+
+All 32 port commits were replayed onto `2efd426` in one pass. The conflict log
+records every textual conflict and semantic conflict, including the later
+semantic fixes. The branch has exactly 32 port commits after the follow-up
+`tests/DragSelectionActions.qml` adaptation was folded into the drag-selection
+commit (`83fbe75`). The backup branch was not modified.
+
+Semantic resolutions:
+
+- Kept the fork's `gsBin` pin alongside the ported `terminalExecBin` pin in
+  `backend/tools.go`.
+- Routed `gio` through `runGioCommand` while preserving the fork's `gioLock`
+  file descriptor handoff via `ExtraFiles` and pinning `XDG_DATA_HOME` for
+  `gio trash`.
+- Renamed the ported `openTarget` struct to `openTargetInfo` because the fork
+  has `openTarget(ctx, path)` in `backend/job_ask.go`.
+- Renamed the ported fd-based `stampAt` helper to `transferStampAt` so the
+  fork's job `stampAt(path)` helper stays intact.
+- Kept the fork's on-demand Trash identity (`OriginalPath` through `stat` and
+  `statPaths`) and adapted `backend/trash_data_home_test.go`,
+  `backend/filename_identity_test.go` and the final `tests/DragSelectionActions.qml`
+  changes to it instead of restoring per-entry Trash record reads.
+- Preserved fork file jobs, recipes, shelves, drawer, mount Trash discovery,
+  on-demand properties identity and multi-step history operations while
+  extending the ported guards to them.
+- Dropped upstream `BUG_REPORT.md` changes throughout.
+
+Verification passed on the rebased tree with the pinned environment and
+`umask 022`: backend Go tests (`-count=1`, `-count=1 -race`, `go vet` with
+`$RYOFILES_TEST_LDFLAGS`), updater Go tests and vet, all 44 Node test files,
+the offscreen QML suite (including all eight style and mode combinations for
+the UI-heavy suites), `tests/release.sh`, `tests/archive.sh` with pinned
+`bsdtar`, and `tests/transfer-storage.sh` with its NixOS branch forced under
+pinned tools. Logs are saved at `/tmp/opencode/rebase-2efd426-full-go.log`,
+`/tmp/opencode/rebase-2efd426-race-vet.log`,
+`/tmp/opencode/rebase-2efd426-updater-node.log` and
+`/tmp/opencode/rebase-qml-*.log`.
+
+Environment and baseline notes:
+
+- `tests/style-gate.sh` fails at `lithic dark` identically on untouched
+  `2efd426`: its isolated home does not seed `langs.json`, so the Arabic
+  mirroring fixture cannot switch `I18n.rtl`. This is a pre-existing fork test
+  fixture gap, not a rebase regression.
+- `tests/licensing.sh` and `tests/open-folder.sh` fail on this NixOS host
+  because they take their FHS branch (no `/etc/NIXOS`) and call `/usr/bin/flock`.
+- `tests/transfer-storage.sh` fails unchanged on this host for the same branch
+  reason (`bwrap` cannot exec `/bin/bash`), but its NixOS branch passes in a
+  temporary copy under pinned `bwrap` and coreutils.
+- After the rebase, the Nix package was rebuilt at
+  `/nix/store/azis4yiqnmzxkkwqgmmf5ankih6fdfyc-ryofiles-0.36.1` and linked
+  from `.nix-ryofiles` and `~/.local/bin/ryofiles`; `diff -rq quickshell/`
+  against the packaged QML is clean. Installed backend probes passed for
+  empty-file opening and UTF-8 path identity
+  (`/tmp/opencode/rebase-installed-empty-probe.log`,
+  `/tmp/opencode/rebase-installed-utf8-probe.log`). Private headless Weston
+  runs passed for the installed launcher smoke launch, `double-click-open`
+  and `live-refresh` for both workspace and installed QML in `lithic/dark`
+  and `material/dark`, and installed `drag-selection-actions` in both designs
+  with direct action calls replacing the four shortcut presses because
+  headless Weston does not activate windows (the offscreen run keeps the
+  shortcut checks). Logs are saved as
+  `/tmp/opencode/rebase-installed-wayland-smoke.log`,
+  `/tmp/opencode/rebase-wayland-double-click.log`,
+  `/tmp/opencode/rebase-wayland-live-refresh.log` and
+  `/tmp/opencode/rebase-wayland-dsa-installed-*.log`.
 
 ## 9eb8dae open empty files with desktop handlers, 2026-12-26
 
