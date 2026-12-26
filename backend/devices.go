@@ -34,11 +34,13 @@ type DevicesResult struct {
 	Devices []Device `json:"devices"`
 }
 
-// DeviceActionResult is the reply to a mount or eject request. Devices is the
-// refreshed list after the action, and Path is the mount point after a mount.
+// DeviceActionResult is the reply to a mount, unmount or eject request.
+// Devices is the refreshed list after the action, Path is the mount point
+// after a mount, and RemovedMounts lists mount points detached by the action.
 type DeviceActionResult struct {
-	Path    string   `json:"path,omitempty"`
-	Devices []Device `json:"devices"`
+	Path          string   `json:"path,omitempty"`
+	Devices       []Device `json:"devices"`
+	RemovedMounts []string `json:"removedMounts,omitempty"`
 }
 
 type lsblkDevice struct {

@@ -141,4 +141,51 @@ const labels = {
     assert.deepEqual(emptied.devices, []);
 }
 
+// Mount path matching covers exact mounts and nested paths without sibling prefix collisions.
+{
+    assert.equal(Devices.normalizeMountPath("/media/user/USB/"), "/media/user/USB");
+    assert.equal(Devices.normalizeMountPath("/"), "/");
+    assert.equal(Devices.normalizeMountPath("trash:"), "");
+
+    assert.equal(Devices.pathMatchesMount("/media/user/USB", "/media/user/USB"), true);
+    assert.equal(Devices.pathMatchesMount("/media/user/USB/photos/2026", "/media/user/USB/"), true);
+    assert.equal(Devices.pathMatchesMount("/media/user/USB2/photos", "/media/user/USB"), false);
+    assert.equal(Devices.pathMatchesMount("/home/user", "/"), false);
+    assert.equal(Devices.pathMatchesMount("trash:", "/media/user/USB"), false);
+    assert.equal(Devices.pathInMountpoints("/media/user/Other/photos", ["/media/user/USB", "/media/user/Other"]), true);
+    assert.equal(Devices.pathInMountpoints("/mnt/storage/work", ["/media/user/USB", "/media/user/Other"]), false);
+}
+
+// Removed mountpoints prefer backend removedMounts and fall back to pre/post inventory diff (P3).
+{
+    const sdb1 = { name: "USB", path: "/media/user/USB", device: "/dev/sdb1", mounted: true, removable: true, unmountable: true };
+    const sdb2 = { name: "Other", path: "/media/user/Other", device: "/dev/sdb2", mounted: true, removable: true, unmountable: true };
+    const sda1 = { name: "Backup", path: "/mnt/storage", device: "/dev/sda1", mounted: true, removable: false, unmountable: true };
+
+    assert.deepEqual(
+        Devices.removedMountpoints([sdb1, sdb2, sda1], {
+            devices: [sda1],
+            removedMounts: ["/media/user/USB/", "/media/user/Other", "/media/user/Other", "/"]
+        }, sdb1),
+        ["/media/user/USB", "/media/user/Other"]
+    );
+
+    // Older backend (omits removedMounts) ejecting unmounted sdb1 still finds mounted sibling sdb2.
+    const unmountedSdb1 = { ...sdb1, mounted: false, path: "" };
+    assert.deepEqual(
+        Devices.removedMountpoints([unmountedSdb1, sdb2, sda1], { devices: [sda1] }, unmountedSdb1),
+        ["/media/user/Other"]
+    );
+
+    // Older backend unmounting sdb1 leaves sibling sdb2 and unrelated sda1 alone.
+    assert.deepEqual(
+        Devices.removedMountpoints([sdb1, sdb2, sda1], { devices: [unmountedSdb1, sdb2, sda1] }, sdb1),
+        ["/media/user/USB"]
+    );
+
+    assert.equal(Devices.deviceCoversPath([rootDev, sdb2], "/media/user/Other/photos"), true);
+    assert.equal(Devices.deviceCoversPath([rootDev, unmountedSdb1], "/home/user"), false);
+    assert.equal(Devices.deviceCoversPath([rootDev], "/media/user/Other/photos"), false);
+}
+
 console.log("ok devices");

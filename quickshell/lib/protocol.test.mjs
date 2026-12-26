@@ -352,8 +352,26 @@ check("validates mount and eject action results", () => {
     });
     assert.equal(action.path, "/media/user/USB");
     assert.equal(action.devices.length, 1);
+    assert.equal("removedMounts" in action, false);
+    const ejected = validateDeviceActionResult({
+        devices: [],
+        removedMounts: ["/media/user/USB", "/media/user/Other"]
+    });
+    assert.deepEqual(ejected, {
+        path: "",
+        devices: [],
+        removedMounts: ["/media/user/USB", "/media/user/Other"]
+    });
+    assert.deepEqual(validateDeviceActionResult({ devices: [], removedMounts: [] }), {
+        path: "",
+        devices: [],
+        removedMounts: []
+    });
     assert.deepEqual(validateDeviceActionResult({ devices: [] }), { path: "", devices: [] });
     assert.equal(validateDeviceActionResult({ path: "relative", devices: [] }), null);
+    assert.equal(validateDeviceActionResult({ devices: [], removedMounts: "nope" }), null);
+    assert.equal(validateDeviceActionResult({ devices: [], removedMounts: [""] }), null);
+    assert.equal(validateDeviceActionResult({ devices: [], removedMounts: ["relative"] }), null);
     assert.equal(validateDeviceActionResult({ path: "/media/user/USB" }), null);
     assert.equal(validateDeviceActionResult(null), null);
 });

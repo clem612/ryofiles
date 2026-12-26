@@ -104,6 +104,46 @@ did not follow all of them.
 
 ## Current state of the Ryoku fork, 2026-12-26
 
+Upstream `15b66b2` (close sibling partitions and stale tabs on eject) is
+ported using Option A on `rebase/on-ryoku-dev-unstable-dev` and awaits
+maintainer approval. `backend/device_actions.go` and `backend/devices.go`
+collect every non-root mount point on an unmounted partition or ejected drive
+into `DeviceActionResult.RemovedMounts`, with unit tests in
+`backend/device_actions_test.go`. `quickshell/lib/protocol.js` validates
+optional `removedMounts`, and `quickshell/lib/devices.js` adds mount-path
+matching plus a Policy P3 pre/post inventory diff fallback for older backends.
+`quickshell/MainWindow.qml` adds `activeTabUnavailable`, per-tab
+`unavailable`, `_handleRemovedMounts` (navigating affected active tabs Home,
+discarding pending navigations into detached mounts, clearing and marking
+affected inactive tabs unavailable, and recovering tabs on remount), and
+disables creation, search, drops, and paste on unavailable tabs while
+preserving `atBeside`/`workPath` actions, `searchPlace`, `leftSearch`,
+`stage.turn`/`stage.land`, and paused-work eject guards. `quickshell/Spine.qml`
+renders unavailable tab state (`opacity`, ink, accessible name, and drop guard)
+in the fork's tab strip instead of restoring `TabBar.qml`. `POLICIES.md`,
+`CHANGELOG.md`, `quickshell/lib/devices.test.mjs`,
+`quickshell/lib/protocol.test.mjs`, `tests/DeviceEject.qml`, and
+`tests/device-eject.sh` are updated and verified; `BUG_REPORT.md` stays absent.
+
+Verified with `gofmt`, `backend` (`go vet`, `-count=1`, `-count=1 -race` with
+`$RYOFILES_TEST_LDFLAGS` and `umask 022`) and `updater` (`go vet`, `-count=1`)
+Go suites, all 42 Node test files, all eight offscreen style/mode runs of
+`tests/device-eject.sh`, `tests/device-mount.sh`, `tests/devices-state.sh`,
+`tests/tabs.sh`, and `tests/navigation.sh`, `./install.sh` at
+`/nix/store/z8klc2lx01qdd3lks4pch81mmj5h9m4p-ryofiles-0.36.1` (`diff -rq`
+matching `quickshell/`), and private headless Weston Wayland runs of
+`tests/DeviceEject.qml` in `lithic/dark` and `material/dark` for both workspace
+and installed files plus an installed `.nix-ryofiles/bin/ryofiles` smoke
+launch. Also verified live on real plugged-in USB hardware (`/dev/sdb` multi-partition
+`Ventoy` + `VTOYEFI` and `/dev/sdc` `PASSPORT`) against the installed
+`.nix-ryofiles` build in private Weston Wayland (`material/dark`): mounting all
+three partitions, unmounting `Ventoy` while keeping sibling `VTOYEFI` active,
+remounting/recovering `Ventoy`, ejecting `/dev/sdb` (moving active `VTOYEFI`
+Home and marking inactive `Ventoy` unavailable while keeping `PASSPORT` intact),
+and ejecting `/dev/sdc` (`PASSPORT`). Uncommitted; nothing pushed.
+
+## Current state of the Ryoku fork, 2026-12-26
+
 Upstream `c653a9b` (replace sample disks with honest device states) is ported
 using Option A on `rebase/on-ryoku-dev-unstable-dev` and awaits maintainer
 approval. `quickshell/lib/devices.js` tracks `loading`, `empty`, `ready`,

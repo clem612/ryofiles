@@ -422,16 +422,28 @@ function validateDevicesResult(result) {
     return out;
 }
 
-// A mount or eject reply refreshes the sidebar and carries the mount point
-// after a mount.
+// A mount, unmount or eject reply refreshes the sidebar, carries the mount
+// point after a mount, and optionally lists mount points detached by the action.
 function validateDeviceActionResult(result) {
     if (!result || !Array.isArray(result.devices)) return null;
     if (result.path !== undefined && typeof result.path !== "string") return null;
+    if (result.removedMounts !== undefined && !Array.isArray(result.removedMounts)) return null;
     const devices = validateDevicesResult({ devices: result.devices });
     if (!devices) return null;
     const path = typeof result.path === "string" ? result.path : "";
     if (path !== "" && path.charAt(0) !== "/") return null;
-    return { path: path, devices: devices };
+    const out = { path: path, devices: devices };
+    if (result.removedMounts !== undefined) {
+        const removed = [];
+        for (var i = 0; i < result.removedMounts.length; i++) {
+            var mount = result.removedMounts[i];
+            if (typeof mount !== "string" || mount === "" || mount.charAt(0) !== "/")
+                return null;
+            removed.push(mount);
+        }
+        out.removedMounts = removed;
+    }
+    return out;
 }
 
 // Recursive folder sizes into plain rows, or null when malformed.

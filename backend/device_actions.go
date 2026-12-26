@@ -16,14 +16,15 @@ import (
 // beyond the sidebar shape: the parent drive and whether the drive is
 // removable.
 type blockDeviceNode struct {
-	name       string
-	device     string
-	driveName  string
-	typeName   string
-	fsType     string
-	mountpoint string
-	removable  bool
-	system     bool
+	name        string
+	device      string
+	driveName   string
+	typeName    string
+	fsType      string
+	mountpoint  string
+	mountpoints []string
+	removable   bool
+	system      bool
 }
 
 // deviceNodeName validates a /dev node path and returns the kernel name.
@@ -57,11 +58,12 @@ func blockDeviceNodes(parsed lsblkOutput) []blockDeviceNode {
 		if item.Type == "disk" || driveName == "" {
 			driveName = item.Name
 		}
-		mount := itemMountpoint(item)
+		points := deviceMountpoints(item)
+		mount := preferredMountpoint(points)
 		out = append(out, blockDeviceNode{
 			name: item.Name, device: "/dev/" + item.Name, driveName: driveName,
 			typeName: item.Type, fsType: item.FSType, mountpoint: mount,
-			removable: removable, system: hasSystemMount(item),
+			mountpoints: points, removable: removable, system: hasSystemMount(item),
 		})
 		for _, sub := range item.Children {
 			walk(sub, driveName, removable)
@@ -96,6 +98,46 @@ func findBlockNode(nodes []blockDeviceNode, name string) (blockDeviceNode, bool)
 		}
 	}
 	return blockDeviceNode{}, false
+}
+
+func mountpointsSet(nodes []blockDeviceNode) map[string]bool {
+	mounts := make(map[string]bool)
+	for _, node := range nodes {
+		for _, mount := range node.mountpoints {
+			if mount != "" {
+				mounts[mount] = true
+			}
+		}
+	}
+	return mounts
+}
+
+// removedMountpoints returns the non-root mount points from nodes selected by
+// include that are no longer mounted in after (or all selected mount points if
+// the post-action scan is unavailable).
+func removedMountpoints(before []blockDeviceNode, include func(blockDeviceNode) bool, after *lsblkOutput) []string {
+	var remaining map[string]bool
+	if after != nil {
+		remaining = mountpointsSet(blockDeviceNodes(*after))
+	}
+	seen := make(map[string]bool)
+	var removed []string
+	for _, node := range before {
+		if !include(node) {
+			continue
+		}
+		for _, mount := range node.mountpoints {
+			if mount == "" || mount == "/" || seen[mount] {
+				continue
+			}
+			if remaining != nil && remaining[mount] {
+				continue
+			}
+			seen[mount] = true
+			removed = append(removed, mount)
+		}
+	}
+	return removed
 }
 
 func (node blockDeviceNode) mountable() bool {
@@ -201,11 +243,20 @@ func unmountDevice(ctx context.Context, device string) (DeviceActionResult, *API
 	if err := runUdisksctl(ctx, "unmount", "--block-device", node.device, "--no-user-interaction"); err != nil {
 		return DeviceActionResult{}, apiError(errDeviceUnmount, msgDeviceUnmountFailed)
 	}
+	include := func(candidate blockDeviceNode) bool {
+		return candidate.name == name
+	}
 	after, apiErr := loadLSBLK(ctx)
 	if apiErr != nil {
-		return DeviceActionResult{Devices: devicesFromTree(parsed)}, nil
+		return DeviceActionResult{
+			Devices:       devicesFromTree(parsed),
+			RemovedMounts: removedMountpoints(nodes, include, nil),
+		}, nil
 	}
-	return DeviceActionResult{Devices: devicesFromTree(after)}, nil
+	return DeviceActionResult{
+		Devices:       devicesFromTree(after),
+		RemovedMounts: removedMountpoints(nodes, include, &after),
+	}, nil
 }
 
 // ejectDevice unmounts every mounted filesystem on a removable drive and
@@ -246,7 +297,7 @@ func ejectDevice(ctx context.Context, device string) (DeviceActionResult, *APIEr
 		if mounted.driveName != driveName && mounted.name != driveName {
 			continue
 		}
-		if mounted.mountpoint == "" {
+		if len(mounted.mountpoints) == 0 {
 			continue
 		}
 		if err := runUdisksctl(ctx, "unmount", "--block-device", mounted.device, "--no-user-interaction"); err != nil {
@@ -260,9 +311,18 @@ func ejectDevice(ctx context.Context, device string) (DeviceActionResult, *APIEr
 	if err := runUdisksctl(ctx, "power-off", "--block-device", driveDevice, "--no-user-interaction"); err != nil {
 		return DeviceActionResult{}, apiError(errDeviceEject, msgDeviceEjectFailed)
 	}
+	include := func(candidate blockDeviceNode) bool {
+		return candidate.driveName == driveName || candidate.name == driveName
+	}
 	after, apiErr := loadLSBLK(ctx)
 	if apiErr != nil {
-		return DeviceActionResult{Devices: devicesFromTree(parsed)}, nil
+		return DeviceActionResult{
+			Devices:       devicesFromTree(parsed),
+			RemovedMounts: removedMountpoints(nodes, include, nil),
+		}, nil
 	}
-	return DeviceActionResult{Devices: devicesFromTree(after)}, nil
+	return DeviceActionResult{
+		Devices:       devicesFromTree(after),
+		RemovedMounts: removedMountpoints(nodes, include, &after),
+	}, nil
 }

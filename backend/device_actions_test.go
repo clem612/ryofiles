@@ -328,3 +328,66 @@ func TestEjectDeviceRejectsBadTargets(t *testing.T) {
 		}
 	}
 }
+
+func TestEjectDeviceReportsAllDriveRemovedMounts(t *testing.T) {
+	data := `{"blockdevices":[
+	  {"name":"sda","type":"disk","rm":false,"children":[
+	    {"name":"sda1","label":"Storage","type":"part","fstype":"ext4","mountpoint":"/mnt/storage","mountpoints":["/mnt/storage"]}
+	  ]},
+	  {"name":"sdb","type":"disk","rm":true,"hotplug":true,"children":[
+	    {"name":"sdb1","label":"USB","type":"part","fstype":"vfat","mountpoint":null,"mountpoints":[]},
+	    {"name":"sdb2","label":"Other","type":"part","fstype":"btrfs","mountpoint":"/media/user/Other","mountpoints":["/media/user/Other","/mnt/other-subvol"]},
+	    {"name":"sdb3","label":"EFI","type":"part","fstype":"vfat","mountpoint":"/run/media/user/EFI","mountpoints":["/run/media/user/EFI"],"parttype":"0xef"}
+	  ]}
+	]}`
+	after := `{"blockdevices":[
+	  {"name":"sda","type":"disk","rm":false,"children":[
+	    {"name":"sda1","label":"Storage","type":"part","fstype":"ext4","mountpoint":"/mnt/storage","mountpoints":["/mnt/storage"]}
+	  ]}
+	]}`
+	useFakeDeviceTools(t, switchOnChange(data, after), recordingUdisks)
+	result, apiErr := ejectDevice(context.Background(), "/dev/sdb1")
+	if apiErr != nil {
+		t.Fatal(apiErr)
+	}
+	want := []string{"/media/user/Other", "/mnt/other-subvol", "/run/media/user/EFI"}
+	if len(result.RemovedMounts) != len(want) {
+		t.Fatalf("removedMounts = %v, want %v", result.RemovedMounts, want)
+	}
+	for i := range want {
+		if result.RemovedMounts[i] != want[i] {
+			t.Fatalf("removedMounts[%d] = %q, want %q", i, result.RemovedMounts[i], want[i])
+		}
+	}
+}
+
+func TestUnmountDeviceReportsOnlyUnmountedPartitionMounts(t *testing.T) {
+	after := `{"blockdevices":[
+	  {"name":"sdb","type":"disk","rm":true,"hotplug":true,"fstype":null,"children":[
+	    {"name":"sdb1","label":"USB","type":"part","fstype":"vfat","mountpoint":null,"size":"8G"},
+	    {"name":"sdb2","label":"Other","type":"part","fstype":"ext4","mountpoint":"/media/user/Other","size":"4G"}
+	  ]}
+	]}`
+	useFakeDeviceTools(t, switchOnChange(mountedUSB, after), recordingUdisks)
+	result, apiErr := unmountDevice(context.Background(), "/dev/sdb1")
+	if apiErr != nil {
+		t.Fatal(apiErr)
+	}
+	if len(result.RemovedMounts) != 1 || result.RemovedMounts[0] != "/media/user/USB" {
+		t.Fatalf("removedMounts = %v, want [/media/user/USB]", result.RemovedMounts)
+	}
+}
+
+func TestEjectDeviceKeepsRemovedMountsWhenPostScanFails(t *testing.T) {
+	useFakeDeviceTools(t,
+		"#!/bin/sh\nif [ -f 'CHANGED' ]; then exit 1; fi\ncat <<'JSON'\n"+mountedUSB+"\nJSON\n",
+		recordingUdisks)
+	result, apiErr := ejectDevice(context.Background(), "/dev/sdb1")
+	if apiErr != nil {
+		t.Fatal(apiErr)
+	}
+	want := []string{"/media/user/USB", "/media/user/Other"}
+	if len(result.RemovedMounts) != len(want) || result.RemovedMounts[0] != want[0] || result.RemovedMounts[1] != want[1] {
+		t.Fatalf("removedMounts = %v, want %v", result.RemovedMounts, want)
+	}
+}

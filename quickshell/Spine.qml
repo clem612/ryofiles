@@ -37,8 +37,8 @@ Item {
 
     // What stands in the line, by key, so a part that stays moves and only a
     // new one is built.
-    readonly property var wanted: (root.up ? [{ key: "up", tab: 0, path: root.up.path, cover: "", title: root.up.title, tip: root.up.path }] : [])
-        .concat(root.others.map(tab => ({ key: "tab:" + tab.id, tab: tab.id, path: String(tab.path), title: tab.title, tip: tab.path, cover: root._cover(tab) })))
+    readonly property var wanted: (root.up ? [{ key: "up", tab: 0, path: root.up.path, cover: "", title: root.up.title, tip: root.up.path, unavailable: false }] : [])
+        .concat(root.others.map(tab => ({ key: "tab:" + tab.id, tab: tab.id, path: String(tab.path), title: tab.title, tip: tab.path, cover: root._cover(tab), unavailable: !!tab.unavailable })))
     onWantedChanged: root._sync()
     Component.onCompleted: root._sync()
 
@@ -115,6 +115,7 @@ Item {
             required property var model
             required property int index
             readonly property int tab: model.tab
+            readonly property bool unavailable: !!model.unavailable
             readonly property var slot: root.plan[index] || ({ y: 0, height: 0 })
             readonly property bool held: root.dragging && root.draggedId === tab
             // the others make room while one is carried past them
@@ -133,7 +134,9 @@ Item {
             hoverEnabled: true
             focusPolicy: Qt.TabFocus
             Accessible.role: tab ? Accessible.PageTab : Accessible.Button
-            Accessible.name: tab ? model.title : I18n.tr("Go to %1").arg(model.title)
+            Accessible.name: tab
+                ? (unavailable ? I18n.tr("%1 (Unavailable)").arg(model.title) : model.title)
+                : I18n.tr("Go to %1").arg(model.title)
             onClicked: tab ? root.tabSelected(tab) : root.climbed(model.path)
             Keys.onDeletePressed: if (tab) root.tabClosed(tab)
 
@@ -169,9 +172,10 @@ Item {
             clip: tall < 40
             Spring { id: nudgeMove; kind: "move"; target: leaf.nudge; epsilon: 0.3; duration: 180 }
 
-            opacity: seen
+            opacity: seen * (unavailable ? 0.65 : 1)
 
-            readonly property color ink: hovered || visualFocus || held ? Lithic.fg : Lithic.fg2
+            readonly property color ink: unavailable ? Lithic.fg3
+                : hovered || visualFocus || held ? Lithic.fg : Lithic.fg2
             background: Item {
                 CutRect {
                     anchors.fill: parent
@@ -281,7 +285,7 @@ Item {
             FileDropArea {
                 anchors.fill: parent
                 transfer: root.transfer
-                folder: leaf.model.path.startsWith("/") ? leaf.model.path : ""
+                folder: leaf.model.path.startsWith("/") && !leaf.unavailable ? leaf.model.path : ""
             }
             TapHandler {
                 acceptedButtons: Qt.MiddleButton

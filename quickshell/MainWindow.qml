@@ -133,6 +133,7 @@ DesignScope {
     // how many files each folder held when it was last open
     property var folderCounts: ({})
     property string currentPath: "~"
+    property bool activeTabUnavailable: false
     readonly property bool atTrash: window.currentPath === Protocol.trashLocation
     property double listingUnsupportedNames: 0
     property bool trashListingReady: false
@@ -154,6 +155,7 @@ DesignScope {
     property var tabs: [{
         id: 1, title: "Home", path: "~",
         history: [], historyIndex: -1, files: [], listingUnsupportedNames: 0,
+        unavailable: false,
         searchText: "", searchBarOpen: false, selectedPaths: [], selectionAnchor: "",
         searchActive: false, searchResults: [], searchRoot: "",
         searchTruncated: false, searchContentSkipped: 0, searchUnsupportedNames: 0, searchPending: false,
@@ -491,6 +493,8 @@ DesignScope {
     }
 
     readonly property string statusText: {
+        if (window.activeTabUnavailable)
+            return I18n.tr("Unavailable");
         if (window.showsResults) {
             if (window.searchPending) return I18n.tr("Searching...");
             const count = window.searchResults.length;
@@ -547,6 +551,10 @@ DesignScope {
     }
 
     function openSearchBar(selectAll) {
+        if (window.activeTabUnavailable) {
+            window.setNotice(window.notice || I18n.tr("This folder is no longer available"), true);
+            return;
+        }
         if (window.atTrash) {
             window.setNotice(I18n.tr("Search works in local folders"), true);
             return;
@@ -580,7 +588,7 @@ DesignScope {
     }
 
     function runSearch(query, filters, keepSelection) {
-        if (window.atTrash) return;
+        if (window.atTrash || window.activeTabUnavailable) return;
         const asked = Ask.parse(query, window.askedPlaces, window.askedNames);
         const root = asked.root || window.searchRootFor(window.shownScope);
         if (!root || root.charAt(0) !== "/") {
@@ -1260,7 +1268,7 @@ DesignScope {
         window._listingOwners[id] = owner;
         window._listingRequests[id] = { tabId: owner, path: target };
         window._tabListingPending[owner] = {
-            id: id, tabId: owner, navigation: navigation, keepNotice: keepNotice,
+            id: id, tabId: owner, path: target, navigation: navigation, keepNotice: keepNotice,
             refreshAfterFailure: !!(previous && (previous.refreshAfterFailure || !previous.navigation))
         };
         if (owner === window.activeTabId) window._opens(target === window.currentPath ? "" : target);
@@ -1340,6 +1348,7 @@ DesignScope {
                 historyIndex: window.historyIndex,
                 files: window.files,
                 listingUnsupportedNames: window.listingUnsupportedNames,
+                unavailable: window.activeTabUnavailable,
                 searchText: window.searchText,
                 searchBarOpen: window.searchBarOpen,
                 selectedPaths: window.selectedPaths.slice(),
@@ -1374,9 +1383,12 @@ DesignScope {
         window.currentPath = tab.path;
         window.history = (tab.history ? tab.history : []).slice();
         window.historyIndex = typeof tab.historyIndex === "number" ? tab.historyIndex : (window.history.length - 1);
-        window.files = tab.files || [];
+        const recovered = !!tab.unavailable && (!!destination || Devices.deviceCoversPath(window.devices, tab.path));
+        const isUnavailable = !!tab.unavailable && !recovered;
+        window.activeTabUnavailable = isUnavailable;
+        window.files = isUnavailable ? [] : (tab.files || []);
         window.trashListingReady = false;
-        window.listingUnsupportedNames = tab.listingUnsupportedNames || 0;
+        window.listingUnsupportedNames = isUnavailable ? 0 : (tab.listingUnsupportedNames || 0);
         window.searchText = tab.searchText || "";
         window.searchBarOpen = !!tab.searchBarOpen;
         window.searchActive = !!tab.searchActive;
@@ -1390,8 +1402,8 @@ DesignScope {
         window.searchPlace = tab.searchActive && tab.searchPlace ? tab.searchPlace : null;
         // Restore selection after the search state, so the visibility prune
         // does not see the previous tab's results against the new selection.
-        window.selectedPaths = (tab.selectedPaths || []).slice();
-        window.selectionAnchor = tab.selectionAnchor || "";
+        window.selectedPaths = isUnavailable ? [] : (tab.selectedPaths || []).slice();
+        window.selectionAnchor = isUnavailable ? "" : (tab.selectionAnchor || "");
         window._switchingTab = false;
         stage.land();
         if (!window.searchBarOpen && findBar.searchField.activeFocus)
@@ -1401,14 +1413,23 @@ DesignScope {
         Backend.resetThumbnails();
         window.previewRefresh++;
         const listingError = window._tabListingErrors[tab.id];
-        if (listingError) {
-            delete window._tabListingErrors[tab.id];
+        if (listingError) delete window._tabListingErrors[tab.id];
+        if (isUnavailable) {
+            window._invalidateWatch(true);
+            delete window._restoreSearchPending[tab.id];
+            window._showListingError(listingError || I18n.tr("This folder is no longer available"));
+            return;
+        }
+        if (recovered) {
+            window.tabs = window.tabs.map(item => item.id === tab.id
+                ? Object.assign({}, item, { unavailable: false }) : item);
+        } else if (listingError) {
             window._showListingError(listingError);
         }
         if (destination && destination !== tab.path)
             window._requestListing(destination, tab.id, { kind: "initial" });
         else
-            window._requestListing(tab.path, tab.id, null, !!listingError);
+            window._requestListing(tab.path, tab.id, null, !recovered && !!listingError);
         if (window._restoreSearchPending[tab.id]) {
             delete window._restoreSearchPending[tab.id];
             if (tab.path !== Protocol.trashLocation
@@ -1436,8 +1457,11 @@ DesignScope {
         const tab = Object.assign({
             id: id, title: window.placeTitle(source), path: source,
             history: hasHistory ? [source] : [], historyIndex: hasHistory ? 0 : -1,
-            files: window.files, listingUnsupportedNames: window.listingUnsupportedNames
+            files: window.files, listingUnsupportedNames: window.listingUnsupportedNames,
+            unavailable: !path && window.activeTabUnavailable
         }, window.emptyTabView());
+        if (tab.unavailable && window._noticeFromListing && window.notice !== "")
+            window._tabListingErrors[id] = window.notice;
         window.tabs = window.tabs.concat([tab]);
         window._loadTab(tab, path);
         return id;
@@ -2686,6 +2710,10 @@ DesignScope {
     }
 
     function pasteLocal() {
+        if (window.activeTabUnavailable && !window.atBeside) {
+            window.setNotice(window.notice || I18n.tr("This folder is no longer available"), true);
+            return;
+        }
         const item = window.clipboard;
         if (!item || !item.paths.length) {
             window.setNotice(I18n.tr("Nothing to paste"), true);
@@ -2715,6 +2743,10 @@ DesignScope {
     }
 
     function paste() {
+        if (window.activeTabUnavailable && !window.atBeside) {
+            window.setNotice(window.notice || I18n.tr("This folder is no longer available"), true);
+            return;
+        }
         // Pasting into the Trash would place items there with no trash
         // record, showing up as entries that cannot be trashed or restored.
         if (window.atTrash) {
@@ -3490,7 +3522,7 @@ DesignScope {
         const rail = placesSidebar;
         fileMenu.filePath = path;
         fileMenu.selectionCount = window.chosenPaths.length;
-        fileMenu.canPaste = window.hasClipboard() && !window.atTrash;
+        fileMenu.canPaste = window.hasClipboard() && !window.atTrash && (!window.activeTabUnavailable || there);
         fileMenu.atTrash = window.atTrash;
         fileMenu.inSearch = window.showsResults && !there;
         const contextPaths = path ? window.operationPaths(path) : [];
@@ -3506,11 +3538,11 @@ DesignScope {
         fileMenu.differs = !!entry && !there && !window.showsResults && Git.markOf(repository.marks, entry.name) !== "";
         fileMenu.alreadyPlaced = fileMenu.isFolder && rail.hasPlace(path);
         fileMenu.canPinCurrent = window.workPath.charAt(0) === "/"
-            && !rail.hasPlace(window.workPath);
+            && !rail.hasPlace(window.workPath) && (!window.activeTabUnavailable || there);
         fileMenu.visible = true;
-        if (!window.atTrash) {
+        if (!window.atTrash && (!window.activeTabUnavailable || there)) {
             window.syncDesktopClipboard(() => {
-                if (fileMenu.visible && !window.atTrash)
+                if (fileMenu.visible && !window.atTrash && (!window.activeTabUnavailable || there))
                     fileMenu.canPaste = window.hasClipboard();
             });
         }
@@ -3613,7 +3645,7 @@ DesignScope {
         }, () => window.navigate(paths[0]));
     }
 
-    function navigate(path) {
+    function navigate(path, keepNotice = false) {
         if (!path) return;
         window.arrival = null;
         if (path === "~" || path.startsWith("~/")) path = window.homePath + path.slice(1);
@@ -3623,6 +3655,8 @@ DesignScope {
                 window._discardListing(window.activeTabId);
                 if (window.searchActive || window.searchBarOpen) window.clearSearch();
                 else window.refreshListing();
+            } else if (window.activeTabUnavailable) {
+                window.refreshListing();
             } else if (window.searchActive || window.searchBarOpen) {
                 window.clearSearch();
             }
@@ -3631,7 +3665,7 @@ DesignScope {
         const leftSearch = window.searchActive ? {
             tab: window.activeTabId, at: window.historyIndex, query: window.searchText, filters: window.searchFilters
         } : null;
-        return window._requestListing(path, window.activeTabId, { kind: "visit", leftSearch: leftSearch });
+        return window._requestListing(path, window.activeTabId, { kind: "visit", leftSearch: leftSearch }, keepNotice);
     }
 
     function stepHistory(direction) {
@@ -3679,7 +3713,7 @@ DesignScope {
         if (ownerId !== window.activeTabId) {
             const updated = Object.assign({}, tab, visited, {
                 path: path, title: window.placeTitle(path), files: decorated,
-                listingUnsupportedNames: unsupportedNames || 0
+                listingUnsupportedNames: unsupportedNames || 0, unavailable: false
             });
             if (!samePlace) {
                 window._cancelSearchForTab(ownerId);
@@ -3735,6 +3769,7 @@ DesignScope {
         window.files = decorated;
         window.currentPath = path;
         window.listingUnsupportedNames = unsupportedNames || 0;
+        window.activeTabUnavailable = false;
         window.trashListingReady = path === Protocol.trashLocation;
         window.folderCounts = Object.assign({}, window.folderCounts, { [path]: decorated.filter(file => window.showHidden || !file.hidden).length });
         window.history = visited.history;
@@ -4115,6 +4150,7 @@ DesignScope {
             historyIndex: raw.historyIndex,
             files: [],
             listingUnsupportedNames: 0,
+            unavailable: false,
             searchText: raw.searchText,
             searchBarOpen: raw.searchBarOpen,
             selectedPaths: raw.selectedPaths.slice(),
@@ -4263,6 +4299,21 @@ DesignScope {
             window.noticeIsError = false;
         }
         window._lastDeviceNotice = "";
+        let recoveredActive = false;
+        let tabsChanged = false;
+        const refreshedTabs = window.tabs.map(tab => {
+            if (!tab.unavailable || !Devices.deviceCoversPath(next.devices, tab.path))
+                return tab;
+            tabsChanged = true;
+            delete window._tabListingErrors[tab.id];
+            if (tab.id === window.activeTabId) recoveredActive = true;
+            return Object.assign({}, tab, { unavailable: false });
+        });
+        if (tabsChanged) window.tabs = refreshedTabs;
+        if (recoveredActive && window.activeTabUnavailable) {
+            window.activeTabUnavailable = false;
+            window.refreshListing();
+        }
     }
 
     function _applyDevicesFailure(message, code) {
@@ -4331,6 +4382,62 @@ DesignScope {
         mountConfirm.open();
     }
 
+    function _handleRemovedMounts(removedMounts, successMessage) {
+        const fallbackHome = Quickshell.env("HOME") || "/";
+        const targetHome = Devices.pathInMountpoints(fallbackHome, removedMounts) ? "/" : fallbackHome;
+        const activePending = window._tabListingPending[window.activeTabId];
+        const activePendingPath = activePending && activePending.navigation ? activePending.path : "";
+        const activePathAffected = Devices.pathInMountpoints(window.currentPath, removedMounts);
+        const activePendingAffected = activePendingPath !== "" && Devices.pathInMountpoints(activePendingPath, removedMounts);
+        const unavailableMessage = I18n.tr("This folder is no longer available");
+
+        let tabsChanged = false;
+        const nextTabs = window.tabs.map(tab => {
+            if (tab.id === window.activeTabId) return tab;
+            const pending = window._tabListingPending[tab.id];
+            const pendingPath = pending && pending.navigation ? pending.path : "";
+            const pathAffected = Devices.pathInMountpoints(tab.path, removedMounts);
+            const pendingAffected = pendingPath !== "" && Devices.pathInMountpoints(pendingPath, removedMounts);
+            if (!pathAffected) {
+                if (pendingAffected) window._discardListing(tab.id);
+                return tab;
+            }
+            tabsChanged = true;
+            window._cancelSearchForTab(tab.id);
+            window._discardListing(tab.id);
+            delete window._restoreSearchPending[tab.id];
+            window._tabListingErrors[tab.id] = unavailableMessage;
+            return Object.assign({}, tab, {
+                files: [],
+                listingUnsupportedNames: 0,
+                unavailable: true
+            }, window.emptyTabView());
+        });
+        if (tabsChanged) {
+            window.tabs = nextTabs;
+            if (!window._savingSession) window.scheduleSessionSave();
+        }
+
+        window.setNotice(successMessage, false);
+        if (!activePathAffected && activePendingAffected)
+            window._discardListing(window.activeTabId);
+        if (activePathAffected) {
+            window._invalidateWatch(true);
+            window._resetSearchState();
+            window.searchText = "";
+            fileMenu.visible = false;
+            if (createDialog.visible && !createDialog.busy) createDialog.close();
+            window.clearSelection();
+            window.files = [];
+            window.listingUnsupportedNames = 0;
+            window.activeTabUnavailable = false;
+            if (window.currentPath === targetHome)
+                window._requestListing(targetHome, window.activeTabId, { kind: "visit" }, true);
+            else
+                window.navigate(targetHome, true);
+        }
+    }
+
     function unmountDevice(device) {
         if (window.devicesStale) {
             window._setDeviceNotice(I18n.tr("Devices are unavailable until a fresh scan succeeds"));
@@ -4344,12 +4451,11 @@ DesignScope {
         }
         window.devicesBusy = true;
         Backend.unmountDevice(device.device, result => {
+            const previousDevices = window.devices;
             window.devicesBusy = false;
             window._applyDevicesSuccess(result.devices);
-            window.setNotice(I18n.tr("Unmounted %1").arg(device.name), false);
-            const mount = device.path || "";
-            if (mount && (window.currentPath === mount || window.currentPath.startsWith(mount + "/")))
-                window.navigate(Quickshell.env("HOME") || "/");
+            const removedMounts = Devices.removedMountpoints(previousDevices, result, device);
+            window._handleRemovedMounts(removedMounts, I18n.tr("Unmounted %1").arg(device.name));
         }, (message, code) => {
             window.devicesBusy = false;
             if (code === "unknown_command")
@@ -4380,14 +4486,18 @@ DesignScope {
             return;
         }
         if (!device || !device.device || window.devicesBusy) return;
+        if (window.tasks.some(task => !task.finished)) {
+            window.setNotice(window.tasks.some(task => task.paused) ? I18n.tr("Go on with paused work or stop it before ejecting")
+                : I18n.tr("Wait for running work to finish before ejecting"), true);
+            return;
+        }
         window.devicesBusy = true;
         Backend.ejectDevice(device.device, result => {
+            const previousDevices = window.devices;
             window.devicesBusy = false;
             window._applyDevicesSuccess(result.devices);
-            window.setNotice(I18n.tr("Ejected %1").arg(device.name), false);
-            const mount = device.path || "";
-            if (mount && (window.currentPath === mount || window.currentPath.startsWith(mount + "/")))
-                window.navigate(Quickshell.env("HOME") || "/");
+            const removedMounts = Devices.removedMountpoints(previousDevices, result, device);
+            window._handleRemovedMounts(removedMounts, I18n.tr("Ejected %1").arg(device.name));
         }, (message, code) => {
             window.devicesBusy = false;
             if (code === "unknown_command")
@@ -4597,7 +4707,7 @@ DesignScope {
                     id: sheetDrop
                     anchors.fill: parent
                     transfer: fileDrag
-                    folder: window.usingBackend ? window.currentPath : ""
+                    folder: window.usingBackend && !window.activeTabUnavailable ? window.currentPath : ""
                     bare: true
                 }
             }
@@ -4655,12 +4765,12 @@ DesignScope {
                 count: window.statusText
                 closable: window.tabs.length > 1 || window.showsResults || window.currentPath !== window.homePath
                 closeLabel: window.showsResults ? I18n.tr("Quit searching") : I18n.tr("Close tab")
-                emptyIsError: window.noticeIsError && (window.unread || window.showsResults || window._backendNotice)
+                emptyIsError: window.noticeIsError && (window.unread || window.activeTabUnavailable || window.showsResults || window._backendNotice)
                 // An empty pane says why. A failed read shows the error in the
                 // pane itself, and a folder that really is empty says so.
                 emptyText: !(window.showsResults ? window.shownFiles.length === 0 : window.files.length === 0)
                         || !(window.usingBackend || window.notice !== "") ? ""
-                    : window.noticeIsError && window.notice !== "" && (window.unread || window.showsResults || window._backendNotice) ? window.notice
+                    : window.noticeIsError && window.notice !== "" && (window.unread || window.activeTabUnavailable || window.showsResults || window._backendNotice) ? window.notice
                     : window.showsResults ? (window.searchPending ? I18n.tr("Searching...") : I18n.tr("No matches"))
                     : window.atTrash ? I18n.tr("The Trash is empty")
                     : I18n.tr("Nothing in here yet. Drop files on this sheet, or right click for a new folder.")
@@ -5424,7 +5534,7 @@ DesignScope {
             onQueryEdited: text => {
                 window.searchText = text;
                 if (!text) window.askedNames = [];
-                if (searchField.activeFocus && !window.atTrash) window.searchBarOpen = window.asking = true;
+                if (searchField.activeFocus && !window.atTrash && !window.activeTabUnavailable) window.searchBarOpen = window.asking = true;
                 window._pickFirst = false;
                 searchDebounce.restart();
             }
@@ -5508,7 +5618,7 @@ DesignScope {
         }
     }
 
-    readonly property bool canCreate: window.usingBackend && !window.atTrash
+    readonly property bool canCreate: window.usingBackend && !window.atTrash && (!window.activeTabUnavailable || window.atBeside)
     readonly property bool actionsBlocked: selectionBox.tracking || fileDrag.active || dropMenu.visible
         || dialogVisible || findBar.filterPopupVisible
     readonly property bool dialogVisible: look.open || transferDialog.visible || createDialog.visible

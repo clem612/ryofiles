@@ -152,6 +152,79 @@ function sidebarRows(devices, status, stale, labels) {
     return rows;
 }
 
+function normalizeMountPath(path) {
+    if (typeof path !== "string" || path.length === 0 || path.charAt(0) !== "/") {
+        return "";
+    }
+    if (path.length === 1) return "/";
+    return path.replace(/\/+$/, "") || "/";
+}
+
+function pathMatchesMount(path, mount) {
+    var cleanPath = normalizeMountPath(path);
+    var cleanMount = normalizeMountPath(mount);
+    if (!cleanPath || !cleanMount || cleanMount === "/") return false;
+    return cleanPath === cleanMount || cleanPath.indexOf(cleanMount + "/") === 0;
+}
+
+function pathInMountpoints(path, mounts) {
+    if (!Array.isArray(mounts) || mounts.length === 0) return false;
+    for (var i = 0; i < mounts.length; i++) {
+        if (pathMatchesMount(path, mounts[i])) return true;
+    }
+    return false;
+}
+
+function deviceMountPath(device) {
+    if (!device || device.mounted === false) return "";
+    return normalizeMountPath(device.path || device.mount || "");
+}
+
+function removedMountpoints(previousDevices, result, targetDevice) {
+    var out = [];
+    var seen = {};
+    function pushMount(raw) {
+        var clean = normalizeMountPath(raw);
+        if (!clean || clean === "/" || seen[clean]) return;
+        seen[clean] = true;
+        out.push(clean);
+    }
+
+    if (result && Array.isArray(result.removedMounts)) {
+        for (var i = 0; i < result.removedMounts.length; i++) {
+            pushMount(result.removedMounts[i]);
+        }
+        return out;
+    }
+
+    // Policy P3: an older backend omits removedMounts, so diff the mounted
+    // paths known before the action against the post-action inventory.
+    var stillMounted = {};
+    var next = result && Array.isArray(result.devices) ? result.devices : [];
+    for (var j = 0; j < next.length; j++) {
+        var active = deviceMountPath(next[j]);
+        if (active) stillMounted[active] = true;
+    }
+
+    var prev = Array.isArray(previousDevices) ? previousDevices : [];
+    for (var k = 0; k < prev.length; k++) {
+        var prior = deviceMountPath(prev[k]);
+        if (prior && !stillMounted[prior]) pushMount(prior);
+    }
+    var targetMount = deviceMountPath(targetDevice);
+    if (targetMount && !stillMounted[targetMount]) pushMount(targetMount);
+    return out;
+}
+
+function deviceCoversPath(devices, path) {
+    if (!Array.isArray(devices) || !path) return false;
+    for (var i = 0; i < devices.length; i++) {
+        var mount = deviceMountPath(devices[i]);
+        if (mount && pathMatchesMount(path, mount)) return true;
+    }
+    return false;
+}
+
 if (typeof module !== "undefined" && module.exports) {
     module.exports = {
         initialState: initialState,
@@ -159,6 +232,11 @@ if (typeof module !== "undefined" && module.exports) {
         applyFailure: applyFailure,
         ordered: ordered,
         menuItems: menuItems,
-        sidebarRows: sidebarRows
+        sidebarRows: sidebarRows,
+        normalizeMountPath: normalizeMountPath,
+        pathMatchesMount: pathMatchesMount,
+        pathInMountpoints: pathInMountpoints,
+        removedMountpoints: removedMountpoints,
+        deviceCoversPath: deviceCoversPath
     };
 }

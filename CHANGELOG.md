@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Close sibling partitions and stale tabs when ejecting a drive.**
+  Ejecting a removable drive or unmounting a partition now navigates active
+  tabs (including nested folders) away from every detached mountpoint on the
+  drive instead of leaving a sibling partition open, marks affected inactive
+  tabs as unavailable with cached listings and selections cleared, disables
+  creation, paste, search, and drops while unavailable, and recovers when the
+  drive is remounted.
 - **Show honest device status instead of sample disks.** The Devices sidebar
   shows distinct loading, empty, and unavailable states instead of pretending
   an empty or failed scan is ready, and marks retained drives as stale with
