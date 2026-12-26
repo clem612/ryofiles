@@ -508,3 +508,65 @@ func TestHandleLineDeviceExpectedRejectsChangedDeviceWithFreshList(t *testing.T)
 		t.Fatalf("udisksctl ran: %q", got)
 	}
 }
+
+func TestBootMountTargetsStayProtectedAndFullInventoryCheckedOnEject(t *testing.T) {
+	sysWithExt4Boot := `{"blockdevices":[
+	  {"name":"nvme0n1","type":"disk","children":[
+	    {"name":"nvme0n1p1","label":"BOOT","type":"part","fstype":"ext4","mountpoint":"/boot","mountpoints":["/boot"],"parttype":"0x83"},
+	    {"name":"nvme0n1p2","label":"EFI","type":"part","fstype":"vfat","mountpoint":"/efi","mountpoints":["/efi"],"parttype":"0x83"},
+	    {"name":"nvme0n1p3","type":"part","fstype":"ext4","mountpoint":"/","mountpoints":["/"]},
+	    {"name":"nvme0n1p4","type":"part","fstype":"ntfs","mountpoint":null}
+	  ]}
+	]}`
+	logPath := useFakeDeviceTools(t, "#!/bin/sh\ncat <<'JSON'\n"+sysWithExt4Boot+"\nJSON\n", recordingUdisks)
+	for _, dev := range []string{"/dev/nvme0n1p1", "/dev/nvme0n1p2", "/dev/nvme0n1p4"} {
+		if _, apiErr := mountDevice(context.Background(), dev); apiErr == nil || apiErr.Code != errDeviceSystem {
+			t.Errorf("mountDevice(%q) = %+v, want %s", dev, apiErr, errDeviceSystem)
+		}
+		if _, apiErr := unmountDevice(context.Background(), dev); apiErr == nil || apiErr.Code != errDeviceSystem {
+			t.Errorf("unmountDevice(%q) = %+v, want %s", dev, apiErr, errDeviceSystem)
+		}
+		if _, apiErr := ejectDevice(context.Background(), dev); apiErr == nil || apiErr.Code != errDeviceSystem {
+			t.Errorf("ejectDevice(%q) = %+v, want %s", dev, apiErr, errDeviceSystem)
+		}
+	}
+	if got := readLog(t, logPath); got != "" {
+		t.Fatalf("udisksctl ran on protected targets: %q", got)
+	}
+
+	removableWithBoot := `{"blockdevices":[
+	  {"name":"sdb","type":"disk","rm":true,"hotplug":true,"children":[
+	    {"name":"sdb1","label":"USB","type":"part","fstype":"ext4","mountpoint":"/run/media/user/USB","parttype":"0x83"},
+	    {"name":"sdb2","label":"BOOT","type":"part","fstype":"ext4","mountpoint":"/boot","parttype":"0x83"}
+	  ]}
+	]}`
+	logPath = useFakeDeviceTools(t, "#!/bin/sh\ncat <<'JSON'\n"+removableWithBoot+"\nJSON\n", recordingUdisks)
+	if _, apiErr := ejectDevice(context.Background(), "/dev/sdb1"); apiErr == nil ||
+		apiErr.Code != errDeviceSystemMount || apiErr.Message != msgDeviceSystemMount {
+		t.Fatalf("ejectDevice with hidden /boot partition = %+v, want %s", apiErr, errDeviceSystemMount)
+	}
+	if got := readLog(t, logPath); got != "" {
+		t.Fatalf("udisksctl ran when drive holds /boot: %q", got)
+	}
+
+	removableWithXBoot := `{"blockdevices":[
+	  {"name":"sdb","type":"disk","rm":true,"hotplug":true,"children":[
+	    {"name":"sdb1","label":"USB","type":"part","fstype":"ext4","mountpoint":"/run/media/user/USB","parttype":"0x83"},
+	    {"name":"sdb2","label":"XBOOT","type":"part","fstype":"vfat","mountpoint":"/run/media/user/XBOOT","parttype":"bc13c2ff-59e6-4262-a352-b275fd6f7172"}
+	  ]}
+	]}`
+	logPath = useFakeDeviceTools(t, switchOnChange(removableWithXBoot, `{"blockdevices":[]}`), recordingUdisks)
+	res, apiErr := ejectDevice(context.Background(), "/dev/sdb1")
+	if apiErr != nil {
+		t.Fatal(apiErr)
+	}
+	want := "unmount --block-device /dev/sdb1 --no-user-interaction\n" +
+		"unmount --block-device /dev/sdb2 --no-user-interaction\n" +
+		"power-off --block-device /dev/sdb --no-user-interaction\n"
+	if got := readLog(t, logPath); got != want {
+		t.Fatalf("udisksctl args = %q, want %q", got, want)
+	}
+	if len(res.RemovedMounts) != 2 || res.RemovedMounts[0] != "/run/media/user/USB" || res.RemovedMounts[1] != "/run/media/user/XBOOT" {
+		t.Fatalf("removedMounts = %v", res.RemovedMounts)
+	}
+}

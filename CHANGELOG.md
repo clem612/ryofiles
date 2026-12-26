@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Hide /boot and /efi partitions from Devices while keeping eject safety
+  checks intact.** Partitions mounted at `/boot` or `/efi` (including ext4
+  partitions without a dedicated EFI partition type) and Extended Boot Loader
+  (`XBOOTLDR`) partitions stay hidden from the Devices sidebar, while eject
+  and unmount safety checks still inspect every partition on the drive.
 - **Keep mount, unmount, and eject requests during device refreshes.**
   Requesting or confirming a device action while Ryofiles is refreshing the
   device list no longer disappears silently: open confirmations explain that a

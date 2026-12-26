@@ -146,18 +146,34 @@ func deviceMountpoints(item lsblkDevice) []string {
 	return points
 }
 
+// bootMount reports whether a mount point serves system boot or firmware files.
+func bootMount(mount string) bool {
+	if mount != "/" {
+		mount = strings.TrimSuffix(mount, "/")
+	}
+	for _, root := range []string{"/boot", "/efi"} {
+		if mount == root || strings.HasPrefix(mount, root+"/") {
+			return true
+		}
+	}
+	return false
+}
+
 // systemMount reports whether a mount point belongs to the operating system
 // rather than user storage. Extra disks and removable media usually live
 // under /mnt, /media or /run/media, while the root, home, boot and package
 // subvolumes are part of the installed system.
 func systemMount(mount string) bool {
-	if mount == "/" || mount == "/.snapshots" {
+	if mount != "/" {
+		mount = strings.TrimSuffix(mount, "/")
+	}
+	if mount == "/" || mount == "/.snapshots" || bootMount(mount) {
 		return true
 	}
 	if mount == "/run" || (strings.HasPrefix(mount, "/run/") && !strings.HasPrefix(mount, "/run/media/")) {
 		return true
 	}
-	for _, root := range []string{"/boot", "/efi", "/home", "/usr", "/var", "/etc", "/opt", "/nix", "/proc", "/sys", "/dev", "/swap"} {
+	for _, root := range []string{"/home", "/usr", "/var", "/etc", "/opt", "/nix", "/proc", "/sys", "/dev", "/swap"} {
 		if mount == root || strings.HasPrefix(mount, root+"/") {
 			return true
 		}
@@ -166,15 +182,17 @@ func systemMount(mount string) bool {
 }
 
 // bootPartition reports partition-table types that exist to boot or swap the
-// machine, including EFI System Partitions on removable drives.
+// machine, including EFI System Partitions and XBOOTLDR on removable drives.
 func bootPartition(item lsblkDevice) bool {
 	if item.Type != "part" {
 		return false
 	}
 	switch strings.ToLower(item.PartType) {
 	case "c12a7328-f81f-11d2-ba4b-00a0c93ec93b", // EFI System
+		"bc13c2ff-59e6-4262-a352-b275fd6f7172", // Extended Boot Loader (XBOOTLDR)
 		"21686148-6449-6e6f-744e-656564454649", // BIOS boot
 		"0xef",                                 // MBR EFI
+		"0xea",                                 // MBR Extended Boot Loader
 		"0x82",                                 // MBR Linux swap
 		"0657fd6d-a4ab-43c4-84e5-0933c84b4f4f": // GPT Linux swap
 		return true
@@ -259,12 +277,17 @@ func devicesFromTree(parsed lsblkOutput) []Device {
 		}
 		points := deviceMountpoints(item)
 		mounted := len(points) > 0
-		visible := mounted || (mountableFS(item) && (removable || !systemDisk))
+		mount := ""
+		if mounted {
+			mount = preferredMountpoint(points)
+		}
+		visible := false
+		if mounted {
+			visible = !bootMount(mount)
+		} else {
+			visible = mountableFS(item) && (removable || !systemDisk)
+		}
 		if visible {
-			mount := ""
-			if mounted {
-				mount = preferredMountpoint(points)
-			}
 			shown := item
 			shown.Mountpoint = mount
 			out = append(out, Device{

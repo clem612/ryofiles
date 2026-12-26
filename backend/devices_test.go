@@ -404,3 +404,54 @@ func TestDevicesIncludeIdentityFields(t *testing.T) {
 		t.Fatalf("identity fields = %+v", got)
 	}
 }
+
+func TestDevicesHideExt4BootAndEFIMounts(t *testing.T) {
+	data := []byte(`{"blockdevices":[
+		{"name":"nvme0n1","type":"disk","children":[
+			{"name":"nvme0n1p1","label":"BOOT","type":"part","fstype":"ext4","mountpoint":"/boot","mountpoints":["/boot"],"parttype":"0x83"},
+			{"name":"nvme0n1p2","label":"EFI","type":"part","fstype":"vfat","mountpoint":"/efi","mountpoints":["/efi"],"parttype":"0x83"},
+			{"name":"nvme0n1p3","type":"part","fstype":"ext4","mountpoint":"/","mountpoints":["/"]},
+			{"name":"nvme0n1p4","type":"part","fstype":"ntfs","mountpoint":null}
+		]},
+		{"name":"sdb","type":"disk","rm":true,"hotplug":true,"children":[
+			{"name":"sdb1","label":"USB","type":"part","fstype":"ext4","mountpoint":"/run/media/user/USB","parttype":"0x83"},
+			{"name":"sdb2","label":"USBBOOT","type":"part","fstype":"ext4","mountpoint":"/boot/efi","parttype":"0x83"},
+			{"name":"sdb3","label":"XBOOT","type":"part","fstype":"vfat","mountpoint":"/run/media/user/XBOOT","parttype":"bc13c2ff-59e6-4262-a352-b275fd6f7172"},
+			{"name":"sdb4","label":"XBOOTMBR","type":"part","fstype":"vfat","mountpoint":null,"parttype":"0xea"}
+		]},
+		{"name":"sdc","type":"disk","children":[
+			{"name":"sdc1","label":"BootBackup","type":"part","fstype":"ext4","mountpoint":"/mnt/boot","parttype":"0x83"}
+		]}
+	]}`)
+	devices, err := devicesFromJSON(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(devices) != 3 {
+		t.Fatalf("got %d devices, want 3: %+v", len(devices), devices)
+	}
+	if devices[0].Device != "/dev/nvme0n1p3" || devices[0].Path != "/" || devices[0].Unmountable {
+		t.Fatalf("root device = %+v", devices[0])
+	}
+	if devices[1].Device != "/dev/sdb1" || devices[1].Path != "/run/media/user/USB" || !devices[1].Unmountable {
+		t.Fatalf("removable USB device = %+v", devices[1])
+	}
+	if devices[2].Device != "/dev/sdc1" || devices[2].Path != "/mnt/boot" || !devices[2].Unmountable {
+		t.Fatalf("user backup mount = %+v", devices[2])
+	}
+}
+
+func TestDevicesKeepRootWithBootSubvolume(t *testing.T) {
+	data := []byte(`{"blockdevices":[
+		{"name":"nvme0n1","type":"disk","children":[
+			{"name":"nvme0n1p1","label":"root","type":"part","fstype":"btrfs","mountpoint":"/boot","mountpoints":["/boot","/","/home"]}
+		]}
+	]}`)
+	devices, err := devicesFromJSON(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(devices) != 1 || devices[0].Device != "/dev/nvme0n1p1" || devices[0].Path != "/" || devices[0].Unmountable {
+		t.Fatalf("devices = %+v", devices)
+	}
+}

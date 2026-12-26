@@ -104,6 +104,39 @@ did not follow all of them.
 
 ## Current state of the Ryoku fork, 2026-12-26
 
+Upstream `b5aef7f` (hide /boot and /efi partitions from Devices) is ported on
+`rebase/on-ryoku-dev-unstable-dev` and awaits maintainer approval. A pre-port
+probe confirmed the fork did not already cover generic ext4 `/boot` or `/efi`
+mounts, XBOOTLDR partitions, or removable drives carrying a hidden `/boot`
+partition. `backend/devices.go` adds `bootMount(mount)` for `/boot`, `/efi` and
+descendants (reused by `systemMount`), adds GPT XBOOTLDR and MBR `0xea` to
+`bootPartition`, and excludes mounted boot mountpoints in `devicesFromTree`
+while keeping the fork's `Free` (`FSAVAIL`) field, identity fields, and
+multi-subvolume root `/` handling. `backend/device_actions.go` checks every
+partition on the target removable drive in `ejectDeviceExpected` and refuses a
+hidden system mount with `device_system_mount` before calling `udisksctl`,
+while keeping `deviceActionMu`, `deviceExpected` validation, and
+`removedMounts`. `backend/devices_test.go`, `backend/device_actions_test.go`,
+new `tests/DeviceBootFilter.qml`, and `tests/device-boot-filter.sh` cover the
+filter and safety checks; `POLICIES.md`, `CHANGELOG.md`, and `SECURITY.md` are
+updated; `BUG_REPORT.md` stays absent.
+
+Verified with `gofmt`, backend Go tests (`-count=1`, `-count=1 -race`,
+`go vet` with `$RYOFILES_TEST_LDFLAGS` and `umask 022`), updater Go tests and
+vet, all 42 Node test files, all eight offscreen style/mode runs of
+`tests/device-boot-filter.sh`, and `tests/device-polling-overlap.sh`,
+`tests/device-mount.sh`, `tests/devices-state.sh`, `tests/device-eject.sh`,
+`tests/tabs.sh`, and `tests/navigation.sh`. `./install.sh` rebuilt the
+workspace binaries and desktop entry; because this checkout lacks `/etc/NIXOS`,
+`nix build "path:$PWD#ryofiles" --out-link .nix-ryofiles` rebuilt the package at
+`/nix/store/2g9vqfbz72b6y0a7yr8apj5afr17n5ww-ryofiles-0.36.1` (`diff -rq`
+matching `quickshell/`). Private headless Weston Wayland runs of
+`tests/DeviceBootFilter.qml` in `lithic/dark` and `material/dark` passed for
+both workspace and installed files, plus an installed
+`.nix-ryofiles/bin/ryofiles` smoke launch. Uncommitted; nothing pushed.
+
+## Current state of the Ryoku fork, 2026-12-26
+
 Upstream `d2036ed` (queue and revalidate device actions during polling) is
 ported on `rebase/on-ryoku-dev-unstable-dev` and awaits maintainer approval.
 `backend/devices.go` exposes `fsType`, `uuid`, `partUuid`, and `serial` from

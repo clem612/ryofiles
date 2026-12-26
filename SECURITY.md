@@ -2624,6 +2624,33 @@ includes the refreshed `devices` list on the error reply so QML clears stale
 rows without ever running `udisksctl` against the wrong drive. No new path
 authority or network code is introduced.
 
+## 2026-12-26 Hide boot mountpoints while keeping full eject safety checks (b5aef7f)
+
+`backend/devices.go` adds `bootMount(mount)` for `/boot`, `/efi` and their
+descendants (reused by `systemMount`), adds GPT XBOOTLDR
+(`bc13c2ff-59e6-4262-a352-b275fd6f7172`) and MBR `0xea` to `bootPartition`,
+and excludes mounted devices whose preferred mountpoint is a boot mountpoint
+from `devicesFromTree` while retaining multi-subvolume root `/` partitions and
+user mounts such as `/mnt/boot`. `backend/device_actions.go` checks every
+partition on the target removable drive in `ejectDeviceExpected` before running
+`udisksctl`, refusing with `device_system_mount` when any partition holds a
+system mount such as `/boot` or `/efi`. Hidden boot and system partitions remain
+refused for direct mount, unmount and eject with `device_system`. No new path
+authority or network code is introduced.
+
+A pre-port probe confirmed the fork did not already cover generic ext4 `/boot`
+or `/efi` mounts, XBOOTLDR partitions, or removable drives carrying a hidden
+`/boot` partition. Verified with focused and full backend Go tests
+(`-count=1`, `-count=1 -race`, `go vet` with `$RYOFILES_TEST_LDFLAGS`),
+updater Go tests and vet, all 42 Node test files, all eight style/mode
+combinations of `tests/device-boot-filter.sh`, `tests/device-polling-overlap.sh`,
+`tests/device-mount.sh`, `tests/devices-state.sh`, `tests/device-eject.sh`,
+`tests/tabs.sh`, and `tests/navigation.sh`. The local Nix package was rebuilt at
+`/nix/store/2g9vqfbz72b6y0a7yr8apj5afr17n5ww-ryofiles-0.36.1` and passed the
+real `devices` wire probe, private headless Weston Wayland runs of
+`tests/DeviceBootFilter.qml` in `lithic/dark` and `material/dark` for workspace
+and installed files, and an installed `.nix-ryofiles/bin/ryofiles` smoke launch.
+
 ## Still open after the 2026-11-29 pass
 
 - inotify watches only the folder currently open (not Trash or subfolders);

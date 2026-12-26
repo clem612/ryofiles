@@ -189,9 +189,11 @@ moment in the app's day, so it gets the strictest rules.
   swap and kernel volume partitions are refused. Unmount is offered only for
   mounted user filesystems, refuses system partitions, and waits while the app
   has running work. Safe eject asks for confirmation, refuses non-removable
-  drives, and unmounts every mounted filesystem on the drive before powering
-  it off. Running work in the app blocks eject, and the backend checks the
-  drive again before running the pinned `udisksctl` helper. Inventory polling
+  drives, refuses when any partition on the drive holds a system mount, and
+  unmounts every mounted filesystem on the drive (including hidden non-system
+  boot partitions) before powering it off. Running work in the app blocks
+  eject, and the backend checks the drive again before running the pinned
+  `udisksctl` helper. Inventory polling
   never drops a requested or confirmed device action: scans and actions stay
   separate, queued actions revalidate the target's identity against the fresh
   scan before running, and the backend checks `deviceExpected` under a lock
