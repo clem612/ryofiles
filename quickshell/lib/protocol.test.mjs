@@ -118,6 +118,11 @@ check("validates entries", () => {
     assert.equal(list.unsupportedNames, 0);
     assert.equal(validateListResult({ path: "/x", entries: [], unsupportedNames: 2 }).unsupportedNames, 2);
     assert.equal(validateListResult({ path: "/x", entries: [], unsupportedNames: -1 }).unsupportedNames, 0);
+    const withRelative = validateListResult({ path: "/x", entries: [
+        { name: "a.txt", path: "/x/sub/a.txt", kind: "text", relative: "sub/a.txt" }
+    ] });
+    assert.equal(withRelative.entries[0].relative, "sub/a.txt");
+    assert.equal(list.entries[0].relative, "");
     // a listing with dates has one for every file, 0 where none could be read
     const dated = validateListResult({ path: "/", dated: true, entries: [{ name: "a", path: "/a", kind: "text", modified: 1700000000 }, { name: "b", path: "/b", kind: "text" }] });
     assert.deepEqual(dated.entries.map(entry => entry.modified), [1700000000, 0]);

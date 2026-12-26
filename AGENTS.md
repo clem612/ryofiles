@@ -104,6 +104,37 @@ did not follow all of them.
 
 ## Current state of the Ryoku fork, 2026-12-26
 
+Upstream `46cacf1` (share entry validation for list and search) is committed
+locally on `rebase/on-ryoku-dev-unstable-dev` after maintainer approval.
+`quickshell/lib/protocol.js` adds the optional `relative` field to
+`validateListResult` and reuses it inside `validateSearchResult` instead of
+duplicating entry validation, while keeping the fork's `linkKind`,
+`unsupportedNames`, optional `dated` modified values, protocol-skew defaults
+and on-demand Trash identity (no list `originalPath`).
+`quickshell/lib/protocol.test.mjs` adds a `relative` assertion. All 44 Node
+tests, backend Go tests (`-count=1`, `-count=1 -race`, `go vet` with
+`$RYOFILES_TEST_LDFLAGS` and `umask 022`), updater Go tests and vet, all eight
+offscreen style and mode combinations of `tests/navigation.sh`, six of eight
+of `tests/search.sh` (`lithic`, `material` and `fluent` in both modes;
+`adwaita` dark and light fail identically on untouched parent `ca10a4d`), and
+offscreen `tests/live-refresh.sh`, `tests/tabs.sh`, `tests/session.sh` and
+`tests/names.sh` passed. Private headless Weston Wayland runs passed in
+`lithic/dark` and `material/dark` for workspace and installed QML on
+`tests/Search.qml`, and the installed launcher smoke launch loaded the
+packaged configuration. The rebuilt Nix package is
+`/nix/store/lvwpchd3v388lf5ifgg4hn0v76bzjg25-ryofiles-0.36.1`, linked from
+`.nix-ryofiles` and `~/.local/bin/ryofiles`, with packaged QML matching
+`quickshell/`. Live hand testing of the installed build on the Ryoku desktop
+with isolated temporary config and cache confirmed the fixture listing and
+recursive search for `report` returned `deep-report.md` and `top-report.txt`
+with no QML errors. The test app closed cleanly, the disposable fixture was
+removed and the previous desktop clipboard was restored. No functional or
+security compromise was made; there is no user-visible or security behavior
+change. `AGENTS.md` and `REBASE.md` are updated. Committed locally; nothing
+was pushed.
+
+## Current state of the Ryoku fork, 2026-12-26
+
 Upstream `1cf7937` (keep literal escape text distinct in path display) is
 committed locally on `rebase/on-ryoku-dev-unstable-dev` after maintainer
 approval. `quickshell/lib/drop.js` escapes literal backslashes and additional

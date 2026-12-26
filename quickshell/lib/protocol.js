@@ -103,7 +103,8 @@ function validateListResult(result) {
             || typeof entry.kind !== "string") return null;
         entries.push({
             name: entry.name, path: entry.path, kind: entry.kind,
-            linkKind: typeof entry.linkKind === "string" ? entry.linkKind : ""
+            linkKind: typeof entry.linkKind === "string" ? entry.linkKind : "",
+            relative: typeof entry.relative === "string" ? entry.relative : ""
         });
         // only a listing that was asked for the dates has them, and then for all
         if (result.dated === true) entries[i].modified = Number(entry.modified) || 0;
@@ -120,30 +121,12 @@ function validateListResult(result) {
 // when malformed. Missing optional fields default to false and zero so an
 // older reply shape cannot break the search bar.
 function validateSearchResult(result) {
-    if (!result || !Array.isArray(result.entries)) return null;
-    if (typeof result.path !== "string") return null;
-
-    var entries = [];
-    for (var i = 0; i < result.entries.length; i++) {
-        var entry = result.entries[i];
-        if (!entry || typeof entry.name !== "string" || typeof entry.path !== "string"
-            || typeof entry.kind !== "string") return null;
-        entries.push({
-            name: entry.name, path: entry.path, kind: entry.kind,
-            linkKind: typeof entry.linkKind === "string" ? entry.linkKind : "",
-            relative: typeof entry.relative === "string" ? entry.relative : ""
-        });
-    }
-    return {
-        path: result.path,
-        entries: entries,
-        truncated: result.truncated === true,
-        contentSkipped: typeof result.contentSkipped === "number"
-            && Number.isInteger(result.contentSkipped) && result.contentSkipped >= 0
-            ? result.contentSkipped : 0,
-        unsupportedNames: Number.isSafeInteger(result.unsupportedNames) && result.unsupportedNames >= 0
-            ? result.unsupportedNames : 0
-    };
+    const listing = validateListResult(result);
+    if (!listing || typeof result.path !== "string") return null;
+    listing.truncated = result.truncated === true;
+    listing.contentSkipped = Number.isSafeInteger(result.contentSkipped) && result.contentSkipped >= 0
+        ? result.contentSkipped : 0;
+    return listing;
 }
 
 // A batched stat result into plain rows, or null when malformed.

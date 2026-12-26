@@ -1080,11 +1080,43 @@ run, install and live desktop hand test before approval.
     premade hand-test folder per the 2026-12-25 maintainer request. Committed
     locally; nothing was pushed.
 
-- [ ] `46cacf1` share entry validation for list and search
+- [x] `46cacf1` share entry validation for list and search
   - Fork overlap: `quickshell/lib/protocol.js`.
-  - Dry-run against current head: conflict in `protocol.js`. Watch-out:
-    compare shared entry validation with the fork's protocol validator and
-    keep protocol-skew and unknown-field behavior compatible.
+  - Dry-run against current head: conflict in `protocol.js`.
+  - Fork-vs-upstream decision: reused `validateListResult` inside
+    `validateSearchResult` and added the optional `relative` field to shared
+    entry validation while keeping the fork's protocol-skew behavior:
+    `linkKind`, default `relative`, `unsupportedNames`, optional `dated`
+    modified values, entry rejection and the absence of list `originalPath`
+    (the fork reads Trash identity on demand). Added a list `relative`
+    assertion to `quickshell/lib/protocol.test.mjs`; existing search
+    rejection and skew assertions already cover the shared path. No
+    functional or security compromise.
+  - Verified on 2026-12-26: all 44 Node test files, backend Go tests
+    (`-count=1`, `-count=1 -race`, `go vet` with `$RYOFILES_TEST_LDFLAGS`
+    and `umask 022`), updater Go tests and vet, all eight style and mode
+    combinations of `tests/navigation.sh`, six of eight of `tests/search.sh`
+    (`lithic`, `material` and `fluent` in `dark` and `light`; `adwaita` dark
+    and light fail identically on untouched parent `ca10a4d` in this
+    environment because style warnings time out without a pass marker), and
+    offscreen `tests/live-refresh.sh`, `tests/tabs.sh`, `tests/session.sh`
+    and `tests/names.sh`. Private headless Weston Wayland runs of `Search`
+    passed in `lithic/dark` and `material/dark` for workspace and installed
+    QML
+    (`/tmp/opencode/port-46cacf1-wayland-search-{ws,inst}-{lithic,material}-dark.log`),
+    and an installed launcher smoke launch passed
+    (`/tmp/opencode/port-46cacf1-wayland-installed-smoke.log`). Installed
+    store path:
+    `/nix/store/lvwpchd3v388lf5ifgg4hn0v76bzjg25-ryofiles-0.36.1` (linked from
+    `.nix-ryofiles` and `~/.local/bin/ryofiles`, packaged QML matching
+    `quickshell/`). Live hand testing of the installed build on the Ryoku
+    desktop with isolated temporary config and cache confirmed the fixture
+    listing and recursive search for `report` returned `deep-report.md` and
+    `top-report.txt` with no QML errors. The test app closed cleanly, the
+    disposable fixture was removed and the previous desktop clipboard was
+    restored. No premade hand-test folder per the 2026-12-25 maintainer
+    request. Committed locally on 2026-12-26 after maintainer approval;
+    nothing was pushed.
 
 - [ ] `39d54b1` update Go toolchain and module dependencies
   - Touches only `backend/go.mod` and `backend/go.sum`.
