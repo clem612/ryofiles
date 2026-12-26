@@ -92,7 +92,9 @@ DesignScope {
     property string deviceActionKind: ""
     property string deviceActionDevice: ""
     property var _queuedDeviceAction: null
+    property var _missingDeviceMounts: ({})
     property int _devicesScanSeq: 0
+    property bool _devicesRefreshPending: false
     property string _lastDeviceNotice: ""
     readonly property var _deviceRevalidateLabels: ({
         missing: I18n.tr("That device is no longer connected"),
@@ -3871,6 +3873,9 @@ DesignScope {
 
     Connections {
         target: Backend
+        function onDevicesChanged() {
+            window.scheduleDeviceRefresh();
+        }
         function onListing(id, path, entries, unsupportedNames) {
             const ownerId = window._listingOwners[id];
             if (ownerId === undefined || !window._tabListingPending[ownerId]
@@ -4267,6 +4272,12 @@ DesignScope {
         Backend.cancelThumbnails();
     }
     Timer {
+        id: deviceEventTimer
+        interval: 80
+        repeat: false
+        onTriggered: window.refreshDevices()
+    }
+    Timer {
         interval: 2000
         repeat: true
         running: window.usingBackend && window.windowActive
@@ -4344,6 +4355,37 @@ DesignScope {
             window.activeTabUnavailable = false;
             window.refreshListing();
         }
+    }
+
+    // An unplug or GVfs disconnect only removes open tabs after two
+    // consecutive successful scans no longer list the mount.
+    function _detectDisconnectedDevices(previous, next) {
+        const prevList = Array.isArray(previous) ? previous : [];
+        const nextList = Array.isArray(next) ? next : [];
+        const prior = window._missingDeviceMounts || {};
+        const missing = {};
+        const removed = [];
+        function stillPresent(mount) {
+            for (let j = 0; j < nextList.length; j++) {
+                if (Devices.deviceMountPath(nextList[j]) === mount) return true;
+            }
+            return false;
+        }
+        function noteMissing(mount) {
+            if (!mount || stillPresent(mount)) return;
+            const count = (prior[mount] || 0) + 1;
+            if (count >= 2) {
+                if (removed.indexOf(mount) < 0) removed.push(mount);
+            } else {
+                missing[mount] = count;
+            }
+        }
+        const priorKeys = Object.keys(prior);
+        for (let i = 0; i < priorKeys.length; i++) noteMissing(priorKeys[i]);
+        for (let j = 0; j < prevList.length; j++) noteMissing(Devices.deviceMountPath(prevList[j]));
+        window._missingDeviceMounts = missing;
+        if (removed.length > 0)
+            window._handleRemovedMounts(removed, I18n.tr("Device disconnected"));
     }
 
     function _applyDevicesFailure(message, code) {
@@ -4472,20 +4514,40 @@ DesignScope {
         }
     }
 
-    // Device state is polled while the window is active and refreshed on
-    // focus, so mounts and unplugs appear without restarting the app.
+    // Device state is polled while the window is active, refreshed on focus
+    // and pushed by the backend's GVfs monitor, so mounts and unplugs appear
+    // without restarting the app. Bursts of monitor events coalesce in this
+    // short timer.
+    function scheduleDeviceRefresh() {
+        if (!window.usingBackend || deviceEventTimer.running) return;
+        deviceEventTimer.start();
+    }
+
     function refreshDevices() {
-        if (window.devicesScanning || window.deviceActionBusy) return;
+        if (window.deviceActionBusy) return;
+        if (window.devicesScanning) {
+            window._devicesRefreshPending = true;
+            return;
+        }
+        window._devicesRefreshPending = false;
         const scanSeq = ++window._devicesScanSeq;
         window.devicesScanning = true;
-        Backend.devices(list => {
+        Backend.devices(reply => {
             window.devicesScanning = false;
             if (scanSeq !== window._devicesScanSeq || window.deviceActionBusy) return;
+            const list = reply && Array.isArray(reply.devices) ? reply.devices : null;
             if (list) {
+                const previous = window.devices;
                 window._applyDevicesSuccess(list);
+                if (reply.phoneScanComplete !== false)
+                    window._detectDisconnectedDevices(previous, list);
                 window._syncOpenDeviceConfirmations();
             }
             window._drainQueuedDeviceAction();
+            if (window._devicesRefreshPending) {
+                window._devicesRefreshPending = false;
+                window.scheduleDeviceRefresh();
+            }
         }, (message, code) => {
             window.devicesScanning = false;
             if (scanSeq !== window._devicesScanSeq || window.deviceActionBusy) return;
@@ -4494,6 +4556,10 @@ DesignScope {
             window._applyDevicesFailure(message, code);
             if (queued && window.devicesError) {
                 window.setNotice(window.devicesError, true);
+            }
+            if (window._devicesRefreshPending) {
+                window._devicesRefreshPending = false;
+                window.scheduleDeviceRefresh();
             }
         });
     }

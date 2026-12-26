@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
-const { apiVersion, validatePingResult, validateJobAskResult, validateJobViewResult, parseLine, validateListResult, validateSearchResult, validateWatchResult, validateStatResult, validateFolderSizeResult, validateStartPathResult, validateCancelResult, validatePauseResult, validateResumeResult, validateThumbnailResult, validateMediaInfoResult, validateReadTextResult, validateArchiveResult, validateSpaceResult, validateCopiesResult, validateAlikeResult, validateGitStatusResult, validateGitDiffResult, validateGitDoneResult, validateGitBranchesResult, validateLookResult, validateEditTextResult, validateSaveTextResult, validateInkTextResult, validatePeekResult, validateShapesResult, validateOverviewResult, validateDevicesResult, validateDeviceActionResult, validatePermissionsResult, validateClipboardStateResult, validateClipboardResult, kinds, validatorFor, requestFits, maxRequestCodeUnits, isStaleListing, trashLocation } = require("./protocol.js");
+const { apiVersion, validatePingResult, validateJobAskResult, validateJobViewResult, parseLine, validateListResult, validateSearchResult, validateWatchResult, validateStatResult, validateFolderSizeResult, validateStartPathResult, validateCancelResult, validatePauseResult, validateResumeResult, validateThumbnailResult, validateMediaInfoResult, validateReadTextResult, validateArchiveResult, validateSpaceResult, validateCopiesResult, validateAlikeResult, validateGitStatusResult, validateGitDiffResult, validateGitDoneResult, validateGitBranchesResult, validateLookResult, validateEditTextResult, validateSaveTextResult, validateInkTextResult, validatePeekResult, validateShapesResult, validateOverviewResult, validateDevicesResult, validateDevicesReply, validateDeviceActionResult, validatePermissionsResult, validateClipboardStateResult, validateClipboardResult, kinds, validatorFor, requestFits, maxRequestCodeUnits, isStaleListing, trashLocation } = require("./protocol.js");
 
 function check(name, fn) {
     fn();
@@ -369,6 +369,37 @@ check("validates unmounted removable devices", () => {
     assert.equal(validateDevicesResult({ devices: [{ ...backendDevice, device: "/tmp/sdb1" }] }), null);
 });
 
+check("validates GVfs phone storage devices without block actions", () => {
+    const phone = {
+        name: "Internal shared storage", label: "Internal shared storage",
+        path: "/run/user/1000/gvfs/mtp:host=Phone/Internal shared storage",
+        kind: "phone", size: "223.9G", fsType: "mtp",
+        device: "gvfs:mtp:host=Phone/Internal shared storage",
+        mounted: true, removable: false, unmountable: false
+    };
+    assert.deepEqual(validateDevicesResult({ devices: [phone] }), [{
+        name: "Internal shared storage", label: "Internal shared storage",
+        path: "/run/user/1000/gvfs/mtp:host=Phone/Internal shared storage",
+        kind: "phone", size: "223.9G", free: "", fsType: "mtp",
+        device: "gvfs:mtp:host=Phone/Internal shared storage",
+        mounted: true, removable: false, unmountable: false
+    }]);
+    const fallback = validateDevicesResult({ devices: [{ ...phone,
+        name: "host=Camera", label: "host=Camera",
+        path: "/run/user/1000/gvfs/gphoto2:host=Camera",
+        device: "gvfs:gphoto2:host=Camera", fsType: "gphoto2"
+    }] });
+    assert.equal(fallback[0].kind, "phone");
+    for (const device of [
+        "gvfs:", "gvfs:/mtp:host=Phone", "gvfs:mtp:host=Phone/", "gvfs:mtp:host=Phone/a/b",
+        "gvfs:mtp:.", "gvfs:mtp:..", "gvfs:mtp:host=Phone/..", "gvfs:mtp:host=Phone/./a",
+        "gvfs:smb:host=Server", "gvfs:mtp:host=Phone\n/a", "gvfs:mtp:host=Phone/a\nb"
+    ]) {
+        assert.equal(validateDevicesResult({ devices: [{ ...phone, device }] }), null, device);
+    }
+    assert.equal(validateDevicesResult({ devices: [{ ...phone, path: "relative" }] }), null);
+});
+
 check("validates mount and eject action results", () => {
     const action = validateDeviceActionResult({
         path: "/media/user/USB",
@@ -398,6 +429,14 @@ check("validates mount and eject action results", () => {
     assert.equal(validateDeviceActionResult({ devices: [], removedMounts: ["relative"] }), null);
     assert.equal(validateDeviceActionResult({ path: "/media/user/USB" }), null);
     assert.equal(validateDeviceActionResult(null), null);
+});
+
+check("validates the devices reply completeness flag", () => {
+    assert.deepEqual(validateDevicesReply({ devices: [] }), { devices: [], phoneScanComplete: true });
+    assert.deepEqual(validateDevicesReply({ devices: [], phoneScanComplete: false }), { devices: [], phoneScanComplete: false });
+    assert.deepEqual(validateDevicesReply({ devices: [], phoneScanComplete: true }), { devices: [], phoneScanComplete: true });
+    assert.equal(validateDevicesReply({ devices: [], phoneScanComplete: "no" }), null);
+    assert.equal(validateDevicesReply({ devices: "nope", phoneScanComplete: true }), null);
 });
 
 check("devices reject empty fields and fall back on unknown kinds", () => {
@@ -482,7 +521,7 @@ check("every declared reply kind maps to a validator", () => {
         peekFolder: validatePeekResult,
         shapes: validateShapesResult,
         overview: validateOverviewResult,
-        devices: validateDevicesResult,
+        devices: validateDevicesReply,
         mountDevice: validateDeviceActionResult,
         unmountDevice: validateDeviceActionResult,
         ejectDevice: validateDeviceActionResult,
@@ -509,6 +548,13 @@ check("accepts only the reserved protocol notice at id zero", () => {
     assert.equal(notice.id, 0);
     assert.equal(notice.code, "request_too_large");
     assert.equal(parseLine('{"id":0,"ok":false,"code":"read_failed","error":"nope"}'), null);
+    assert.equal(parseLine('{"id":0,"event":"devicesChanged","path":"/x"}'), null);
+    assert.equal(parseLine('{"id":0,"event":"devicesChanged","extra":true}'), null);
+    const devices = parseLine('{"id":0,"event":"devicesChanged"}');
+    assert.equal(devices.id, 0);
+    assert.equal(devices.ok, true);
+    assert.equal(devices.event, "devicesChanged");
+    assert.equal(devices.result, null);
     assert.equal(parseLine('{"id":0,"event":"dirChanged"}'), null);
     assert.equal(parseLine('{"id":0,"event":"dirChanged","path":""}'), null);
     assert.equal(parseLine('{"id":0,"event":"dirChanged","path":"/x","names":[1]}'), null);

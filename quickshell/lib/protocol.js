@@ -19,6 +19,13 @@ function parseLine(line) {
     // Id 0 is reserved for protocol notices and unsolicited events. Accept
     // only the known shapes, so a forged id cannot retire a pending callback.
     if (value.id === 0) {
+        if (value.event === "devicesChanged") {
+            if (Object.keys(value).length !== 2) return null;
+            return {
+                id: 0, ok: true, code: "", error: "", source: "", crossDevice: false,
+                result: null, event: "devicesChanged"
+            };
+        }
         if (value.event === "dirChanged") {
             if (typeof value.path !== "string" || value.path === "") return null;
             const names = [];
@@ -376,7 +383,37 @@ function validateMediaInfoResult(result) {
 // cannot be named, navigated or acted on. An older backend omits mounted,
 // removable and unmountable, so a path still implies a mounted row but no
 // device actions are offered.
-var deviceKinds = ["computer", "partition", "ssd", "hdd", "drive"];
+var deviceKinds = ["computer", "partition", "ssd", "hdd", "drive", "phone"];
+
+// GVfs rows are identified by gvfs:<mount>/<storage> without allowing path
+// traversal or control characters in the identifier.
+function validGVFSDeviceId(device) {
+    if (!device.startsWith("gvfs:")) return false;
+    const rest = device.slice(5);
+    if (rest === "" || rest.charAt(0) === "/" || rest.charAt(rest.length - 1) === "/") return false;
+    const parts = rest.split("/");
+    if (parts.length < 1 || parts.length > 2) return false;
+    if (!/^(mtp|gphoto2|afc):[^/]+$/.test(parts[0])) return false;
+    const mountRest = parts[0].slice(parts[0].indexOf(":") + 1);
+    if (mountRest === "." || mountRest === "..") return false;
+    for (let i = 0; i < parts.length; i++) {
+        const part = parts[i];
+        if (part === "" || part === "." || part === "..") return false;
+        if (/[\u0000-\u001f\u007f]/.test(part)) return false;
+    }
+    return true;
+}
+
+function validateDevicesReply(result) {
+    const devices = validateDevicesResult(result);
+    if (!devices) return null;
+    if (result.phoneScanComplete !== undefined && typeof result.phoneScanComplete !== "boolean")
+        return null;
+    return {
+        devices: devices,
+        phoneScanComplete: result.phoneScanComplete !== false
+    };
+}
 
 function validateDevicesResult(result) {
     if (!result || !Array.isArray(result.devices)) return null;
@@ -389,7 +426,7 @@ function validateDevicesResult(result) {
         if (mounted && item.path.charAt(0) !== "/") return null;
         if (!mounted && item.path !== "") return null;
         const device = typeof item.device === "string" ? item.device : "";
-        if (device !== "" && !device.startsWith("/dev/")) return null;
+        if (device !== "" && !device.startsWith("/dev/") && !validGVFSDeviceId(device)) return null;
         if (!mounted && device === "") return null;
         const entry = {
             name: item.name,
@@ -660,7 +697,7 @@ function validatorFor(kind) {
     if (kind === kinds.peekFolder) return validatePeekResult;
     if (kind === kinds.shapes) return validateShapesResult;
     if (kind === kinds.overview) return validateOverviewResult;
-    if (kind === kinds.devices) return validateDevicesResult;
+    if (kind === kinds.devices) return validateDevicesReply;
     if (kind === kinds.mountDevice || kind === kinds.unmountDevice || kind === kinds.ejectDevice) return validateDeviceActionResult;
     if (kind === kinds.setClipboard) return validateClipboardStateResult;
     if (kind === kinds.getClipboard) return validateClipboardResult;
@@ -704,6 +741,7 @@ if (typeof module !== "undefined" && module.exports) {
         validateShapesResult: validateShapesResult,
         validateOverviewResult: validateOverviewResult,
         validateDevicesResult: validateDevicesResult,
+        validateDevicesReply: validateDevicesReply,
         validateDeviceActionResult: validateDeviceActionResult,
         validatePermissionsResult: validatePermissionsResult,
         validateClipboardStateResult: validateClipboardStateResult,

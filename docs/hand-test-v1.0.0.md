@@ -254,6 +254,11 @@ Use a fresh destination name so it is clear which file this move created.
 - [ ] Hovering a mount, unmount or eject icon names the action
 - [ ] Boot, swap, encrypted, kernel volume members and unmounted partitions on the operating-system disk stay hidden
 - [ ] The device list refreshes when returning to the window and while the window is active
+- [ ] A connected Android phone in MTP or PTP mode shows its internal storage and microSD card under Devices with their sizes promptly, even when nothing has mounted the phone yet and no other file manager is open
+- [ ] Clicking phone storage opens it, Refresh updates its contents, and the row has no mount, unmount or eject icon
+- [ ] Right-clicking phone storage offers Open in New Tab, which opens the storage in a new tab
+- [ ] Disconnecting the phone returns an open phone folder Home and marks an inactive phone tab as unavailable after two device scans
+- [ ] Reconnecting the phone shows its storage rows again promptly without restarting Ryofiles
 
 ## Preview pane
 

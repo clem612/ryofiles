@@ -1476,6 +1476,55 @@ completed `fix/bug-findings` chain and `fix/preservation-and-packaging`.
     eject actions; adapt the Monitor/refresh flow to the fork's
     `MainWindow.qml`, `Sidebar.qml` and `Backend.qml`. Drop the
     `BUG_REPORT.md` changes; keep the pinned `gio` helper and bounded scans.
+  - Fork-vs-upstream decision: applied the upstream commit with
+    `git cherry-pick --no-commit 88c9db6` and dropped its `BUG_REPORT.md`
+    changes because the fork has no such file. Kept the fork's `AGENTS.md`,
+    `SECURITY.md` and `Sidebar.qml` structure. `quickshell/Sidebar.qml` sets
+    the phone glyph in its existing `drives` row `glyph` expression rather
+    than adding upstream's `deviceSymbols` map, and its phone rows offer only
+    Open in New Tab with no block actions.
+    `quickshell/lib/protocol.test.mjs` supplies the fork's `free` field, and
+    `tests/DeviceGvfs.qml` walks `deviceRow` children, checks
+    `drives[].glyph` and `deviceMenuItems()` and omits `Qt.quit()` to match
+    the fork test-cleanup rule. `backend/testmain_test.go` keeps the fork's
+    temporary state directory while disabling GVfs fixtures for tests.
+    `tests/DevicePollingOverlap.qml` writes its fake `state` and `delay`
+    fixtures through a synchronous `Process` instead of asynchronous
+    `FileView.setText()`, so a delayed fixture write cannot race the next fake
+    `lsblk` scan under parallel load.
+  - Prepared on 2026-12-26 and awaiting maintainer approval (not yet
+    committed). Backend Go tests (`-count=1`, `-count=1 -race`, `go vet` with
+    `$RYOFILES_TEST_LDFLAGS` and `umask 022`), updater Go tests and vet, and
+    all 44 Node tests (`/tmp/opencode/port-88c9db6-node.log`) passed.
+    `tests/device-gvfs.sh` passed all eight style/mode combinations offscreen
+    (`/tmp/opencode/port-88c9db6-matrix.summary`), as did the related
+    offscreen suites `devices-state`, `device-mount`, `device-eject`,
+    `device-boot-filter` and `device-polling-overlap` across all 48 style/mode
+    runs with zero failures (`/tmp/opencode/device-matrix/`), including 24/24
+    parallel Fluent dark `device-polling-overlap` stress runs
+    (`/tmp/opencode/poll-fix-stress/`).
+    Private headless Weston Wayland runs of `DeviceGvfs.qml` passed in
+    `lithic/dark` and `material/dark` for workspace and installed QML
+    (`/tmp/opencode/port-88c9db6-wayland-gvfs-{ws,inst}-{lithic,material}-dark.log`).
+    After Nix store GC removed cached dependencies, 17 store paths were
+    prefetched from `cache.nixos.org` without building from source and
+    `./nix/build-desktop.sh` built only the four expected Ryofiles
+    derivations (`/tmp/opencode/port-88c9db6-{desktop-dry3,nix-fetch,nix-helpers,nix-build}.log`).
+    `./install.sh` completed its FHS build and wrote the desktop entry
+    (`/tmp/opencode/port-88c9db6-install.log`); `.nix-ryofiles` links
+    `/nix/store/sl4vyf3w0wjs402qqz3x17jn22yip8qs-ryofiles-0.36.1`, packaged
+    QML matches `quickshell/`, and the installed launcher smoke launch passed
+    (`/tmp/opencode/port-88c9db6-wayland-installed-smoke.log`). On the live
+    Ryoku desktop with the connected realme RMX3636 phone (`22d9:2764`), the
+    installed backend probe auto-mounted
+    `mtp://realme_RMX3636_69SCXGNNPJWO6LCQ/` within about 1.5 s and returned
+    one ready row, `Internal shared storage` at `223.9G`, with
+    `phoneScanComplete: true`
+    (`/tmp/opencode/port-88c9db6-installed-live-probe.log`). The installed
+    app showed the phone row and opened its storage on the live desktop
+    (`/tmp/opencode/port-88c9db6-live-desktop.png`); the pre-existing
+    `.ryofiles-copy-6O4DCWDXRRPLLX67YYLF72SN32` folder on the phone was left
+    untouched. Nothing was pushed.
 
 - [ ] RF-QA-029 phone permanent delete (uncommitted working-tree changes)
   - Source: `/home/ryoku/Projects/ryofiles-app-phone-storage` working tree;

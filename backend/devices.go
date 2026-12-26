@@ -35,7 +35,8 @@ type Device struct {
 
 // DevicesResult is the reply to a devices request.
 type DevicesResult struct {
-	Devices []Device `json:"devices"`
+	Devices           []Device `json:"devices"`
+	PhoneScanComplete bool     `json:"phoneScanComplete"`
 }
 
 // DeviceActionResult is the reply to a mount, unmount or eject request.
@@ -342,12 +343,13 @@ func loadLSBLK(ctx context.Context) (lsblkOutput, *APIError) {
 	return parsed, nil
 }
 
-// listDevices returns mounted devices plus unmounted filesystems that can be
-// mounted from the sidebar.
+// listDevices returns mounted devices, including local phone storage exposed
+// by GVfs, plus unmounted filesystems that can be mounted from the sidebar.
 func listDevices(ctx context.Context) (DevicesResult, *APIError) {
 	parsed, apiErr := loadLSBLK(ctx)
 	if apiErr != nil {
 		return DevicesResult{}, apiErr
 	}
-	return DevicesResult{Devices: devicesFromTree(parsed)}, nil
+	devices, complete := devicesWithGVFS(ctx, parsed)
+	return DevicesResult{Devices: devices, PhoneScanComplete: complete}, nil
 }

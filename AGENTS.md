@@ -104,6 +104,61 @@ did not follow all of them.
 
 ## Current state of the Ryoku fork, 2026-12-26
 
+Upstream `88c9db6` (show and auto-mount phone storage in Devices) is prepared
+on `rebase/on-ryoku-dev-unstable-dev` and awaits maintainer approval. It adds
+`backend/gvfs_devices.go`, `backend/gvfs_volumes.go`,
+`backend/gvfs_monitor.go` and their Go tests, `tests/device-gvfs.sh` and
+`tests/DeviceGvfs.qml`, and adapts `backend/devices.go`,
+`backend/device_actions.go`, `backend/serve.go`,
+`backend/testmain_test.go`, `quickshell/MainWindow.qml`,
+`quickshell/Sidebar.qml`, `quickshell/Singletons/Backend.qml`,
+`quickshell/lib/protocol.js`, `quickshell/lib/protocol.test.mjs`,
+`quickshell/lib/devices.test.mjs`, `CHANGELOG.md`,
+`docs/hand-test-v1.0.0.md` and `docs/known-limitations.md`.
+`gvfs_devices.go` enumerates validated local GVfs MTP, PTP/gphoto2 and AFC
+storage below the current user's runtime GVfs directory as mounted
+`kind: "phone"` rows with `gvfs:` identifiers; `gvfs_volumes.go` uses pinned
+`gio mount -li` and fixed-argv `gio mount -- <uri>` to discover and
+auto-mount connected phone volumes while caching completeness;
+`gvfs_monitor.go` keeps one bounded pinned `gio mount -o -i` monitor and
+pushes exact id-0 `devicesChanged` events. Block mount, unmount and eject
+still accept only `/dev/` block names and reject `gvfs:` identifiers as
+`bad_path`; phone rows offer only Open in New Tab. Fork adaptations:
+`Sidebar.qml` sets the phone glyph in its existing `drives` row mapping
+instead of upstream's `deviceSymbols` map, `protocol.test.mjs` supplies the
+fork's `free` field, and `DeviceGvfs.qml` walks `deviceRow` children, checks
+`drives[].glyph` and `deviceMenuItems()`, and omits `Qt.quit()` to match the
+fork test-cleanup rule. `backend/testmain_test.go` keeps the fork's temporary
+state directory while disabling GVfs fixtures. `tests/DevicePollingOverlap.qml`
+now writes its fixture state and delay through a synchronous `Process`, after
+parallel load exposed an asynchronous `FileView.setText()` race against the
+next fake `lsblk` scan. `BUG_REPORT.md` is absent and was not restored. Checks
+passed on 2026-12-26: backend Go tests (`-count=1`, `-count=1 -race`, `go vet`
+with `$RYOFILES_TEST_LDFLAGS` and `umask 022`), updater Go tests and vet, all
+44 Node tests, all eight style/mode combinations of `tests/device-gvfs.sh`
+offscreen, the related offscreen `devices-state`, `device-mount`,
+`device-eject`, `device-boot-filter` and `device-polling-overlap` suites
+across all 48 style/mode runs (zero failures), 24/24 parallel Fluent dark
+`device-polling-overlap` stress runs, private headless
+Weston native Wayland runs of `DeviceGvfs.qml` in `lithic/dark` and
+`material/dark` for workspace and installed QML, `./nix/build-desktop.sh`
+after prefetching cached dependencies from `cache.nixos.org` and rebuilding
+only the four expected Ryofiles derivations, `./install.sh`, and the
+installed launcher smoke launch. `.nix-ryofiles` links
+`/nix/store/sl4vyf3w0wjs402qqz3x17jn22yip8qs-ryofiles-0.36.1` and packaged
+QML matches `quickshell/`. On the live desktop with the connected realme
+RMX3636 phone (`22d9:2764`), the installed backend probe auto-mounted
+`mtp://realme_RMX3636_69SCXGNNPJWO6LCQ/` within about 1.5 s and returned one
+ready row, `Internal shared storage` at `223.9G` with
+`phoneScanComplete: true`; the installed app showed the phone row and opened
+its storage
+(`/tmp/opencode/port-88c9db6-installed-live-probe.log`,
+`/tmp/opencode/port-88c9db6-live-desktop.png`). The pre-existing
+`.ryofiles-copy-6O4DCWDXRRPLLX67YYLF72SN32` folder on the phone was left
+untouched. Nothing was pushed.
+
+## Current state of the Ryoku fork, 2026-12-26
+
 Upstream `dad9009` (cover file preservation and shared move modes) is
 prepared on `rebase/on-ryoku-dev-unstable-dev` and awaits maintainer approval.
 It adds `backend/transfer_permissions_test.go`, `tests/FilePreservation.qml`

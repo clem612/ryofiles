@@ -110,7 +110,9 @@ Item {
             device: row,
             stale: !!row.stale,
             trailing: row.trailing || "",
-            glyph: sidebar.isSystem(row) ? "computer" : row.removable ? "usb" : "hard_drive"
+            glyph: sidebar.isSystem(row) ? "computer"
+                : row.kind === "phone" ? "smartphone"
+                : row.removable ? "usb" : "hard_drive"
         })
     ).concat([{ label: I18n.tr("Network"), glyph: "lan", path: "/mnt" }])
     readonly property var groups: [sidebar.places, sidebar.pins, sidebar.drives].filter(group => group.length > 0)

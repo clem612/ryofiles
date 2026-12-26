@@ -211,7 +211,17 @@ func TestListDevices(t *testing.T) {
 func assertDeviceFields(t *testing.T, devices []Device) {
 	t.Helper()
 	for _, device := range devices {
-		if device.Name == "" || !strings.HasPrefix(device.Device, "/dev/") {
+		if device.Name == "" {
+			t.Errorf("device has no name: %+v", device)
+		}
+		if strings.HasPrefix(device.Device, gvfsDevicePrefix) {
+			if device.Kind != "phone" || !device.Mounted || !filepath.IsAbs(device.Path) ||
+				device.Removable || device.Unmountable {
+				t.Errorf("GVfs device = %+v", device)
+			}
+			continue
+		}
+		if !strings.HasPrefix(device.Device, "/dev/") {
 			t.Errorf("device = %+v", device)
 		}
 		switch device.Kind {

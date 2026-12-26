@@ -17,6 +17,7 @@ Singleton {
 
     signal listing(id: int, path: string, entries: var, unsupportedNames: double)
     signal dirChanged(string path, var names, bool listing, bool content, bool lost, double watchId, bool beside)
+    signal devicesChanged()
     signal failed(code: string, message: string, kind: string, id: int)
     signal started()
     // a file job of this window: planned, running, done, back or gone
@@ -883,6 +884,10 @@ Singleton {
             if (reply.event === "progress") {
                 const running = backend._pending[reply.request];
                 if (running && running.onPart) running.onPart(reply.part, reply.done, reply.total);
+                return;
+            }
+            if (reply.event === "devicesChanged") {
+                backend.devicesChanged();
                 return;
             }
             backend.failed(reply.code, reply.error, "protocol", 0);

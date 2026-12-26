@@ -17,18 +17,16 @@ ShellRoot {
             anchors.fill: parent
         }
 
-        FileView {
-            id: stateFile
-            path: Quickshell.env("POLL_TEST_ROOT") + "/state"
-            blockWrites: true
-            printErrors: false
-        }
-
-        FileView {
-            id: delayFile
-            path: Quickshell.env("POLL_TEST_ROOT") + "/delay"
-            blockWrites: true
-            printErrors: false
+        Process {
+            id: fixtureWriter
+            command: ["sh", "-c", "printf '%s\\n' \"$1\" > \"$2\"", "sh", "", ""]
+            property bool exited: false
+            property int code: -1
+            running: false
+            onExited: (exitCode, exitStatus) => {
+                fixtureWriter.code = exitCode;
+                fixtureWriter.exited = true;
+            }
         }
 
         TestCase {
@@ -42,8 +40,17 @@ ShellRoot {
                 const ejectConfirm = findChild(main, "ejectConfirm");
                 verify(mountConfirm !== null && ejectConfirm !== null);
 
+                function writeFixture(name, content) {
+                    fixtureWriter.command = ["sh", "-c", "printf '%s\\n' \"$1\" > \"$2\"", "sh", content, root + "/" + name];
+                    fixtureWriter.exited = false;
+                    fixtureWriter.code = -1;
+                    fixtureWriter.running = true;
+                    tryVerify(() => fixtureWriter.exited);
+                    compare(fixtureWriter.code, 0);
+                }
+
                 // Enable 550 ms lsblk scan delay to match the RF-QA-015 reproduction.
-                delayFile.setText("0.55\n");
+                writeFixture("delay", "0.55");
 
                 // Phase 1: Confirm Mount while a delayed inventory scan is running.
                 const unmountedUsb = main.devices.find(d => d.device === "/dev/sdb1");
@@ -99,21 +106,21 @@ ShellRoot {
                 tryVerify(() => main.currentPath !== usbMount);
 
                 // Phase 5: Confirm Eject during a delayed scan when /dev/sdb1 swaps identity mid-scan.
-                delayFile.setText("0\n");
-                stateFile.setText("mounted\n");
+                writeFixture("delay", "0");
+                writeFixture("state", "mounted");
                 main.refreshDevices();
                 tryVerify(() => {
                     const d = main.devices.find(item => item.device === "/dev/sdb1");
                     return d && d.label === "USB" && d.mounted && !main.devicesScanning;
                 });
 
-                delayFile.setText("0.55\n");
+                writeFixture("delay", "0.55");
                 const oldUsb = main.devices.find(d => d.device === "/dev/sdb1");
                 main.requestEjectDevice(oldUsb);
                 tryVerify(() => ejectConfirm.opened);
                 main.refreshDevices();
                 tryVerify(() => main.devicesScanning === true);
-                stateFile.setText("swapped_mounted\n");
+                writeFixture("state", "swapped_mounted");
                 ejectConfirm.confirmed();
                 ejectConfirm.close();
                 compare(main.notice, "Checking devices before ejecting USB...");
@@ -126,19 +133,19 @@ ShellRoot {
                 compare(main.notice, "That device changed before the action could run");
 
                 // Phase 6: An open confirmation dialog closes with explanation if a scan removes the device.
-                delayFile.setText("0\n");
+                writeFixture("delay", "0");
                 const swappedUsb = main.devices.find(d => d.device === "/dev/sdb1");
                 verify(swappedUsb && swappedUsb.label === "BackupUSB");
                 main.requestEjectDevice(swappedUsb);
                 tryVerify(() => ejectConfirm.opened);
-                stateFile.setText("ejected\n");
+                writeFixture("state", "ejected");
                 main.refreshDevices();
                 tryVerify(() => !ejectConfirm.opened && !main.devicesScanning);
                 verify(main.noticeIsError);
                 compare(main.notice, "That device is no longer connected");
 
                 // Phase 7: Idle Eject control succeeds on BackupUSB.
-                stateFile.setText("swapped_mounted\n");
+                writeFixture("state", "swapped_mounted");
                 main.refreshDevices();
                 tryVerify(() => {
                     const d = main.devices.find(item => item.device === "/dev/sdb1");

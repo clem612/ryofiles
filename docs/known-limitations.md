@@ -48,8 +48,13 @@ than fixed ad hoc.
 - There are no frequent folders,
   typing jumps to a name but does not search, and there is no drag reordering of pinned Places entries. Adding and
   removing pins works.
-- Network shares such as SMB and NFS are not supported. Only local filesystems
-  and mounted devices appear.
+- Network shares such as SMB and NFS are not supported. Devices shows local
+  block devices plus phone and camera storage that GVfs mounts locally over
+  MTP, PTP/gphoto2 or AFC; Ryofiles asks GVfs to mount a newly connected
+  phone automatically and watches GVfs volume events so reconnects appear
+  without waiting for the device poll. Phone storage opens, refreshes and
+  disconnects like a mounted folder, but cannot be mounted, unmounted or
+  ejected from Ryofiles.
 
 ## Files, folders and Trash
 

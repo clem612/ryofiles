@@ -101,6 +101,39 @@ const labels = {
     );
 }
 
+// GVfs phone storage rows open and refresh like mounted folders, but offer no
+// UDisks block actions.
+{
+    const phoneDev = {
+        name: "Internal shared storage",
+        label: "Internal shared storage",
+        path: "/run/user/1000/gvfs/mtp:host=Phone/Internal shared storage",
+        kind: "phone",
+        size: "223.9G",
+        fsType: "mtp",
+        device: "gvfs:mtp:host=Phone/Internal shared storage",
+        mounted: true,
+        removable: false,
+        unmountable: false
+    };
+    const state = Devices.applySuccess(Devices.initialState(), [rootDev, phoneDev]);
+    assert.equal(state.status, "ready");
+    const rows = Devices.sidebarRows(state.devices, state.status, state.stale, labels);
+    assert.equal(rows.length, 2);
+    assert.equal(rows[1].kind, "phone");
+    assert.equal(rows[1].device, phoneDev.device);
+    assert.deepEqual(
+        Devices.menuItems(phoneDev, state.stale, labels).map(entry => entry.action),
+        ["openInNewTab"]
+    );
+    assert.equal(Devices.deviceCoversPath([rootDev, phoneDev], phoneDev.path + "/DCIM"), true);
+    assert.equal(Devices.deviceCoversPath([rootDev, phoneDev], phoneDev.path + "2"), false);
+    assert.deepEqual(
+        Devices.removedMountpoints([phoneDev], { devices: [] }, phoneDev),
+        [phoneDev.path]
+    );
+}
+
 // Failure after a successful scan retains data marked stale and disables all actions.
 {
     const ready = Devices.applySuccess(Devices.initialState(), [usbDev, rootDev]);

@@ -271,6 +271,25 @@ func serve(in io.Reader, out io.Writer, handle func(context.Context, Request) (a
 		fmt.Fprintln(out, string(raw))
 		output.Unlock()
 	}
+	deviceChangedLine := []byte(`{"id":0,"event":"devicesChanged"}`)
+	emitDevicesChanged := func() {
+		writeLine(deviceChangedLine)
+	}
+	// GVfs volume, drive and mount transitions arrive without polling. Each
+	// event refreshes the cached volume list immediately and tells the
+	// window to rescan devices; discovery completion repeats the notice so a
+	// disconnect can be confirmed once the fresh list settles.
+	stopMonitor := startGVFSVolumeMonitor(context.Background(), func() {
+		triggerGVFSPhoneDiscoveryNow(emitDevicesChanged)
+		emitDevicesChanged()
+	}, func(uri string, added bool) {
+		if added {
+			scheduleGVFSMountOnAdded(uri)
+		} else {
+			scheduleGVFSMount(uri)
+		}
+	})
+	defer stopMonitor()
 	watcher := newDirWatcher(func(ev dirEvent) {
 		raw, err := json.Marshal(ev)
 		if err != nil {

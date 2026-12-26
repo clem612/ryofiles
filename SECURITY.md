@@ -3154,6 +3154,81 @@ fixture with a 256x256 thumbnail, found `deep-file` by search, and closed
 cleanly with a clean log. Evidence is
 `/tmp/opencode/port-3c974bb-targeted-*`.
 
+## 2026-12-26 Enumerate and mount GVfs phone storage as read-only devices (RF-QA-025)
+
+`backend/gvfs_devices.go` adds local MTP, PTP/gphoto2 and AFC storage
+discovery below `$XDG_RUNTIME_DIR/gvfs` (or `/run/user/<uid>/gvfs`). It
+accepts only the current user's owner-only directory or FUSE mount point as
+the root and reads only validated, non-hidden real storage directories below
+`mtp:`, `gphoto2:` and `afc:` mount entries. Symlinks, control characters,
+path traversal and other GVfs schemes such as network shares and Trash are
+ignored. Each storage unit becomes a mounted `kind: "phone"` row with a
+`gvfs:` identifier and statfs size; a scan that times out, finds an unsafe
+root, cannot read a phone mount or is still waiting for an auto-mount reports
+`phoneScanComplete: false`, so the UI never mistakes an incomplete scan for a
+disconnect. `backend/gvfs_volumes.go` asks the pinned `gio mount -li` helper
+for local phone and camera activation roots, keeps the session environment
+and supplies the trusted NixOS `GIO_EXTRA_MODULES` directory only when the
+variable is missing or empty, accepts only validated local `mtp`, `gphoto2`
+and `afc` roots with printable ASCII, bounds output at 256 KiB and parses
+only structured `Volume` blocks. Connected but unmounted phone volumes are
+mounted in the background through fixed-argv `gio mount -- <uri>` with
+single-flight per URI, bounded concurrency, a retry delay and pruning when
+the volume disappears. The cached volume snapshot keeps `phoneScanComplete`
+false until discovery and mounts settle. `backend/gvfs_monitor.go` keeps one
+pinned fixed-argv `gio mount -o -i` monitor child with a bounded 4 KiB line
+scanner, `Pdeathsig` SIGKILL and idempotent stop. It validates
+`activation_root` before starting a mount, bypasses the retry window for a
+fresh added Volume, triggers discovery on volume, drive or mount events, and
+pushes only the exact fixed id-0 `devicesChanged` event to the UI. Raw
+helper output never reaches it.
+
+`listDevices` and device action replies merge those rows with the block
+inventory. Mount, unmount and eject still accept only `/dev/` kernel names
+and reject every `gvfs:` identifier as `bad_path` before any helper runs;
+phone rows are read-only in the sidebar and offer only Open in New Tab.
+`quickshell/lib/protocol.js` validates the phone kind, GVfs identifiers,
+completeness flag and exact `devicesChanged` event envelope.
+`quickshell/Singletons/Backend.qml` forwards that event,
+`quickshell/MainWindow.qml` coalesces it into an 80 ms refresh while keeping
+the two-second poll fallback and uses two complete scans before returning or
+marking affected tabs on a disconnect, and `quickshell/Sidebar.qml` shows a
+smartphone glyph with no block actions. No new path authority, network code,
+decoder or sandbox change is introduced.
+
+Verified on 2026-12-26 with full backend Go tests (`-count=1`, `-count=1
+-race`, `go vet` with `$RYOFILES_TEST_LDFLAGS` and `umask 022`), updater Go
+tests and vet, all 44 Node tests, all eight style/mode combinations of
+`tests/device-gvfs.sh` offscreen (including fixture auto-mount and reconnect
+through monitor events without a manual refresh), and the related
+`devices-state`, `device-mount`, `device-eject`, `device-boot-filter` and
+`device-polling-overlap` suites across all 48 style/mode runs with zero
+failures. `tests/DevicePollingOverlap.qml` now writes its fixture state
+synchronously through a `Process` instead of asynchronous
+`FileView.setText()`, and passed 24/24 parallel Fluent dark stress runs.
+Private headless
+Weston native Wayland runs of `DeviceGvfs.qml` passed in `lithic/dark` and
+`material/dark` for workspace and installed QML. After Nix store GC removed
+cached dependencies, 17 paths were prefetched from `cache.nixos.org` without
+building from source, and `./nix/build-desktop.sh` built only the four
+expected Ryofiles derivations. `./install.sh` completed its FHS build and
+wrote the desktop entry. The local Nix package at
+`/nix/store/sl4vyf3w0wjs402qqz3x17jn22yip8qs-ryofiles-0.36.1` (linked from
+`.nix-ryofiles` and `~/.local/bin/ryofiles`) has packaged QML matching
+`quickshell/` and passed the installed launcher smoke launch. On the live
+Ryoku desktop with the connected realme RMX3636 phone (`22d9:2764`), the
+installed backend probe auto-mounted
+`mtp://realme_RMX3636_69SCXGNNPJWO6LCQ/` within about 1.5 s and returned one
+ready row, `Internal shared storage` at `223.9G` with
+`phoneScanComplete: true`; the installed app showed the phone row and opened
+its storage. The pre-existing
+`.ryofiles-copy-6O4DCWDXRRPLLX67YYLF72SN32` folder on the phone was left
+untouched. Logs and evidence are under `/tmp/opencode/port-88c9db6-*`,
+including `port-88c9db6-installed-live-probe.log` and
+`port-88c9db6-live-desktop.png`. The port is prepared on
+`rebase/on-ryoku-dev-unstable-dev` and awaits maintainer approval; nothing
+was pushed.
+
 ## 2026-12-26 Update docs for unsupported names and ACL rules (2afd863)
 
 The upstream `2afd863` port is documentation only. `POLICIES.md` P2 records

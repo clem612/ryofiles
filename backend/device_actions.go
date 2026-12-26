@@ -236,7 +236,7 @@ func prepareDeviceAction(ctx context.Context, device string) (preparedDeviceActi
 		return preparedDeviceAction{}, DeviceActionResult{}, apiErr
 	}
 	nodes := blockDeviceNodes(parsed)
-	currentDevices := devicesFromTree(parsed)
+	currentDevices, _ := devicesWithGVFS(ctx, parsed)
 	errRes := DeviceActionResult{Devices: currentDevices}
 	node, found := findBlockNode(nodes, name)
 	if !found {
@@ -317,7 +317,8 @@ func mountDeviceExpected(ctx context.Context, device string, expected *DeviceIde
 			break
 		}
 	}
-	return DeviceActionResult{Path: path, Devices: devicesFromTree(after)}, nil
+	afterDevices, _ := devicesWithGVFS(ctx, after)
+	return DeviceActionResult{Path: path, Devices: afterDevices}, nil
 }
 
 // unmountDevice unmounts one listed, user-mounted filesystem through udisks.
@@ -355,8 +356,9 @@ func unmountDeviceExpected(ctx context.Context, device string, expected *DeviceI
 			RemovedMounts: removedMountpoints(prep.nodes, include, nil),
 		}, nil
 	}
+	afterDevices, _ := devicesWithGVFS(ctx, after)
 	return DeviceActionResult{
-		Devices:       devicesFromTree(after),
+		Devices:       afterDevices,
 		RemovedMounts: removedMountpoints(prep.nodes, include, &after),
 	}, nil
 }
@@ -422,8 +424,9 @@ func ejectDeviceExpected(ctx context.Context, device string, expected *DeviceIde
 			RemovedMounts: removedMountpoints(prep.nodes, include, nil),
 		}, nil
 	}
+	afterDevices, _ := devicesWithGVFS(ctx, after)
 	return DeviceActionResult{
-		Devices:       devicesFromTree(after),
+		Devices:       afterDevices,
 		RemovedMounts: removedMountpoints(prep.nodes, include, &after),
 	}, nil
 }
