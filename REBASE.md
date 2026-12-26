@@ -1154,11 +1154,36 @@ run, install and live desktop hand test before approval.
     premade hand-test folder per the 2026-12-25 maintainer request. Committed
     locally on 2026-12-26 after maintainer approval; nothing was pushed.
 
-- [ ] `1b06e83` build local binaries as PIE with trimpath
-  - Touches `backend/ob016_test.go` and `run.sh`.
-  - Dry-run against current head: clean; no fork overlap. Watch-out: compare
-    with the fork's `run.sh` and `install.sh` build flags and keep Nix pinned
-    build behavior.
+- [x] `1b06e83` build local binaries as PIE with trimpath
+  - Touches `backend/ob016_test.go` and `run.sh`; no fork overlap.
+  - Fork-vs-upstream decision: applied upstream's `-buildmode=pie -trimpath`
+    to both local builds in `run.sh` and updated the Go argument assertion in
+    `backend/ob016_test.go`. The fork's `install.sh` FHS branch and pinned
+    `nix/package.nix` build flags were left unchanged; NixOS installs use the
+    package's own pinned build. No functional or security compromise.
+  - Verified on 2026-12-26: `go test -count=1`, `go vet`,
+    `go test -count=1 -race` with `$RYOFILES_TEST_LDFLAGS` and `umask 022`,
+    updater Go tests and vet, all 44 Node test files, and all eight style and
+    mode combinations of offscreen `tests/launch.sh`. A direct build with the
+    same flags produced DYN (PIE) binaries for both modules with no absolute
+    checkout path. The Nix package rebuilt at
+    `/nix/store/7n53gaip7cz2va8r7ydzfq89rkvf13iz-ryofiles-0.36.1` (linked
+    from `.nix-ryofiles` and `~/.local/bin/ryofiles`, packaged QML matching
+    `quickshell/`). Private headless Weston Wayland runs of `Search` passed
+    in `lithic/dark` and `material/dark` for workspace and installed QML
+    (`/tmp/opencode/port-1b06e83-wayland-search-{ws,inst}-{lithic,material}-dark.log`),
+    and an installed launcher smoke launch passed
+    (`/tmp/opencode/port-1b06e83-wayland-installed-smoke.log`). Live hand
+    testing of the installed build on the Ryoku desktop with isolated
+    temporary config and cache confirmed the fixture listing showed
+    `notes.txt`, the orange/blue `sample.png` thumbnail and `sub`, wrote a
+    128x96 cached PNG with expected pixel colours, and search for `deep`
+    found `deep.txt` with no QML errors. Screenshots and log:
+    `/tmp/opencode/port-1b06e83-live-{listing,search}.png` and
+    `/tmp/opencode/port-1b06e83-live.log`. The test app closed cleanly, the
+    disposable fixture was removed and the real session stayed untouched. No
+    premade hand-test folder per the 2026-12-25 maintainer request. Committed
+    locally on 2026-12-26 after maintainer approval; nothing was pushed.
 
 - [ ] `3c974bb` split packaging and add the NixOS desktop build
   - Adds: `nix/build-desktop.sh`, `nix/desktop.nix`,

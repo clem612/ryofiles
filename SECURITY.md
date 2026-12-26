@@ -3049,6 +3049,39 @@ nested file, with no QML errors. Screenshots and log:
 disposable fixture was removed and the real session stayed untouched.
 Committed locally on 2026-12-26 after maintainer approval; nothing was pushed.
 
+## 2026-12-26 Build local binaries as PIE with trimpath (1b06e83)
+
+The upstream `1b06e83` port builds both local binaries from `run.sh` with
+`-buildmode=pie -trimpath`, and `backend/ob016_test.go` asserts those exact
+arguments for `ryofiles-backend` and `ryofiles-updater`. Position-independent
+executables harden the local backend and updater against memory-corruption
+exploits, and `-trimpath` removes absolute source paths from the binaries.
+The fork's `install.sh` FHS branch and pinned Nix build flags were left
+unchanged. No network, decoder sandbox, path authority or protocol change is
+introduced.
+
+Verified with `go test -count=1`, `go vet`, `go test -count=1 -race` with
+`$RYOFILES_TEST_LDFLAGS` and `umask 022`, updater Go tests and vet, all 44
+Node test files, and all eight style and mode combinations of offscreen
+`tests/launch.sh`. A direct build with the same flags produced DYN (PIE)
+binaries for both modules with no absolute checkout path. The Nix package
+rebuilt at
+`/nix/store/7n53gaip7cz2va8r7ydzfq89rkvf13iz-ryofiles-0.36.1`, matching
+`quickshell/` and linked from `.nix-ryofiles` and `~/.local/bin/ryofiles`.
+Private headless Weston Wayland runs of `Search` passed in `lithic/dark` and
+`material/dark` for workspace and installed QML
+(`/tmp/opencode/port-1b06e83-wayland-search-{ws,inst}-{lithic,material}-dark.log`),
+and an installed launcher smoke launch passed
+(`/tmp/opencode/port-1b06e83-wayland-installed-smoke.log`). Live hand testing
+of the installed package on the Ryoku desktop with isolated temporary config
+and cache confirmed the fixture listing showed `notes.txt`, the orange/blue
+`sample.png` thumbnail and `sub`, wrote a 128x96 cached PNG with expected
+pixel colours, and search for `deep` found `deep.txt`, with no QML errors.
+Screenshots and log: `/tmp/opencode/port-1b06e83-live-{listing,search}.png`
+and `/tmp/opencode/port-1b06e83-live.log`. The test app closed cleanly, the
+disposable fixture was removed and the real session stayed untouched.
+Committed locally on 2026-12-26 after maintainer approval; nothing was pushed.
+
 ## Still open after the 2026-11-29 pass
 
 - inotify watches only the folder currently open (not Trash or subfolders);

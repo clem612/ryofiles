@@ -104,6 +104,35 @@ did not follow all of them.
 
 ## Current state of the Ryoku fork, 2026-12-26
 
+Upstream `1b06e83` (build local binaries as PIE with trimpath) is committed
+locally on `rebase/on-ryoku-dev-unstable-dev` after maintainer approval.
+`run.sh` builds `ryofiles-backend` and `ryofiles-updater` with
+`-buildmode=pie -trimpath`, and `backend/ob016_test.go` checks the exact Go
+arguments for both modules. The fork's `install.sh` and pinned Nix build flags
+were kept as they were; only the local `run.sh` build path changed. `go test`
+(`-count=1`), `go vet`, `go test -count=1 -race` with
+`$RYOFILES_TEST_LDFLAGS` and `umask 022`, updater Go tests and vet, all 44 Node
+tests, and all eight style and mode combinations of offscreen
+`tests/launch.sh` passed. A direct build with the same flags produced DYN
+(PIE) binaries for both modules with no absolute checkout path in either
+binary. The Nix package was rebuilt at
+`/nix/store/7n53gaip7cz2va8r7ydzfq89rkvf13iz-ryofiles-0.36.1`, linked from
+`.nix-ryofiles` and `~/.local/bin/ryofiles`, with packaged QML matching
+`quickshell/`. Private headless Weston Wayland runs of `Search` passed in
+`lithic/dark` and `material/dark` for workspace and installed QML, and the
+installed launcher smoke launch loaded cleanly. Live hand testing of the
+installed build on the Ryoku desktop with isolated temporary config and cache
+confirmed the fixture listing showed `notes.txt`, the orange/blue `sample.png`
+thumbnail and `sub`, wrote a 128x96 cached PNG with the expected pixel
+colours, and search for `deep` found `deep.txt`, with no QML errors. The test
+app closed cleanly, the disposable fixture was removed and the real session
+stayed untouched. No functional or security compromise was made. There is no
+user-visible change, so `CHANGELOG.md` needs no entry; `SECURITY.md`,
+`AGENTS.md` and `REBASE.md` are updated. Committed locally; nothing was
+pushed.
+
+## Current state of the Ryoku fork, 2026-12-26
+
 Upstream `39d54b1` (update Go toolchain and module dependencies) is committed
 locally on `rebase/on-ryoku-dev-unstable-dev` after maintainer approval.
 `backend/go.mod` moves the backend to Go 1.26.0 and upgrades

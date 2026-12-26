@@ -83,7 +83,8 @@ func TestRunScriptResolvesSymlinkAndBuildsBackend(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.TrimSpace(string(gotArgs)) != "build\n-o\nryofiles-backend\n.\nbuild\n-o\nryofiles-updater\n." {
+	const build = "build\n-buildmode=pie\n-trimpath\n-o\n"
+	if strings.TrimSpace(string(gotArgs)) != build+"ryofiles-backend\n.\n"+build+"ryofiles-updater\n." {
 		t.Fatalf("go args = %q", gotArgs)
 	}
 }
