@@ -62,7 +62,7 @@ Verified live and committed locally at `f1081a2`. The next upstream port remains
 
 | Source branch | Tip | Unique work to port | State |
 |---|---|---|---|
-| `fix/bug-findings` | `9eb8dae` | 27 commits after the common ancestor. 24 ported, including the pending icon change, and 3 remaining. RF-QA-028 is separate uncommitted work in its worktree. | Active plan below |
+| `fix/bug-findings` | `9eb8dae` | 27 commits after the common ancestor. 25 committed on the port branch and 2 remaining (`e745941`, `9eb8dae`). RF-QA-028 is separate uncommitted work in its worktree. | Active plan below |
 | `fix/preservation-and-packaging` | `dad9009` | 10 unique commits after shared `e2c27ad`; the shared first 5 commits are in the `fix/bug-findings` Wave A plan | Separate plan below |
 | `feature/phone-storage` | `88c9db6` | RF-QA-025 commit `88c9db6` plus uncommitted RF-QA-029 changes in its worktree | Separate plan below |
 | `feature/experimental-snapshot-helper` | `d2b3e3a` | 1 commit on top of `e62f68c` adding the experimental release helper; neither upstream nor the fork contains it | Separate plan below |
@@ -116,6 +116,10 @@ upstream commit on every tracked source branch before moving to the next one.
    logical commit with a `Note:` trailer, and update `CHANGELOG.md`,
    `SECURITY.md` when security-relevant, `AGENTS.md`, and this file. Never use
    `--no-verify`.
+6. **Report compromises after every commit.** After each port and commit,
+   state plainly whether any compromise was made while porting or rebasing,
+   including functional tradeoffs, dropped upstream changes, testing shortcuts
+   and compatibility fallbacks, or say that there were none.
 
 ## Per-port checklist
 
@@ -133,6 +137,7 @@ upstream commit on every tracked source branch before moving to the next one.
 - [ ] Run `./install.sh`, create the premade folder and `TEST-STEPS.md`, and
   record their paths here.
 - [ ] Report to the maintainer and update this file. Commit only after approval.
+- [ ] Report after the commit whether any compromise was made while porting or rebasing.
 
 ## Fork-specific findings from the advance check
 
@@ -703,7 +708,7 @@ the per-commit checklist.
     The launcher loaded the packaged QML and opened a Wayland window with
     app ID `ryofiles`. No manual test folder was created.
 
-- [ ] `6f5b504` distinguish package-managed updates from opt-out
+- [x] `6f5b504` distinguish package-managed updates from opt-out
   - Adds: `tests/UpdateInstallType.qml`, `tests/update-install-type.sh`,
     `updater/info.go`, `updater/info_test.go`.
   - Fork overlap: `AGENTS.md`, `CHANGELOG.md`, `POLICIES.md`, `SECURITY.md`,
@@ -713,6 +718,33 @@ the per-commit checklist.
   - Watch-out: compare fork Settings updater states and updater safety gates;
     keep package-managed and explicit opt-out distinct without network checks
     before classification.
+  - Approved and committed locally on 2026-12-26. The fork's lazy Settings
+    window required adapting `tests/UpdateInstallType.qml` to call
+    `main.openSettings(2)` and read `main.settingsWindow`. The fork's
+    `reloads()` helper and test in `quickshell/lib/update.js` and
+    `quickshell/lib/update.test.mjs` are preserved beside
+    `validateInfoResult`. `BUG_REPORT.md` stays absent.
+  - Verified on 2026-12-26: updater Go tests (`-count=1`,
+    `-count=1 -race`) and vet, backend Go tests (`-count=1`,
+    `-count=1 -race`) and vet with `$RYOFILES_TEST_LDFLAGS` and `umask 022`,
+    all 43 Node test files, and all eight style/mode combinations of
+    `tests/update-install-type.sh`, `tests/settings-and-menu.sh` and
+    `tests/session.sh` passed. Private headless Weston Wayland
+    (`QT_QPA_PLATFORM=wayland`) runs of `tests/UpdateInstallType.qml` and the
+    Settings flow in `lithic/dark` and `material/dark` passed for both
+    workspace and installed files
+    (`/tmp/opencode/wayland-6f5b504-*.log`). The installed helper reports
+    `system_install` locally (`status=1`), and an installed
+    `.nix-ryofiles/bin/ryofiles` smoke launch passed with
+    `Configuration Loaded` (`/tmp/opencode/wayland-installed-6f5b504.log`).
+  - No functional or security compromise was made. Fork adaptations were the
+    lazy Settings test hook, opening Settings directly in the Wayland test
+    where headless Weston does not activate windows, preserving `reloads()`,
+    and omitting the fork-absent `BUG_REPORT.md`.
+  - Installed store path:
+    `/nix/store/zv2bbgzvjvvsa41xph5xrw22vpyi1naq-ryofiles-0.36.1` (linked from
+    `.nix-ryofiles` and `~/.local/bin/ryofiles`). No premade hand-test folder
+    per the 2026-12-25 maintainer request.
 
 - [ ] `e745941` act on every drag-selected item
   - Adds: `tests/DragSelectionActions.qml`,

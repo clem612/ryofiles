@@ -31,6 +31,14 @@ Singleton {
         ? Quickshell.shellDir + "/../updater/ryofiles-updater"
         : "ryofiles-updater"
     readonly property bool optedOut: Quickshell.env("RYOFILES_AUTOUPDATE") === "0"
+    // Local install classification from the helper's info command. Empty
+    // until answered, or when an older helper has no info command; "user"
+    // means the per-user release tree the in-app updater may swap; any other
+    // non-empty value is the permanent code naming who manages updates.
+    property string installState: ""
+    readonly property bool installUnavailable: installState !== "" && installState !== "user"
+    readonly property bool packageManaged: installState === "system_install"
+    readonly property bool canCheck: !optedOut && !installUnavailable && _infoSettled
     readonly property bool applying: _applying
     readonly property bool checking: checkProc.running
     readonly property bool hasError: lastCheckState === "error" || lastCheckState === "apply_failed"
@@ -45,6 +53,7 @@ Singleton {
     property bool _stopped: false
     property int _helperFailures: 0
     property int _cooldownUntil: 0
+    property bool _infoSettled: false
 
     // GitHub's anonymous API allows 60 requests an hour per address. Two
     // polls an hour leave plenty of headroom and still notice a release
@@ -54,6 +63,7 @@ Singleton {
         interval: 1800000
         repeat: true
         running: !updater.optedOut && updater.autoUpdateEnabled && !updater._stopped
+            && updater._infoSettled && !updater.installUnavailable
         triggeredOnStart: true
         onTriggered: updater._runCheck()
     }
@@ -77,6 +87,20 @@ Singleton {
             if (updater._checkAnswered) return;
             checkProc.running = false;
             updater._helperFailed();
+        }
+    }
+
+    // The local info reply is fast; a missing helper or an older one without
+    // info must not hold the channel closed forever. Falling back to the old
+    // behavior keeps P3 compatibility without a network check.
+    Timer {
+        id: infoWatchdog
+        interval: 5000
+        repeat: false
+        onTriggered: {
+            if (updater._infoSettled) return;
+            infoProc.running = false;
+            updater._finishInfo();
         }
     }
 
@@ -108,6 +132,27 @@ Singleton {
     property int _checkConsumed: 0
     property bool _checkAnswered: false
     property int _statusConsumed: 0
+    property int _infoConsumed: 0
+    property bool _infoAnswered: false
+
+    Process {
+        id: infoProc
+        command: [updater.binary, "info"]
+        stdout: StdioCollector {
+            waitForEnd: false
+            onTextChanged: updater._readInfo(this.text)
+        }
+        onStarted: {
+            updater._infoConsumed = 0;
+            updater._infoAnswered = false;
+        }
+        onExited: (exitCode, exitStatus) => {
+            // An older helper rejects info with a usage exit and no reply;
+            // keep the previous behavior instead of calling it broken.
+            if (!updater._infoAnswered)
+                updater._finishInfo();
+        }
+    }
 
     Process {
         id: checkProc
@@ -147,17 +192,21 @@ Singleton {
     }
 
     Component.onCompleted: {
-        if (updater.optedOut) {
+        if (updater.optedOut)
             console.log("ryofiles auto-update is opted out");
-            return;
+        // Classify the install locally first: a package-managed copy must
+        // not run a network check just to learn the package manager owns it.
+        infoWatchdog.restart();
+        infoProc.running = true;
+        if (!updater.optedOut) {
+            // A detached apply from before a reload reports through the state
+            // file; pick its result up before the first poll.
+            updater._runStatus();
         }
-        // A detached apply from before a reload reports through the state
-        // file; pick its result up before the first poll.
-        updater._runStatus();
     }
 
     function apply() {
-        if (updater._applying || updater.optedOut) return;
+        if (updater._applying || updater.optedOut || updater.installUnavailable || !updater._infoSettled) return;
         updater._applying = true;
         applyProc.startDetached();
     }
@@ -167,7 +216,12 @@ Singleton {
             updater.lastCheckState = "opted_out";
             return;
         }
-        if (updater._applying || checkProc.running) return;
+        if (updater.installUnavailable) {
+            updater.lastCheckState = "error";
+            updater.lastCheckCode = updater.installState;
+            return;
+        }
+        if (!updater._infoSettled || updater._applying || checkProc.running) return;
         updater._cooldownUntil = 0;
         updater._stopped = false;
         updater.lastCheckState = "checking";
@@ -182,7 +236,8 @@ Singleton {
     }
 
     function _runCheck() {
-        if (updater._stopped || updater._applying || updater.optedOut || !updater.autoUpdateEnabled) return;
+        if (updater._stopped || updater._applying || updater.optedOut || updater.installUnavailable
+            || !updater._infoSettled || !updater.autoUpdateEnabled) return;
         if (Date.now() < updater._cooldownUntil) return;
         if (checkProc.running) return;
         checkWatchdog.restart();
@@ -204,6 +259,48 @@ Singleton {
         updater._checkAnswered = true;
         checkWatchdog.stop();
         updater._handleCheck(Update.parseEnvelope(fresh.slice(0, end)));
+    }
+
+    function _readInfo(text) {
+        const fresh = text.slice(updater._infoConsumed);
+        updater._infoConsumed = text.length;
+        const end = fresh.indexOf("\n");
+        if (end < 0 || updater._infoAnswered || updater._infoSettled) return;
+        updater._infoAnswered = true;
+        updater._handleInfo(Update.parseEnvelope(fresh.slice(0, end)));
+    }
+
+    function _finishInfo() {
+        if (updater._infoSettled) return;
+        infoWatchdog.stop();
+        updater._infoSettled = true;
+    }
+
+    function _handleInfo(envelope) {
+        if (!envelope) {
+            updater._finishInfo();
+            return;
+        }
+        if (envelope.ok) {
+            const result = Update.validateInfoResult(envelope.result);
+            if (!result) {
+                updater._finishInfo();
+                return;
+            }
+            updater.installState = result.install;
+            updater._finishInfo();
+            return;
+        }
+        if (Update.isPermanent(envelope.code)) {
+            updater.installState = envelope.code;
+            updater._stopped = true;
+            updater._finishInfo();
+            if (!updater.optedOut)
+                updater.unavailable(envelope.code);
+            return;
+        }
+        console.warn("ryofiles update info:", envelope.code, envelope.error);
+        updater._finishInfo();
     }
 
     function _readStatus(text) {

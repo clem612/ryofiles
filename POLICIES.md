@@ -244,10 +244,14 @@ the strictest failure posture in the app (founding precedent: the
 - Every skip and failure carries its own code, and the UI names the cause
   (P1). An update that cannot proceed says so instead of retrying
   silently forever.
+- The install type is classified locally before any network check: a
+  package-managed copy and a user-requested `RYOFILES_AUTOUPDATE=0` opt-out are
+  named separately, and neither starts a check. An older helper without the
+  local `info` command falls back to the previous startup behavior.
 - A detached update reports through state, and the frontend acknowledges
   it; no handshake may depend on the survival of the process that started
   it.
 
 Enforcement: `updater/updater_test.go` (gates and both rollback
-promises), an end-to-end probe against a local bare origin, and
-`update.test.mjs`.
+promises), `updater/info_test.go`, an end-to-end probe against a local bare
+origin, `update.test.mjs`, and `tests/update-install-type.sh`.

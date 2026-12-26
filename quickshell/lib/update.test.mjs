@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
-const { parseEnvelope, validateCheckResult, validateStatusResult, isPermanent, reloads } = require("./update.js");
+const { parseEnvelope, validateCheckResult, validateInfoResult, validateStatusResult, isPermanent, reloads } = require("./update.js");
 
 function check(name, fn) {
     fn();
@@ -34,6 +34,14 @@ check("rejects malformed check results", () => {
     assert.equal(validateCheckResult({ update: "yes", current: "0.13.0", remote: "0.14.0" }), null);
     assert.equal(validateCheckResult({ update: true, current: 1, remote: "0.14.0" }), null);
     assert.equal(validateCheckResult({ update: true, current: "0.13.0" }), null);
+});
+
+check("validates local install info results", () => {
+    assert.deepEqual(validateInfoResult({ install: "user", current: "0.36.1" }), { install: "user", current: "0.36.1" });
+    assert.equal(validateInfoResult({ install: "managed", current: "0.36.1" }), null);
+    assert.equal(validateInfoResult({ install: "user", current: "" }), null);
+    assert.equal(validateInfoResult({ install: "user" }), null);
+    assert.equal(validateInfoResult(null), null);
 });
 
 check("validates status states and defaults", () => {

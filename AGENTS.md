@@ -104,6 +104,32 @@ did not follow all of them.
 
 ## Current state of the Ryoku fork, 2026-12-26
 
+Upstream `6f5b504` (distinguish package-managed updates from opt-out) is
+committed locally on `rebase/on-ryoku-dev-unstable-dev` after maintainer
+approval and no functional compromise.
+`updater/info.go` adds the local `info` command, `Updater.qml` classifies the
+install before any poll and keeps package-managed copies, NixOS installs and
+`RYOFILES_AUTOUPDATE=0` off the network while older helpers fall back to the
+previous startup behavior, and `SettingsWindow.qml` shows "Package managed"
+with package-manager guidance versus "Opted out". `quickshell/lib/update.js`
+adds `validateInfoResult` while preserving the fork's `reloads()` handling.
+`tests/UpdateInstallType.qml` is adapted to the fork's lazy Settings window
+(`main.openSettings(2)` and `main.settingsWindow`). Updater Go tests
+(`-count=1`, `-count=1 -race`) and vet, backend Go tests (`-count=1`,
+`-count=1 -race`) and vet with `$RYOFILES_TEST_LDFLAGS` and `umask 022`, all
+43 Node tests, all eight style/mode combinations of
+`tests/update-install-type.sh`, `tests/settings-and-menu.sh` and
+`tests/session.sh`, private headless Weston Wayland checks for workspace and
+installed files in `lithic/dark` and `material/dark`, and an installed launcher
+smoke launch passed. The rebuilt package is
+`/nix/store/zv2bbgzvjvvsa41xph5xrw22vpyi1naq-ryofiles-0.36.1`, linked from
+`.nix-ryofiles` and `~/.local/bin/ryofiles`; its installed helper classifies
+itself as `system_install` locally. `CHANGELOG.md`, `POLICIES.md`,
+`SECURITY.md` and `REBASE.md` are updated; `BUG_REPORT.md` stays absent.
+Committed locally; nothing pushed.
+
+## Current state of the Ryoku fork, 2026-12-26
+
 The installed build also includes a separate follow-up to `1a23a0f`,
 committed locally on `rebase/on-ryoku-dev-unstable-dev`. That port could leave
 Home empty when a visible thumbnail took priority over a folder cover.

@@ -2739,6 +2739,30 @@ checks, decoder isolation and size limits are unchanged.
 discarding deleted image paths. `tests/layout.sh` checks that Home shows
 its folder tiles. Both passed on the corrected build.
 
+## 2026-12-26 Distinguish package-managed updates from opt-out (6f5b504)
+
+`updater/info.go` adds a local `info` command that reuses the existing install
+gates without network access and classifies the install as a user tree or a
+permanent reason code. `Updater.qml` runs `info` before polling, stops update
+checks for package-managed copies, NixOS installs and `RYOFILES_AUTOUPDATE=0`,
+and falls back to the previous startup behavior for older helpers without
+`info`. `SettingsWindow.qml` shows "Package managed" with package-manager
+guidance and disables the update controls while a genuine opt-out stays
+"Opted out". `quickshell/lib/update.js` validates the local result. This adds
+no network code to the backend and no broadened path authority.
+
+Verified with updater Go tests (`-count=1`, `-count=1 -race`), updater `go vet`,
+backend Go tests (`-count=1`, `-count=1 -race`, `go vet` with
+`$RYOFILES_TEST_LDFLAGS` and `umask 022`), all Node test files, all eight
+style/mode combinations of `tests/update-install-type.sh`,
+`tests/settings-and-menu.sh` and `tests/session.sh`, and private headless
+Weston Wayland checks for the source and installed package. The rebuilt local
+Nix package lives at
+`/nix/store/zv2bbgzvjvvsa41xph5xrw22vpyi1naq-ryofiles-0.36.1`. Its installed
+helper classifies the package tree as `system_install` locally without network
+access, and the package passed an installed launcher smoke launch. No
+`BUG_REPORT.md` changes were added.
+
 ## Still open after the 2026-11-29 pass
 
 - inotify watches only the folder currently open (not Trash or subfolders);

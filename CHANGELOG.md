@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Show package-managed updates honestly.** System package installs now show
+  package-manager guidance instead of appearing opted out. Ryofiles checks the
+  local install type before any update check, so package-managed copies and a
+  deliberate `RYOFILES_AUTOUPDATE=0` choice stay separate and neither contacts
+  the network. Older updater helpers still fall back to the previous startup
+  behavior.
 - **Keep folder tiles visible on Home while photos load.** A photo requested
   by both a folder cover and a visible preview now reaches both. Refreshing
   a preview or clearing the cache also stops tiles from trying to reopen

@@ -432,7 +432,28 @@ FloatingWindow {
         });
     }
 
+    function installManagedLabel() {
+        if (Updater.packageManaged)
+            return I18n.tr("Package managed");
+        if (Updater.installState === "nixos")
+            return I18n.tr("NixOS managed");
+        return I18n.tr("Unavailable");
+    }
+
+    function updateAutoCheckLabel() {
+        if (Updater.installUnavailable)
+            return settingsWin.installManagedLabel();
+        if (Updater.optedOut)
+            return I18n.tr("Opted out");
+        return Config.autoUpdate ? I18n.tr("On") : I18n.tr("Off");
+    }
+
     function updateStatusText() {
+        if (Updater.installUnavailable) {
+            return settingsWin.updateNoticeFor
+                ? settingsWin.updateNoticeFor(Updater.installState)
+                : I18n.tr("Updates are managed outside Ryofiles");
+        }
         if (Updater.optedOut)
             return I18n.tr("Auto-update is disabled for this launch by RYOFILES_AUTOUPDATE=0");
         if (Updater.applying)
@@ -455,6 +476,8 @@ FloatingWindow {
     }
 
     function updateStatusBadge() {
+        if (Updater.installUnavailable)
+            return settingsWin.installManagedLabel();
         if (Updater.applying)
             return I18n.tr("Updating");
         if (Updater.checking)
@@ -463,6 +486,8 @@ FloatingWindow {
             return I18n.tr("Failed");
         if (Updater.updateAvailable)
             return I18n.tr("Ready");
+        if (Updater.optedOut)
+            return I18n.tr("Opted out");
         return Updater.lastCheckState === "up_to_date" ? I18n.tr("Current") : I18n.tr("Unknown");
     }
 
@@ -1197,7 +1222,7 @@ FloatingWindow {
                                     gloss: "更新"
                                     facts: [
                                         { label: I18n.tr("Version"), value: Config.version },
-                                        { label: I18n.tr("Auto-check"), value: Updater.optedOut ? I18n.tr("Opted out") : Config.autoUpdate ? I18n.tr("On") : I18n.tr("Off") },
+                                        { label: I18n.tr("Auto-check"), value: settingsWin.updateAutoCheckLabel() },
                                         { label: I18n.tr("Status"), value: settingsWin.updateStatusBadge(), lit: Updater.updateAvailable && !Updater.applying && !Updater.checking }
                                     ]
                                 }
@@ -1226,19 +1251,21 @@ FloatingWindow {
                                             first: true
                                             last: true
                                             title: I18n.tr("Automatic update checks")
-                                            detail: Updater.optedOut
-                                                ? I18n.tr("Disabled for this launch by RYOFILES_AUTOUPDATE=0")
-                                                : I18n.tr("Poll GitHub in the background for new releases")
-                                            changed: !Updater.optedOut && !Config.autoUpdate
+                                            detail: Updater.installUnavailable
+                                                ? settingsWin.updateStatusText()
+                                                : Updater.optedOut
+                                                    ? I18n.tr("Disabled for this launch by RYOFILES_AUTOUPDATE=0")
+                                                    : I18n.tr("Poll GitHub in the background for new releases")
+                                            changed: !Updater.installUnavailable && !Updater.optedOut && !Config.autoUpdate
                                             highlighted: settingsWin.highlightRowId === "upd-auto"
-                                            activatable: !Updater.optedOut
-                                            onActivated: if (!Updater.optedOut) Config.setAutoUpdate(!Config.autoUpdate)
+                                            activatable: !Updater.installUnavailable && !Updater.optedOut
+                                            onActivated: if (!Updater.installUnavailable && !Updater.optedOut) Config.setAutoUpdate(!Config.autoUpdate)
                                             onResetRequested: Config.setAutoUpdate(true)
 
                                             Toggle {
                                                 objectName: "autoUpdateToggle"
-                                                checked: Config.autoUpdate && !Updater.optedOut
-                                                enabled: !Updater.optedOut
+                                                checked: Config.autoUpdate && !Updater.optedOut && !Updater.installUnavailable
+                                                enabled: !Updater.optedOut && !Updater.installUnavailable
                                                 onToggled: Config.setAutoUpdate(checked)
                                             }
                                         }
@@ -1284,7 +1311,7 @@ FloatingWindow {
                                                     : Updater.updateAvailable ? I18n.tr("Update now")
                                                     : I18n.tr("Check for updates")
                                                 kind: settingsWin.canApplyUpdate ? "gold" : "tonal"
-                                                enabled: !Updater.optedOut && !Updater.applying && !Updater.checking
+                                                enabled: Updater.canCheck && !Updater.applying && !Updater.checking
                                                 onClicked: {
                                                     if (settingsWin.canApplyUpdate)
                                                         settingsWin.applyUpdateRequested();

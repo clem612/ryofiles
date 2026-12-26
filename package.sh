@@ -127,7 +127,7 @@ cat > "$out/bin/ryofiles" <<'LAUNCHER'
 
 # Ryofiles launcher for a release tree. The install root is exported so the
 # updater can swap the whole tree; a distro install under /usr reports that
-# the folder is not writable instead of pretending it can update itself.
+# the package manager owns updates instead of pretending it can update itself.
 set -euo pipefail
 here="$(cd "$(dirname "$(readlink -f -- "$0")")/.." && pwd)"
 # File jobs need no window: they go to the backend before the lock and Quickshell.

@@ -23,30 +23,11 @@ type checkResult struct {
 // latest release. It never writes anything, so a poll can never disturb a
 // running copy, a partial download or the installed tree.
 func inspect(ctx context.Context) (*updateInfo, *failure) {
-	if _, err := os.Stat(nixosMarker); err == nil {
-		return nil, &failure{codeNixos, "the flake owns updates on NixOS"}
+	root, currentText, fail := localInstall()
+	if fail != nil {
+		return nil, fail
 	}
-	root, err := installRoot()
-	if err != nil {
-		return nil, &failure{codeSourceBuild, err.Error()}
-	}
-	if systemInstall(root) {
-		return nil, &failure{codeSystemInstall, "the install tree is not under your home directory"}
-	}
-	if !writable(root) {
-		return nil, &failure{codeNotWritable, "the install directory is not writable"}
-	}
-	if _, err := statePath(); err != nil {
-		return nil, &failure{codeNoRuntimeDir, err.Error()}
-	}
-	currentText, err := installedVersion(root)
-	if err != nil {
-		return nil, &failure{codeBadInstall, err.Error()}
-	}
-	current, ok := parseVersion(currentText)
-	if !ok {
-		return nil, &failure{codeBadInstall, "VERSION is not a version"}
-	}
+	current, _ := parseVersion(currentText)
 	release, absent, err := fetchLatest(ctx)
 	if err != nil {
 		return nil, &failure{codeNetwork, err.Error()}
