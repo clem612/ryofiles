@@ -190,8 +190,10 @@ Verified live and committed locally at `f1081a2`. The next upstream port remains
 
 ## Rules for every port
 
-These are the maintainer's rules, agreed 2026-12-25. Apply all of them to every
-upstream commit on every tracked source branch before moving to the next one.
+These are the maintainer's rules, agreed 2026-12-25 and updated 2026-12-26
+after the maintainer asked for a live desktop hand test on every port. Each
+upstream commit gets its own multistep port in this order. Do not batch two
+upstream commits into one port or skip a stage.
 
 1. **Report as you go.** Before each step or tool call, tell the maintainer in
    plain language what you are about to do and why. After it finishes, report
@@ -203,30 +205,50 @@ upstream commit on every tracked source branch before moving to the next one.
    fork and upstream both changed the same behavior, decide which side is
    stronger and safer, keep the stronger behavior, and report the decision to
    the maintainer. Never blindly take "ours" or "theirs".
-3. **Test in a private Wayland window.** Every port must be run and checked in a
-   private headless Weston compositor with `QT_QPA_PLATFORM=wayland`, not only
-   offscreen. Save the log and check for QML errors. Run the relevant Go, Node
-   and offscreen tests too, and the fork's style/mode combinations where the
-   change is user-visible.
-4. **Install a working app.** Build and install the port through `./install.sh`
+3. **Port one commit and its tests and docs.** Apply the code on top of the
+   previous upstream port, adapt its tests to the fork harness, and update the
+   fork docs. Do not restore deleted fork components or add upstream
+   `BUG_REPORT.md`. One concern per file, small files with tests.
+4. **Run the automated checks.** Run the relevant Go tests (including race
+   and vet where applicable), Node tests, and offscreen shell tests. Run all
+   eight style and mode combinations where the change is user-visible. Fix
+   failures before moving on.
+5. **Test in a private Wayland window.** Run the port and the installed build in
+   a private headless Weston compositor with `QT_QPA_PLATFORM=wayland`, not
+   only offscreen. Save the log and check for QML errors.
+6. **Install a working app.** Build and install the port through `./install.sh`
    so the maintainer can open it from the app menu or `~/.local/bin/ryofiles`.
-   Record the installed store path here. (Per maintainer request on 2026-12-25,
-   skip creating manual `Ryofiles-Port-*` hand-test folders when automated,
-   private Wayland, and installed verification all pass.)
-5. **Remember the commit gate.** Do not commit or push until the maintainer has
-   approved the change (or explicitly asks to commit). Keep each port as one
-   logical commit with a `Note:` trailer, and update `CHANGELOG.md`,
-   `SECURITY.md` when security-relevant, `AGENTS.md`, and this file. Never use
-   `--no-verify`.
-6. **Report compromises after every commit.** After each port and commit,
+   Record the installed store path here, verify the packaged QML matches the
+   workspace, and smoke launch the installed package under private Wayland.
+7. **Hand test on the maintainer's real desktop screen.** After the private
+   Wayland run and install pass, open the installed build on the maintainer's
+   actual Ryoku desktop and exercise the user-visible change with real pointer
+   and keyboard input, the way the maintainer would. Use a disposable fixture
+   and isolated temporary `XDG_CONFIG_HOME` and `XDG_CACHE_HOME` so the
+   maintainer's real session and files stay untouched. Check the visible
+   dialogs, labels and results in screenshots and check the on-disk results.
+   Save the screenshots and relevant log excerpts, then close the test app,
+   remove the fixture and restore anything temporary such as the clipboard.
+   Report the live test result in plain language and ask for approval to
+   commit. (Per maintainer request on 2026-12-25, skip creating manual
+   `Ryofiles-Port-*` hand-test folders when automated, private Wayland,
+   installed verification and the live desktop hand test all pass.)
+8. **Respect the commit gate.** Do not commit or push until the maintainer has
+   approved the change after the live hand test (or explicitly asks to
+   commit). Keep each port as one logical commit with a `Note:` trailer, and
+   update `CHANGELOG.md`, `SECURITY.md` when security-relevant, `AGENTS.md`,
+   and this file. Never use `--no-verify`. Do not push until asked.
+9. **Report compromises after every commit.** After each port and commit,
    state plainly whether any compromise was made while porting or rebasing,
    including functional tradeoffs, dropped upstream changes, testing shortcuts
    and compatibility fallbacks, or say that there were none.
 
 ## Per-port checklist
 
+Every upstream commit follows this multistep checklist:
+
 - [ ] Run the conflict pre-check and write the fork-vs-upstream decision here.
-- [ ] Port the code sequentially on top of the previous upstream port.
+- [ ] Port the one commit sequentially on top of the previous upstream port.
 - [ ] Adapt tests and docs to the fork:
   - Do not add upstream `BUG_REPORT.md`; record user-facing notes in
     `CHANGELOG.md`, security notes in `SECURITY.md`, and state in `AGENTS.md`.
@@ -234,12 +256,20 @@ upstream commit on every tracked source branch before moving to the next one.
     `MainWindow.qml`, sidebar rows in `Sidebar.qml`, `SettingsWindow.qml`).
   - Adapt upstream tests to the fork harness rather than restoring deleted
     fork components.
-- [ ] Run relevant Go tests, Node tests, and offscreen shell tests.
+- [ ] Run relevant Go tests, Node tests, and offscreen shell tests, including
+  all eight style and mode combinations for user-visible changes.
 - [ ] Run the port in a private Wayland window and keep the log.
-- [ ] Run `./install.sh`, create the premade folder and `TEST-STEPS.md`, and
-  record their paths here.
-- [ ] Report to the maintainer and update this file. Commit only after approval.
-- [ ] Report after the commit whether any compromise was made while porting or rebasing.
+- [ ] Run `./install.sh`, record the installed store path, verify packaged QML
+  and smoke launch the installed package under private Wayland.
+- [ ] Run the live hand test on the maintainer's real desktop screen with the
+  installed build, a disposable fixture and isolated temporary config and
+  cache. Verify the visible change and on-disk results, save screenshots and
+  log evidence, then close the test app, remove the fixture and restore any
+  temporary state such as the clipboard.
+- [ ] Report the live test result in plain language, update this file and
+  request approval. Commit only after approval.
+- [ ] Report after the commit whether any compromise was made while porting or
+  rebasing.
 
 ## Fork-specific findings from the advance check
 
@@ -945,7 +975,9 @@ first 5 commits listed in the `fix/bug-findings` Wave A plan (`7eda6b3`,
 after `e2c27ad`. It does not include the later `fix/bug-findings` commits
 `b57eea9` through `d93dd15`. Port this branch next after the completed
 `fix/bug-findings` chain, re-running the dry-run pre-check for each commit
-first because the fork head will have changed.
+first because the fork head will have changed. Each commit below follows the
+multistep port routine in Rules for every port, including the private Wayland
+run, install and live desktop hand test before approval.
 
 - [x] `88e1adf` reject non-UTF-8 names in backend paths and JSON
   - Adds: `backend/filename_identity_test.go`, `backend/json_unicode.go`,
