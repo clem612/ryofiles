@@ -4,7 +4,7 @@ Last updated: 2026-12-26
 
 - Fork target branch: `ryoku-dev/unstable-dev` at `2efd426`
 - Port branch: `rebase/on-ryoku-dev-unstable-dev` in `/home/ryoku/Projects/ryofiles-app-rebase`
-- Port branch state: 32 port commits on top of `2efd426` (port tip `d5f1bb9`), plus this handoff docs commit
+- Port branch state: 32 port commits on top of `2efd426` (port tip `d5f1bb9`), plus handoff docs commits
 - Backup branch: `backup/rebase-20261226-before-fork-2efd426` (untouched)
 - Conflict log: `/tmp/opencode/rebase-2efd426-conflicts.md`
 - Common ancestor for all tracked branches: `9b8983d`
@@ -163,7 +163,7 @@ Verified live and committed locally at `f1081a2`. The next upstream port remains
 
 | Source branch | Tip | Unique work to port | State |
 |---|---|---|---|
-| `fix/bug-findings` | `9eb8dae` | All 27 commits after the common ancestor are committed on the port branch. RF-QA-028 is separate uncommitted work in its worktree; the fork needed only the adapted test. | Complete |
+| `fix/bug-findings` | `d93dd15` | All 28 commits after the common ancestor are committed on the port branch. The source RF-QA-028 commit is covered by the fork's existing `MainWindow.activateEntry` path and the adapted `1dca2d7` tests. | Complete |
 | `fix/preservation-and-packaging` | `dad9009` | 10 unique commits after shared `e2c27ad`; the shared first 5 commits are in the `fix/bug-findings` Wave A plan | Separate plan below |
 | `feature/phone-storage` | `88c9db6` | RF-QA-025 commit `88c9db6` plus uncommitted RF-QA-029 changes in its worktree | Separate plan below |
 | `feature/experimental-snapshot-helper` | `d2b3e3a` | 1 commit on top of `e62f68c` adding the experimental release helper; neither upstream nor the fork contains it | Separate plan below |
@@ -177,10 +177,11 @@ Verified live and committed locally at `f1081a2`. The next upstream port remains
   Ignore them for porting; list them with
   `git for-each-ref refs/stash-backup`. Only the clean active branches above
   and the uncommitted work tracked below matter.
-- Suggested port order: finish `fix/bug-findings` (including the uncommitted
-  RF-QA-028 work), then `fix/preservation-and-packaging`, then
-  `feature/phone-storage`, then cherry-pick `feature/experimental-snapshot-helper`.
-  The phone branch depends on the full `fix/bug-findings` chain, the
+- Suggested port order: `fix/preservation-and-packaging`, then
+  `feature/phone-storage`, then cherry-pick
+  `feature/experimental-snapshot-helper`. The `fix/bug-findings` chain is
+  complete, including the local RF-QA-028 source commit `d93dd15`. The phone
+  branch is based on `fix/bug-findings` at `9eb8dae`, before `d93dd15`; the
   preservation branch shares the first 5 commits of the `fix/bug-findings`
   Wave A chain, and the snapshot-helper branch is based directly on the fork
   without the port commits, so it must be cherry-picked rather than merged.
@@ -274,28 +275,27 @@ upstream commit on every tracked source branch before moving to the next one.
 Earlier ports predate rules 2 and 3; do not treat those checks as done for new
 ports. Revisit them if the maintainer asks for a combined hand test.
 
-## Uncommitted RF-QA-028 work in the fix/bug-findings worktree
+## RF-QA-028 source commit on fix/bug-findings
 
 Source: `/home/ryoku/Projects/ryofiles-app`, branch `fix/bug-findings` at
-`9eb8dae`. These changes are not committed on any ref, so they are not yet in
-the upstream branch, the fork, or any tracked plan branch.
+`9eb8dae`, plus local commit `d93dd15` on 2026-12-26. The source worktree was
+clean after the commit.
 
+- Commit: `d93dd15` `[ryoku] ryofiles: open regular files on double-click`.
 - Modified: `AGENTS.md`, `BUG_REPORT.md`, `CHANGELOG.md`, `SECURITY.md`,
   `quickshell/lib/files.js`, `quickshell/lib/files.test.mjs`.
 - New: `tests/DoubleClickOpen.qml`, `tests/double-click-open.sh`.
 - Change: `files.js` `activates(kind)` accepts every non-empty listed kind, so
   double-clicking a regular or empty file reaches the existing guarded
   `stat`/`open` path instead of only folders and links.
-- Watch-out: drop `BUG_REPORT.md`; the fork already has its own older
-  double-click commit `0e81417`, so compare behavior carefully instead of
-  restoring upstream QML blindly. Adapt the new QML test and shell driver to
-  the fork's layout and harness (`MainWindow.qml` tabs, `Paper`/`FindBar`,
-  pinned fake `gio`) and run the full port checklist.
+- Verification on the source worktree: `quickshell/lib/files.test.mjs` and
+  `tests/double-click-open.sh` passed before the commit. Maintainer hand
+  testing is still pending.
 - Fork port status: the adapted `tests/DoubleClickOpen.qml` and
-  `tests/double-click-open.sh` are in the verified `9eb8dae` port above. The
-  `files.js` change is not needed in the fork because it has no
+  `tests/double-click-open.sh` are in the verified `9eb8dae` port at `1dca2d7`
+  above. The `files.js` change is not needed in the fork because it has no
   `activates(kind)` gate; `MainWindow.activateEntry` already handles regular
-  and empty files.
+  and empty files. `BUG_REPORT.md` stays absent.
 
 ## fix/bug-findings remaining plan (upstream chronological order)
 
@@ -896,7 +896,7 @@ the per-commit checklist.
     non-NixOS branch). No premade hand-test folder per the 2026-12-25
     maintainer request.
 
-- [ ] `9eb8dae` open empty files with desktop handlers
+- [x] `9eb8dae` open empty files with desktop handlers
   - Adds: `backend/gio_command.go`, `backend/gio_command_test.go`,
     `backend/mime_glob.go`, `backend/mime_glob_test.go`,
     `backend/open_app.go`, `backend/open_app_test.go`,
@@ -943,9 +943,9 @@ Branch tip `dad9009`, based on the common ancestor `9b8983d`. It shares the
 first 5 commits listed in the `fix/bug-findings` Wave A plan (`7eda6b3`,
 `584f770`, `e368b3d`, `c6b525d`, `e2c27ad`) and then adds 10 unique commits
 after `e2c27ad`. It does not include the later `fix/bug-findings` commits
-`b57eea9` through `9eb8dae`. Port this branch after finishing
-`fix/bug-findings`, re-running the dry-run pre-check for each commit first
-because the fork head will have changed.
+`b57eea9` through `d93dd15`. Port this branch next after the completed
+`fix/bug-findings` chain, re-running the dry-run pre-check for each commit
+first because the fork head will have changed.
 
 - [x] `88e1adf` reject non-UTF-8 names in backend paths and JSON
   - Adds: `backend/filename_identity_test.go`, `backend/json_unicode.go`,
@@ -1058,8 +1058,9 @@ because the fork head will have changed.
 ## feature/phone-storage plan
 
 Branch tip `88c9db6`, based on `fix/bug-findings` at `9eb8dae`. It contains
-all 27 `fix/bug-findings` commits plus phone storage work. Port it after
-`fix/bug-findings` and `fix/preservation-and-packaging`.
+the first 27 `fix/bug-findings` commits plus phone storage work, and does not
+include the later RF-QA-028 source commit `d93dd15`. Port it after the
+completed `fix/bug-findings` chain and `fix/preservation-and-packaging`.
 
 - [ ] `88c9db6` show and auto-mount phone storage in Devices (RF-QA-025)
   - Adds: `backend/gvfs_devices.go`, `backend/gvfs_devices_test.go`,

@@ -2823,7 +2823,10 @@ network code, new path authority, decoder or sandbox change is introduced.
 
 The fork already opened regular and empty files on double-click through
 `MainWindow.activateEntry`, so upstream's `Files.activates(kind)` gate fix from
-the RF-QA-028 work was not added. The new `tests/DoubleClickOpen.qml` and
+the RF-QA-028 work was not added. That source work remains preserved as local
+commit `d93dd15` on `fix/bug-findings`, with its focused Node test and
+`tests/double-click-open.sh` passing on the source worktree; it awaits
+maintainer hand testing there. The new `tests/DoubleClickOpen.qml` and
 `tests/double-click-open.sh` are adapted to the fork and turn off the fork's
 default in-app `Config.openHere` path so they exercise the guarded backend
 `stat` and `open` path across List, Grid and Details, modifier double-clicks,

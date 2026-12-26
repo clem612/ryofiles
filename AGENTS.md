@@ -155,7 +155,11 @@ both workspace and installed QML in `lithic/dark` and `material/dark`, and
 installed `drag-selection-actions` in both designs with direct action calls
 for the four shortcut presses because headless Weston does not activate
 windows (offscreen keeps the shortcut checks). `CHANGELOG.md`, `SECURITY.md`,
-`AGENTS.md` and `REBASE.md` are updated. Nothing was pushed.
+`AGENTS.md` and `REBASE.md` are updated. The source `fix/bug-findings`
+worktree is clean after committing RF-QA-028 locally at `d93dd15`; the focused
+`quickshell/lib/files.test.mjs` and `tests/double-click-open.sh` passed there,
+and `REBASE.md` records the updated branch table and source commit. Nothing was
+pushed.
 
 ## Current state of the Ryoku fork, 2026-12-26
 
@@ -209,7 +213,10 @@ messages (`msgNoDefaultApp`, `msgOpenAppMissing`, `msgOpenTerminal`,
 `docs/known-limitations.md` is updated. The fork already opens regular and
 empty files by double-click through `MainWindow.activateEntry`, so upstream's
 `Files.activates(kind)` gate fix from RF-QA-028 was not needed and was not
-added; the adapted `tests/DoubleClickOpen.qml` and
+added. That source work is preserved as local commit `d93dd15` on
+`fix/bug-findings`; its focused Node test and `tests/double-click-open.sh`
+passed before the commit, and it awaits maintainer hand testing there. The
+adapted `tests/DoubleClickOpen.qml` and
 `tests/double-click-open.sh` cover the guarded open path with
 `Config.setOpenHere(false)` in List, Grid, Details, modifier double-clicks,
 folders, folder links and file links. `tests/keyboard.sh` now uses a non-empty
