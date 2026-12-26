@@ -48,9 +48,12 @@ lies the user has no way to detect.
   fixture must stay, for example because a test guards its shape, a comment
   says why it is dead.
 - A cached value that outlives its source's truth is fiction too. Cache
-  keys and session maps either include the source's state (its mtime) or
-  are invalidated whenever the source can change (precedent: the thumbnail
-  refresh fix, issue #9).
+  keys and session maps either include the source's state (its full stat
+  identity: size, nanosecond mtime and ctime, device and inode) or are
+  invalidated whenever the source can change (precedent: the thumbnail
+  refresh fix, issue #9, and the same-size same-mtime replacement fix,
+  RF-QA-018). A regenerated image must also get a new frontend URL even when
+  its backend cache path stayed the same.
 - Details discards metadata when the listing changes. A reply belongs to
   its original listing and path. Unreadable entries keep their names and
   show unavailable metadata. Folder item counts and file byte sizes sort
@@ -70,7 +73,8 @@ lies the user has no way to detect.
   retained rows as stale and disables all device actions until a fresh scan
   succeeds.
 
-Enforcement: `obf1_test.go`, the thumbnail key tests, `details.test.mjs`,
+Enforcement: `obf1_test.go`, the thumbnail key tests,
+`tests/thumbnail-replacement.sh`, `details.test.mjs`,
 `properties.test.mjs`, `devices.test.mjs`, `tests/preview-pane.sh`,
 `backend/search_test.go`, `tests/search.sh`, `tests/devices-state.sh`, review.
 
@@ -109,6 +113,13 @@ stuck "unknown command" notice was the founding bug of this policy.
   device identity fields or omit `devices` on error replies degrade to
   frontend identity revalidation and trigger a fresh device scan after
   state-mismatch errors.
+- Older thumbnail backends key their cache only on path and nanosecond mtime,
+  so a same-size replacement with the preserved mtime can still return the old
+  cache entry on an ordinary or live refresh. Explicit preview refresh and
+  cache clear regenerate the PNG, and the frontend reloads it through a new
+  URL revision even when its path did not change. New backends identify the
+  source by size, mtime, ctime, device and inode and give a replacement a new
+  entry name.
 
 Enforcement: the protocol node tests, and a wire probe against the built
 binary, including the previous release's binary when a command changes.

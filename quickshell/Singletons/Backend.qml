@@ -35,6 +35,17 @@ Singleton {
     // Shared for the whole session, so a tile that is destroyed by scrolling
     // cannot take the decoded thumbnail with it.
     property var thumbnails: ({})
+    // A per-key revision and a reset epoch make each delivered preview URL
+    // distinct. A regenerated PNG can stay at the same cache path, and Qt's
+    // URL image cache would otherwise keep showing the previous pixels.
+    property var _thumbRevisions: ({})
+    property int _thumbSerial: 0
+    property int _thumbEpoch: 0
+    // FilePreview delegates do not observe the thumbnail map, and a live
+    // refresh can keep identical row metadata, so invalidation is announced
+    // explicitly instead of relying on modelData or thumbKey changes.
+    signal thumbnailInvalidated(string path)
+    signal thumbnailsReset()
     // What a folder's tiles showed when it was last open. They show it again
     // until the backend has checked each file, and never after it has said no.
     property var earlier: ({})
@@ -527,6 +538,44 @@ Singleton {
         return path + "|" + size;
     }
 
+    function _thumbVersionForKey(key) {
+        return String(backend._thumbEpoch) + "." + String(backend._thumbRevisions[key] || 0);
+    }
+
+    function thumbnailVersion(path, size) {
+        if (!path || size <= 0) return "";
+        return backend._thumbVersionForKey(backend.thumbnailKey(path, size));
+    }
+
+    function _thumbKeyMatchesPath(key, path) {
+        if (typeof key !== "string" || typeof path !== "string" || path === "") return false;
+        const prefix = path + "|";
+        if (!key.startsWith(prefix)) return false;
+        const rest = key.slice(prefix.length);
+        return rest.length > 0 && /^[0-9]+$/.test(rest);
+    }
+
+    function _bumpThumbRevision(key) {
+        backend._thumbSerial++;
+        backend._thumbRevisions[key] = backend._thumbSerial;
+    }
+
+    // Drop one cached preview and cancel its in-flight request, then move the
+    // revision so the next request cannot be served by Qt's old URL entry.
+    function _invalidateThumbKey(key) {
+        backend._bumpThumbRevision(key);
+        delete backend.thumbnails[key];
+        const id = backend._thumbIds[key];
+        if (!id) return;
+        delete backend._thumbIds[key];
+        const pending = backend._pending[id];
+        if (pending) {
+            delete backend._pending[id];
+            backend._send(Protocol.kinds.cancel, { cancelId: id });
+            if (pending.callbacks) backend._dropped(pending.callbacks);
+        }
+    }
+
     // A prefetch pass asks these before it queues work, so a row that is
     // already rendered or already on its way is not requested again.
     function thumbnailReady(path, size) {
@@ -562,7 +611,7 @@ Singleton {
         const key = backend.thumbnailKey(path, size);
         const cached = backend.thumbnails[key];
         if (cached) {
-            if (callback) callback(cached);
+            if (callback) callback(cached, backend._thumbVersionForKey(key));
             return false;
         }
         // A visible request may promote a queued prefetch job. Any other
@@ -573,6 +622,7 @@ Singleton {
             const existing = backend._pending[existingId];
             if (existing && (existing.priority || 0) <= (priority || 0)) {
                 if (callback) {
+                    if (!existing.callbacks) existing.callbacks = [];
                     existing.callbacks.push(callback);
                 }
                 return false;
@@ -604,9 +654,9 @@ Singleton {
     // A cached file can be pruned while the app is open. Drop the stale path
     // so the next request goes to the backend and gets a fresh render.
     function forgetThumbnail(path, size) {
-        const key = backend.thumbnailKey(path, size);
-        if (!path || !backend.thumbnails[key]) return;
-        delete backend.thumbnails[key];
+        if (!path || size <= 0) return;
+        backend._invalidateThumbKey(backend.thumbnailKey(path, size));
+        backend.thumbnailInvalidated(path);
     }
 
     // Drop every cached size for one source path, and its first lines, after a
@@ -614,13 +664,27 @@ Singleton {
     function forgetThumbnailsForPath(path) {
         if (!path) return;
         delete backend._glances["text|" + path];
-        const prefix = path + "|";
-        const next = ({}), old = ({});
-        for (const key in backend.thumbnails)
-            (key.startsWith(prefix) ? old : next)[key] = backend.thumbnails[key];
+        const affected = [];
+        const next = ({});
+        const old = ({});
+        for (const key in backend.thumbnails) {
+            if (backend._thumbKeyMatchesPath(key, path)) {
+                if (affected.indexOf(key) < 0) affected.push(key);
+                old[key] = backend.thumbnails[key];
+            } else {
+                next[key] = backend.thumbnails[key];
+            }
+        }
+        for (const key in backend._thumbIds) {
+            if (backend._thumbKeyMatchesPath(key, path) && affected.indexOf(key) < 0)
+                affected.push(key);
+        }
         backend.thumbnails = next;
         // the last picture stays until there is a new one
         if (Object.keys(old).length) backend.earlier = Object.assign({}, backend.earlier, old);
+        for (let i = 0; i < affected.length; i++)
+            backend._invalidateThumbKey(affected[i]);
+        backend.thumbnailInvalidated(path);
     }
     // Files of the open folder have something else in them: { path: true }, or
     // nothing for all of them. Who shows one asks again.
@@ -644,18 +708,15 @@ Singleton {
     }
 
     // undefined: not refused, only dropped. Who is still on screen asks again.
-    function _dropped(waiting) { Qt.callLater(() => { for (const tell of waiting) tell(undefined); }); }
+    function _dropped(waiting) { if (waiting) Qt.callLater(() => { for (const tell of waiting) tell(undefined); }); }
 
-    // Leaving a folder kills decoders that are still running for it. One bulk
-    // request replaces one cancel line per tile, and the backend drains its
-    // queue as well as cancelling the active jobs.
-    function cancelThumbnails() {
+    function _cancelAllThumbRequests() {
         const waiting = [];
         let any = false;
         for (const key of Object.keys(backend._pending)) {
             const pending = backend._pending[key];
             if (pending.kind !== Protocol.kinds.thumbnail) continue;
-            waiting.push(...pending.callbacks);
+            if (pending.callbacks) waiting.push(...pending.callbacks);
             delete backend._pending[key];
             any = true;
         }
@@ -665,18 +726,29 @@ Singleton {
         backend._dropped(waiting);
     }
 
+    // Leaving a folder kills decoders that are still running for it. One bulk
+    // request replaces one cancel line per tile, and the backend drains its
+    // queue as well as cancelling the active jobs.
+    function cancelThumbnails() {
+        backend._cancelAllThumbRequests();
+    }
+
     // Issue #9: a source edited outside the app must not keep its old preview
     // for the rest of the session. The map keys carry no file state, so
     // leaving a folder drops the resolved entries. Returning re-asks the
     // backend: unchanged files come back from its validated cache without a
-    // decode, and an edited one is served under a new entry name, which also
-    // gets past Qt's per-URL image cache.
+    // decode, an edited one is served under a new entry name, and the bumped
+    // epoch also gets past Qt's per-URL image cache when a cache entry was
+    // regenerated at the same path.
     function resetThumbnails() {
+        backend._cancelAllThumbRequests();
+        backend._thumbEpoch++;
         // ponytail: starts over past a few thousand, no order of age kept
         const old = Object.keys(backend.earlier).length < 4000 ? backend.earlier : {};
         backend.earlier = Object.assign({}, old, backend.thumbnails);
         backend.thumbnails = ({});
         backend._glances = ({});
+        backend.thumbnailsReset();
     }
 
     // A write operation. The callback receives (ok, code, message) so the
@@ -864,12 +936,16 @@ Singleton {
 
         if (pendingKind === Protocol.kinds.thumbnail) {
             // An older prefetch reply may arrive after a visible request has
-            // replaced the key. Only the owner clears the map entry.
+            // replaced the key. Only the owner may publish the result.
+            const owned = backend._thumbIds[pending.path] === reply.id;
             backend._clearThumbId(pending, reply.id);
+            if (!owned) return;
+            backend._bumpThumbRevision(pending.path);
             backend.thumbnails[pending.path] = result.file;
+            const version = backend._thumbVersionForKey(pending.path);
             const callbacks = pending.callbacks;
             if (callbacks) {
-                for (const callback of callbacks) callback(result.file);
+                for (const callback of callbacks) callback(result.file, version);
             }
             return;
         }

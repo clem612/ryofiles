@@ -4291,6 +4291,13 @@ DesignScope {
         else window.refreshListing();
     }
 
+    // A single-file preview refresh or a cache clear also reloads the open
+    // preview pane and re-renders listing tiles, not only the listing rows.
+    function refreshThumbnails() {
+        window.previewRefresh++;
+        return window.refreshListing();
+    }
+
     function _setDeviceNotice(text) {
         window._lastDeviceNotice = text;
         window.setNotice(text, true);
@@ -6243,7 +6250,7 @@ DesignScope {
     Binding { target: window.settingsWindow; property: "selectedCount"; value: window.selectedPaths.length }
     Connections {
         target: window.settingsWindow
-        function onRefreshRequested() { window.refreshListing(); }
+        function onRefreshRequested() { window.refreshThumbnails(); }
         function onToggleDetailColumn(key) { fileDetails.toggleColumn(key); }
         function onApplyUpdateRequested() { window.acceptUpdate(); }
     }

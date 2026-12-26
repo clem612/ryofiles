@@ -1,0 +1,846 @@
+# Rebase and port progress
+
+Last updated: 2026-12-26
+
+- Fork target branch: `ryoku-dev/unstable-dev` at `e62f68c`
+- Port branch: `rebase/on-ryoku-dev-unstable-dev` in `/home/ryoku/Projects/ryofiles-app-rebase`
+- Common ancestor for all tracked branches: `9b8983d`
+- Nothing pushed. Commit only after maintainer approval.
+
+## Local Preview follow-up, 2026-12-26
+
+The partial count wording fix is separate from the upstream queue.
+The updated Preview test reproduced “1 files” before the fix and passed
+all eight style and mode combinations after it. Source and installed
+checks passed on private Wayland in Material and Lithic dark, with Sway
+for keyboard focus and Weston for the folder counts. The installed launcher
+opened `/nix/store/2c3zrra28yjs1nacp6y8vfia0n2qxwk0-ryofiles-0.36.1`.
+Verified live and committed locally at `f1081a2`. The next upstream port remains `6427be3`.
+
+## Tracked source branches
+
+| Source branch | Tip | Unique work to port | State |
+|---|---|---|---|
+| `fix/bug-findings` | `9eb8dae` | 27 commits after the common ancestor; 21 ported, 6 remaining; plus uncommitted RF-QA-028 work in its worktree | Active plan below |
+| `fix/preservation-and-packaging` | `dad9009` | 10 unique commits after shared `e2c27ad`; the shared first 5 commits are in the `fix/bug-findings` Wave A plan | Separate plan below |
+| `feature/phone-storage` | `88c9db6` | RF-QA-025 commit `88c9db6` plus uncommitted RF-QA-029 changes in its worktree | Separate plan below |
+| `feature/experimental-snapshot-helper` | `d2b3e3a` | 1 commit on top of `e62f68c` adding the experimental release helper; neither upstream nor the fork contains it | Separate plan below |
+
+- No tracked branch is an ancestor of `ryoku-dev/unstable-dev`.
+- `fix/transfer-and-release-safety` has 0 unique commits: its tip is
+  `9b8983d`, the same as `unstable` and the common ancestor, with no worktree.
+  Nothing to port unless that branch is updated.
+- The duplicate backup branches are stashed under hidden refs in
+  `refs/stash-backup/` (not deleted), so they do not appear in `git branch`.
+  Ignore them for porting; list them with
+  `git for-each-ref refs/stash-backup`. Only the clean active branches above
+  and the uncommitted work tracked below matter.
+- Suggested port order: finish `fix/bug-findings` (including the uncommitted
+  RF-QA-028 work), then `fix/preservation-and-packaging`, then
+  `feature/phone-storage`, then cherry-pick `feature/experimental-snapshot-helper`.
+  The phone branch depends on the full `fix/bug-findings` chain, the
+  preservation branch shares the first 5 commits of the `fix/bug-findings`
+  Wave A chain, and the snapshot-helper branch is based directly on the fork
+  without the port commits, so it must be cherry-picked rather than merged.
+  Re-run the conflict pre-check after each port because later ports change the
+  head these branches will land on.
+
+## Rules for every port
+
+These are the maintainer's rules, agreed 2026-12-25. Apply all of them to every
+upstream commit on every tracked source branch before moving to the next one.
+
+1. **Report as you go.** Before each step or tool call, tell the maintainer in
+   plain language what you are about to do and why. After it finishes, report
+   what happened, including failures, conflicts and unexpected changes. Keep
+   the updates readable while the work is happening, not only at the end.
+2. **Check conflicts against the fork first.** Read the upstream commit's diff
+   and compare every changed file and behavior with `ryoku-dev/unstable-dev`.
+   Run a dry-run merge against the current port head before editing. Where the
+   fork and upstream both changed the same behavior, decide which side is
+   stronger and safer, keep the stronger behavior, and report the decision to
+   the maintainer. Never blindly take "ours" or "theirs".
+3. **Test in a private Wayland window.** Every port must be run and checked in a
+   private headless Weston compositor with `QT_QPA_PLATFORM=wayland`, not only
+   offscreen. Save the log and check for QML errors. Run the relevant Go, Node
+   and offscreen tests too, and the fork's style/mode combinations where the
+   change is user-visible.
+4. **Install a working app.** Build and install the port through `./install.sh`
+   so the maintainer can open it from the app menu or `~/.local/bin/ryofiles`.
+   Record the installed store path here. (Per maintainer request on 2026-12-25,
+   skip creating manual `Ryofiles-Port-*` hand-test folders when automated,
+   private Wayland, and installed verification all pass.)
+5. **Remember the commit gate.** Do not commit or push until the maintainer has
+   approved the change (or explicitly asks to commit). Keep each port as one
+   logical commit with a `Note:` trailer, and update `CHANGELOG.md`,
+   `SECURITY.md` when security-relevant, `AGENTS.md`, and this file. Never use
+   `--no-verify`.
+
+## Per-port checklist
+
+- [ ] Run the conflict pre-check and write the fork-vs-upstream decision here.
+- [ ] Port the code sequentially on top of the previous upstream port.
+- [ ] Adapt tests and docs to the fork:
+  - Do not add upstream `BUG_REPORT.md`; record user-facing notes in
+    `CHANGELOG.md`, security notes in `SECURITY.md`, and state in `AGENTS.md`.
+  - Keep fork QML names and layout (`Stage`, `Paper`, `FindBar`, tabs inside
+    `MainWindow.qml`, sidebar rows in `Sidebar.qml`, `SettingsWindow.qml`).
+  - Adapt upstream tests to the fork harness rather than restoring deleted
+    fork components.
+- [ ] Run relevant Go tests, Node tests, and offscreen shell tests.
+- [ ] Run the port in a private Wayland window and keep the log.
+- [ ] Run `./install.sh`, create the premade folder and `TEST-STEPS.md`, and
+  record their paths here.
+- [ ] Report to the maintainer and update this file. Commit only after approval.
+
+## Fork-specific findings from the advance check
+
+- The fork is 110 commits ahead of the common ancestor and rewrote much of the
+  UI. Upstream patches frequently conflict in `quickshell/MainWindow.qml`,
+  `quickshell/Singletons/Backend.qml`, QML test harnesses and the docs.
+- The fork does not carry `BUG_REPORT.md`. Drop that file from upstream ports
+  and move any needed facts into the fork's own docs.
+- The fork replaced/removed `quickshell/TabBar.qml` (tab strip logic now lives
+  inside `MainWindow.qml`) and `quickshell/nav/TreeRow.qml` (sidebar rows live
+  in `Sidebar.qml`). Do not restore those components blindly; adapt the device
+  and tab changes to the fork's layout.
+- Most other upstream-only files (`backend/history.go`,
+  `backend/transfer_*.go`, `backend/trash_empty.go`,
+  `quickshell/lib/devices.js`, `quickshell/lib/icons.js`,
+  `updater/info.go`, etc.) are new files from earlier commits in the upstream
+  chain. Porting in upstream order brings them in with the introducing commit;
+  re-run the dry run after each port so prerequisite files are present.
+- Current dry-run result: all 22 remaining commits conflict somewhere against
+  the current head (docs at minimum, plus the code hotspots listed below).
+  No remaining commit is being skipped.
+
+## fix/bug-findings ported commits
+
+| Upstream | Fork port | Upstream title | Notes |
+|---|---|---|---|
+| `deb76f5` | `af63c86` | only mark search truncated with an extra match | Ported before these rules. |
+| `19ab616` | `7ad3b88` | pin a Ryoku runtime with RyokuMark | Ported before these rules; fork port updates `flake.lock`. |
+| `9b5ed89` | `b6acdef` | honor a zero maximum search size | Ported before these rules. |
+| `51b6385` | `eb40aa4` | include Office files in Documents search | Ported before these rules. |
+| `091952f` | `b3b47b5` | recover safely after backend exits | Ported before these rules. Offscreen checks passed: `tests/backend-restart.sh`, `tests/old-backend.sh`, `tests/live-refresh.sh`, `tests/launch.sh`. Premade folder exists at `/home/ryoku/Ryofiles-RF-QA-020` with `TEST-STEPS.md`. Private Wayland and `./install.sh` verification were not separately recorded. |
+
+Earlier ports predate rules 2 and 3; do not treat those checks as done for new
+ports. Revisit them if the maintainer asks for a combined hand test.
+
+## Uncommitted RF-QA-028 work in the fix/bug-findings worktree
+
+Source: `/home/ryoku/Projects/ryofiles-app`, branch `fix/bug-findings` at
+`9eb8dae`. These changes are not committed on any ref, so they are not yet in
+the upstream branch, the fork, or any tracked plan branch.
+
+- Modified: `AGENTS.md`, `BUG_REPORT.md`, `CHANGELOG.md`, `SECURITY.md`,
+  `quickshell/lib/files.js`, `quickshell/lib/files.test.mjs`.
+- New: `tests/DoubleClickOpen.qml`, `tests/double-click-open.sh`.
+- Change: `files.js` `activates(kind)` accepts every non-empty listed kind, so
+  double-clicking a regular or empty file reaches the existing guarded
+  `stat`/`open` path instead of only folders and links.
+- Watch-out: drop `BUG_REPORT.md`; the fork already has its own older
+  double-click commit `0e81417`, so compare behavior carefully instead of
+  restoring upstream QML blindly. Adapt the new QML test and shell driver to
+  the fork's layout and harness (`MainWindow.qml` tabs, `Paper`/`FindBar`,
+  pinned fake `gio`) and run the full port checklist.
+
+## fix/bug-findings remaining plan (upstream chronological order)
+
+Port in this order because later upstream commits modify files introduced by
+earlier ones. Waves are for reporting and hand testing, not permission to skip
+the per-commit checklist.
+
+### Wave A: transfers, Trash, Undo and Redo
+
+- [x] `7eda6b3` guard Undo and Redo against replaced files (ported at `50cd2f0`)
+  - Adds: `backend/history.go`, `backend/history_test.go`.
+  - Fork overlap: `AGENTS.md`, `CHANGELOG.md`, `SECURITY.md`,
+    `backend/{create,document,errors,handler,link,operations,permissions,protocol,serve,trash_restore}.go`,
+    `docs/hand-test-v1.0.0.md`, `docs/known-limitations.md`,
+    `quickshell/CreateDialog.qml`, `quickshell/MainWindow.qml`,
+    `quickshell/Singletons/Backend.qml`, `quickshell/lib/history.js`,
+    `quickshell/lib/history.test.mjs`, `quickshell/lib/protocol.js`,
+    `quickshell/lib/protocol.test.mjs`, `tests/UndoRedo.qml`.
+  - Fork-vs-upstream decision: kept the fork's `copyLog` move cleanup,
+    `renameAll`, `extract`, `compress`, `shrink`, `recipe` multi-step history,
+    and git commit/branch undo entries, while adopting upstream's stronger
+    `statx` (`STATX_INO | STATX_TYPE | STATX_BTIME`) `historyGuard` + `history`
+    wire command across all file mutations and extending it to `renameAll`,
+    `extract`, `compress`, `shrink`, and `recipe` steps. In `_applyRecipe`,
+    Redo propagates newly returned `historyId`s from earlier steps in the same
+    recipe run (such as `shrink` -> `move`) while still enforcing stored
+    identities for untouched files. Dropped upstream `BUG_REPORT.md` changes.
+  - Verification: `backend` Go tests (`-count=1`, `-count=1 -race`, `go vet`),
+    `updater` Go tests (`-count=1`, `go vet`), all 41 Node tests, all 8
+    style/mode combinations of `tests/undo-redo.sh`, plus `tests/recipe.sh`,
+    `tests/names.sh`, `tests/archive.sh`, `tests/conflict.sh`,
+    `tests/permissions-edit.sh`, `tests/file-creation.sh`, and
+    `tests/old-backend.sh` offscreen (zero QML errors). Private headless Weston
+    Wayland (`QT_QPA_PLATFORM=wayland`) passed `WaylandUndoCheck`
+    (`/tmp/opencode/wayland-7eda6b3.log`) and an installed launcher smoke launch
+    (`/tmp/opencode/wayland-installed-7eda6b3.log`).
+  - Installed store path: `/nix/store/a0x8zmwpdkzcw8qdp7cb4pxp5w6rshz9-ryofiles-0.36.1`
+    (linked from `.nix-ryofiles` and `~/.local/bin/ryofiles`).
+  - Premade hand-test folder: `/home/ryoku/Ryofiles-Port-7eda6b3/` with
+    `/home/ryoku/Ryofiles-Port-7eda6b3/TEST-STEPS.md`.
+
+- [x] `584f770` preserve hard links in folder transfers (ported at `4db3506`)
+  - Adds: `backend/acl.go`, `backend/copy_metadata.go`, `backend/copy_tree.go`,
+    `backend/move_cleanup.go`, `backend/transfer*.go`, transfer tests,
+    `tests/transfer-storage.sh`.
+  - Depends on `7eda6b3` for `backend/history.go`.
+  - Fork overlap: `AGENTS.md`, `CHANGELOG.md`, `POLICIES.md`, `SECURITY.md`,
+    `backend/{dataloss_test,errors,errors_test,handler,movedev_test,ob004_test,operations,serve,trash_restore}.go`,
+    `docs/hand-test-v1.0.0.md`, `docs/known-limitations.md`,
+    `tests/{Pause.qml,pause.sh}`.
+  - Fork-vs-upstream decision: adopted upstream's staged transfer pipeline
+    (`transfer*.go`, `copy_tree.go`, `copy_metadata.go`, `move_cleanup.go`,
+    `transfer_hardlink.go`) and non-cancellable publication boundary
+    (`beginPublication` in `serve.go` and `trash_restore.go`), which are
+    stronger than the fork's un-staged `copyPathAt`/`copyLog` walker.
+    Preserved the fork's `waitWhilePaused` checks (in `transferEntry` before
+    inspecting replacements, `copyAt`, `copyChildren`, `copyWithContext`),
+    `measure` byte-progress tracking, `staysInFolder` undo destination names in
+    `selectDestination`, and `msgReplaceHoldsSource` for replacing an ancestor
+    folder that contains the source. Updated `backend/dataloss_test.go`,
+    `backend/transfer_failure_test.go`, `backend/transfer_cancel_test.go` (to
+    drain `id: 0` progress events), and `tests/Pause.qml` / `tests/pause.sh`
+    (to observe the staging dir during copy and use 1,000 files for ~3s timing
+    under per-file `fsync`).
+  - Verification: `backend` Go tests (`-count=1`, `-count=1 -race`, `go vet`),
+    `updater` Go tests (`-count=1`, `go vet`), `tests/transfer-storage.sh`,
+    all 41 Node tests, `tests/undo-redo.sh`, `tests/conflict.sh`,
+    `tests/pause.sh`, `tests/file-gestures.sh`, `tests/recipe.sh` offscreen
+    (zero QML errors), `WaylandTransferCheck` on private headless Weston
+    (`QT_QPA_PLATFORM=wayland`, `/tmp/opencode/wayland-584f770.log`), and an
+    installed launcher smoke launch (`/tmp/opencode/wayland-installed-584f770.log`).
+  - Installed store path: `/nix/store/ndclnx2rzg4mlg088vqb4zdph6pc3sff-ryofiles-0.36.1`
+    (linked from `.nix-ryofiles` and `~/.local/bin/ryofiles`).
+  - Premade hand-test folder: `/home/ryoku/Ryofiles-Port-584f770/` with
+    `/home/ryoku/Ryofiles-Port-584f770/TEST-STEPS.md`.
+
+- [x] `e368b3d` locate and empty the configured home Trash
+  - Adds: `backend/trash_data_home_test.go`, `backend/trash_empty.go`,
+    `backend/trash_empty_test.go`, `quickshell/ConfirmationPaths.qml`.
+  - Fork overlap: `AGENTS.md`, `CHANGELOG.md`, `SECURITY.md`,
+    `backend/{errors,errors_test,list,model,obf12_test,orphan_test,search,trash,trash_item,trash_item_test,trash_roots,trash_test}.go`,
+    `docs/hand-test-v1.0.0.md`, `docs/known-limitations.md`,
+    `quickshell/FileContextMenu.qml`, `quickshell/MainWindow.qml`,
+    `quickshell/OperationDialog.qml`, `quickshell/Singletons/Backend.qml`,
+    `quickshell/lib/protocol.js`, `quickshell/lib/protocol.test.mjs`,
+    `tests/undo-redo.sh`.
+  - Fork-vs-upstream decision: kept fork's `ListResult.Dated`, `OperationDialog`
+    `undoable`/`taken`/`secret`/`help`/`selected` parameters, and `Stage`/`Paper`
+    layout (`unsupportedNamesLabel` sits above `listingPane` without modifying
+    `Paper.qml`), while adopting upstream's strict `XDG_DATA_HOME` Trash
+    resolution, `gio trash` env pinning, safe `trash_empty.go` deletion,
+    `unsupportedNames` checks, unmapped Trash path handling, and
+    `ConfirmationPaths.qml`. Dropped `BUG_REPORT.md` changes.
+  - Verification: `backend` and `updater` Go tests (`-count=1`, `-count=1 -race`,
+    `go vet`), all 41 Node tests, `tests/undo-redo.sh`, `tests/keyboard.sh`,
+    `tests/file-gestures.sh`, `tests/search.sh`, `tests/conflict.sh` offscreen
+    (zero QML errors), `WaylandTrashCheck` on private headless Weston in
+    `lithic/dark` and `material/dark` (`/tmp/opencode/wayland-e368b3d-*.log`),
+    and an installed launcher smoke launch
+    (`/tmp/opencode/wayland-installed-e368b3d.log`).
+  - Installed store path: `/nix/store/5ik6l31x2k3adgjmlsvyrixfq9a1gqnq-ryofiles-0.36.1`
+    (linked from `.nix-ryofiles` and `~/.local/bin/ryofiles`).
+
+- [x] `c6b525d` replay Keep Both names in Undo and Redo
+  - Depends on `7eda6b3` (`backend/history.go`) and `584f770`
+    (`backend/transfer_destination.go`).
+  - Fork overlap: `AGENTS.md`, `CHANGELOG.md`, `SECURITY.md`,
+    `backend/protocol.go`, `docs/hand-test-v1.0.0.md`,
+    `docs/known-limitations.md`, `quickshell/lib/history.js`,
+    `quickshell/lib/history.test.mjs`, `tests/Conflict.qml`,
+    `tests/conflict.sh`.
+  - Decision: kept `staysInFolder` for `conflictRefuse` alongside
+    `copyNamed`/`moveNamed` + `historyName` (`conflictKeepBoth` + `validNewName`),
+    so both the fork's named move/copy contract and Keep Both Undo/Redo replay
+    work without overwriting; dropped `BUG_REPORT.md`.
+  - Verified: `backend` & `updater` Go (`-count=1`, `-race`, `go vet`), 41 Node
+    tests, 8-way `tests/conflict.sh`, `tests/undo-redo.sh`, private headless
+    Weston (`tests/Conflict.qml` in `lithic/dark` & `material/dark`),
+    `./install.sh` (`/nix/store/5829yh1d1n6zv9xprsvs54jqag5r3x61-ryofiles-0.36.1`)
+    + smoke check.
+
+- [x] `e2c27ad` prune undo history for permanently deleted Trash items
+  - Fork overlap: `CHANGELOG.md`, `quickshell/MainWindow.qml`,
+    `quickshell/lib/history.js`, `quickshell/lib/history.test.mjs`,
+    `tests/UndoRedo.qml`.
+  - Decision: adapted `pruneDeleted` to recurse into fork-only `recipe` entries
+    (preserving `name` and surviving parts) and treat `shrink`/`extract`/
+    `compress` on Redo and `commit`/`branch` uniformly alongside upstream kinds;
+    numbered the new QML test block as section 11 after the fork's section 10
+    permissions test; dropped `BUG_REPORT.md`.
+  - Verified: `backend` & `updater` Go (`-count=1`, `go vet`), 41 Node tests,
+    8-way `tests/undo-redo.sh`, private headless Weston (`lithic/dark` &
+    `material/dark`), `./install.sh`
+    (`/nix/store/dj97wmgl8na5n0alnd0i587g8kvvjdm5-ryofiles-0.36.1`) + smoke
+    check.
+
+- [x] `b57eea9` report only verified Empty Trash removals
+  - Depends on `e368b3d` (`backend/trash_empty.go`).
+  - Fork overlap: `AGENTS.md`, `CHANGELOG.md`, `SECURITY.md`,
+    `backend/{clipboard,clipboard_test,clipboard_wayland,clipboard_wayland_test,errors,errors_test,handler,protocol,protocol_test,trash_item,trash_test}.go`,
+    `quickshell/MainWindow.qml`, `quickshell/Singletons/Backend.qml`,
+    `quickshell/lib/clipboard.js`, `quickshell/lib/clipboard.test.mjs`,
+    `quickshell/lib/protocol.js`, `quickshell/lib/protocol.test.mjs`,
+    `tests/DesktopClipboard.qml`, `tests/desktop-clipboard.sh`.
+  - Decision: kept fork `shelf.take(consumed)` + `pruneCarried` split inside
+    `pruneClipboard` alongside `ifOwned` / `_clipboardGeneration` /
+    `applyEmptyTrashResult`, returning structured removed paths even on partial
+    error (`resultOnError`) and adding `msgTrashRemaining`/`msgTrashScanFailed`
+    entries to `errors_test.go`; dropped `BUG_REPORT.md`.
+  - Verified: `backend` & `updater` Go (`-count=1`, `-race`, `go vet`), 41 Node
+    tests, 8-way `tests/desktop-clipboard.sh`, `tests/undo-redo.sh`, private
+    headless Weston (`lithic/dark` & `material/dark`), `./install.sh`
+    (`/nix/store/nyc7dbi0wfh0j6qwdhxpf8vikpgccm3q-ryofiles-0.36.1`) + smoke
+    check.
+
+- [x] `1254e70` cover the chosen Keep Both name after a clash
+  - Depends on `584f770` (`backend/transfer_race_test.go`).
+  - Fork overlap: `AGENTS.md`, `CHANGELOG.md`, `SECURITY.md`,
+    `backend/conflict_test.go`, `tests/Conflict.qml`, `tests/conflict.sh`.
+  - Decision: kept fork `more-a`/`more-b` fixtures alongside `vanish`/`vanish-move`/
+    `taken` fixtures, set `when: main.files.length === 12` and numbered test
+    cases 17 and 18 in `tests/Conflict.qml`, and kept late-claim race coverage;
+    dropped `BUG_REPORT.md`.
+  - Verified: `backend` & `updater` Go (`-count=1`, `-race`, `go vet`), 41 Node
+    tests, 8-way `tests/conflict.sh`, private headless Weston (`lithic/dark` &
+    `material/dark`), `./install.sh`
+    (`/nix/store/ip81f2cg5n9zwnqs35vkz5qbkxjjyr33-ryofiles-0.36.1`) + smoke
+    check.
+
+- [x] `7ea0232` empty Trash on exFAT and FAT drives
+  - Depends on `e368b3d` (`backend/trash_empty_test.go`).
+  - Fork overlap: `AGENTS.md`, `CHANGELOG.md`, `SECURITY.md`,
+    `backend/trash_roots.go`, `backend/trash_roots_test.go`,
+    `docs/known-limitations.md`.
+  - Decision: all code, test, and doc files auto-merged cleanly;
+    `mountTrashModeAllowed` restricts relaxed owner-rwx / no-group-or-other-write
+    root checks strictly to `exfatSuperMagic` (`0x2011BAB0`) and
+    `msdosSuperMagic` (`0x4d44`), preserving exact `0700` checks elsewhere and
+    on redirected home Trash; dropped `BUG_REPORT.md`.
+  - Verified: `backend` & `updater` Go (`-count=1`, `-race`, `go vet`), 41 Node
+    tests, `tests/undo-redo.sh`, `tests/desktop-clipboard.sh`, private headless
+    Weston (`lithic/dark` & `material/dark`), `./install.sh`
+    (`/nix/store/gjxjdcij9nnjhribymz06ap9plcimwcd-ryofiles-0.36.1`) + smoke
+    check.
+
+### Wave B: folder sizes, navigation, live watch and session
+
+- [x] `7cc609b` report incomplete folder sizes
+  - Fork overlap: `AGENTS.md`, `CHANGELOG.md`, `POLICIES.md`, `SECURITY.md`,
+    `backend/{errors,errors_test,model,size,size_test,stat}.go`,
+    `quickshell/MainWindow.qml`, `quickshell/PreviewPane.qml`,
+    `quickshell/PropertiesDialog.qml`, `quickshell/PropertiesSection.qml`,
+    `quickshell/Singletons/Backend.qml`, `quickshell/lib/files.js`,
+    `quickshell/lib/properties.js`, `quickshell/lib/properties.test.mjs`,
+    `quickshell/lib/protocol.js`, `quickshell/lib/protocol.test.mjs`,
+    `tests/PreviewPane.qml`, `tests/preview-pane.sh`.
+  - Decision: kept fork `FileStat.Type`/`Disk`, Japanese section glosses,
+    `Tone.engraved` typography, `Files.when` relative dates, exact pluralized
+    `Contains`, `POLICIES.md` `RF-QA-017`/`RF-QA-021` rules, and `PreviewPane.qml`
+    reader drawer tests (adjusting alphabetical step `2b` key count for the
+    new `partial` folder). Replaced unused `mergeSizes` with `itemTotal` and
+    added `valid`/partial/unavailable reporting; per maintainer split plan, kept
+    `Home.qml` Option A untouched here (`if (got && !got.error)`) with Option B
+    deferred to a separate follow-up commit; dropped `BUG_REPORT.md`.
+  - Verified: `backend` & `updater` Go (`-count=1`, `-race`, `go vet`), 41 Node
+    tests, 8-way `tests/preview-pane.sh`, private headless Weston (`lithic/dark`
+    & `material/dark`), `./install.sh`
+    (`/nix/store/3vfa5r4a90zf5kl7b46kmahia7yp2jic-ryofiles-0.36.1`) + smoke
+    check.
+
+- [x] `c60207b` keep failed folders out of navigation history
+  - Adds: `tests/Navigation.qml`, `tests/navigation.sh`.
+  - Fork overlap: `AGENTS.md`, `CHANGELOG.md`, `quickshell/MainWindow.qml`,
+    `quickshell/Singletons/Backend.qml`.
+  - Decision: kept all fork navigation and listing behavior (`leftSearch`
+    search-back restore, `stage.turn`/`stage.land`, `arrival` selection for
+    `showFile`/`goUp`/`climbTo`, `_stepUp`, `folderCounts`, `lookAgain()`,
+    date-sorted `listDir`, and `_backendReadPending` recovery) alongside
+    reply-time `history`/`historyIndex` updates and per-tab pending/error
+    bookkeeping; adapted `tests/Navigation.qml` for the fork's pinned
+    `"There is no folder at that path"` message and `Protocol.maxRequestCodeUnits`;
+    dropped `BUG_REPORT.md`.
+  - Verified: `backend` & `updater` Go (`-count=1`, `go vet`), 41 Node tests,
+    8-way `tests/navigation.sh`, `tests/tabs.sh`, `tests/live-refresh.sh`,
+    `tests/session.sh`, `tests/keyboard.sh`, `tests/backend-restart.sh`,
+    `tests/search.sh`, private headless Weston (`tests/navigation.sh` in
+    `lithic/dark` & `material/dark`), `./install.sh`
+    (`/nix/store/a3jnp3pkis3gxsynj014j6ligzwbwxli-ryofiles-0.36.1`) + smoke
+    check.
+
+- [x] Home Option B follow-up to `7cc609b`, local commit `b494efc`
+  - Retains the four largest measured folders by positive byte count. Identifies
+    partial folders and gives a lower bound with the reason on hover or in the
+    compact caption. The scan continues after failed requests.
+  - Passed Go tests and vet, backend race, 41 Node files, all 32 Home cases,
+    and the separate style gate with a test language index. The isolated
+    runtime defaults to English without that index. The tests check both
+    directions without testing translation coverage.
+  - Private Weston chart tests passed in Lithic and Material dark in both
+    directions before and after installation. Launcher smoke check passed
+    at `/nix/store/zk4rgsbm8zmq0aph6ggzkg9ixphyaf7d-ryofiles-0.36.1`.
+    This fork-only follow-up does not change the upstream port count.
+
+- [x] `6427be3` reattach directory watches after moves or deletion
+  - Fork overlap: `AGENTS.md`, `CHANGELOG.md`, `POLICIES.md`, `backend/serve.go`,
+    `backend/watch.go`, `backend/watch_test.go`, `quickshell/BesidePane.qml`,
+    `quickshell/MainWindow.qml`, `quickshell/Singletons/Backend.qml`,
+    `quickshell/lib/protocol.js`, `quickshell/lib/protocol.test.mjs`,
+    `tests/LiveRefresh.qml`.
+  - Decision: kept fork `_stepUp` parent fallback, repository Git refresh,
+    and shared `dirChanged` stream across `MainWindow` and `BesidePane` (per
+    maintainer approval), tagging `beside` watch events so neither pane
+    invalidates the other's watch and adding `reattachWatch` to
+    `BesidePane.load()`. Serialized `watchDir`/`unwatchDir`/`watchBeside` on a
+    dedicated `watches` worker in `backend/serve.go`, added `lost`/`watchId`
+    tracking and F5/Refresh reattachment (with legacy-backend fallback),
+    cleared watches on non-navigation listing failures inside `listDir`, and
+    dropped `BUG_REPORT.md`.
+  - Verified: `gofmt`, `backend` & `updater` Go (`-count=1`, `-race`,
+    `go vet`), 41 Node tests, 8-way `tests/live-refresh.sh`, `navigation.sh`,
+    `backend-restart.sh`, `search.sh`, private headless Weston (`lithic/dark`
+    & `material/dark` on workspace and installed files), and `./install.sh`
+    (`/nix/store/gpjx5cjcm4kvcvlgpv25zl2pqifz8l3z-ryofiles-0.36.1`) + smoke
+    check.
+
+- [x] `7695c97` preserve active tab, history, and UTF-8 budget (ported at `d524f20`)
+  - Fork overlap: `AGENTS.md`, `CHANGELOG.md`, `quickshell/lib/session.js`,
+    `quickshell/lib/session.test.mjs`, `tests/Session.qml`,
+    `tests/session.sh`.
+  - Fork-vs-upstream decision (Option A): merged upstream's `utf8Bytes`,
+    `windowSlice`, `normalizeHistory` centered around `historyIndex`,
+    `collectTabs` active-tab 64-tab windowing, and step-by-step `fitToBudget`
+    trimming into the fork's `fromDoc`/`snapshot`/`serialize`/`parse` layout,
+    preserving `searchPlace` (cleared inside `clearSearch` alongside
+    `searchActive`/`searchFilters` when trimming runs), `workspace` ID, and
+    `workspace`/`readWorkspace`/`sameWorkspace` helpers. Dropped `BUG_REPORT.md`.
+  - Verified: `backend` (`go vet`, `-count=1`, `-count=1 -race`) and `updater`
+    (`go vet`, `-count=1`) Go suites, all 41 Node tests, 8-way offscreen
+    `tests/session.sh`, `tests/tabs.sh`, `tests/navigation.sh`,
+    `tests/search.sh`, `tests/kept.sh`, `./install.sh`
+    (`/nix/store/vwcy75l6jlhz65rdmkqvfcn0wkg6wwym-ryofiles-0.36.1`, `diff -rq`
+    clean against `quickshell/`), and private headless Weston Wayland
+    (`tests/Session.qml` all 9 phases in `lithic/dark` and `material/dark` for
+    both workspace and installed files, `unicode_save` 245,390 bytes; plus
+    installed `.nix-ryofiles/bin/ryofiles` smoke launch).
+
+### Wave C: devices
+
+- [x] `c653a9b` replace sample disks with honest device states (ported at `093fb3b`)
+  - Adds: `quickshell/lib/devices.js`, `quickshell/lib/devices.test.mjs`,
+    `tests/DevicesState.qml`, `tests/devices-state.sh`.
+  - Fork overlap: `AGENTS.md`, `CHANGELOG.md`, `POLICIES.md`,
+    `quickshell/MainWindow.qml`, `quickshell/Sidebar.qml`,
+    `tests/DeviceMount.qml`.
+  - Fork-deleted file in upstream diff: `quickshell/nav/TreeRow.qml` (kept
+    deleted); `BUG_REPORT.md` dropped.
+  - Fork-vs-upstream decision (Option A): kept the fork's `RailGroup` /
+    `RailButton` icon rail, `Network` (`/mnt`) shortcut, `4cc53b7`
+    `JSON.stringify` polling equality guard, `letGoDisk` toolbar action
+    (disabled when `devicesStale`), and paused-work unmount/eject notices,
+    while adopting `devices.js` state transitions (`loading`, `empty`, `ready`,
+    `unavailable`, `stale`), `onFailed` device-error suppression, stale action
+    and dialog guards, explicit glyphs for status rows so `RailButton` does
+    not render 2-letter monograms, `step()` skipping disabled rows, and
+    disabled right/middle-click/drop handlers on status and stale rows.
+    Adapted `tests/DeviceMount.qml` and `tests/DevicesState.qml` to `RailButton`
+    properties (`name`, `note`, `enabled`, `deviceMenu`, `sidebar.step`,
+    `place-/mnt`).
+  - Verified: `backend` (`go vet`, `-count=1`, `-count=1 -race`) and `updater`
+    (`go vet`, `-count=1`) Go suites, all 42 Node tests, 8-way offscreen
+    `tests/devices-state.sh` and `tests/device-mount.sh`, `tests/keyboard.sh`,
+    `tests/tabs.sh`, `./install.sh`
+    (`/nix/store/xldi27g0q911dhbdvs0k5dsn2cz0hh0n-ryofiles-0.36.1`, `diff -rq`
+    clean against `quickshell/`), and private headless Weston Wayland
+    (`tests/DevicesState.qml` and `tests/DeviceMount.qml` in `lithic/dark` and
+    `material/dark` for both workspace and installed files, plus installed
+    `.nix-ryofiles/bin/ryofiles` smoke launch).
+
+- [x] `15b66b2` close sibling partitions and stale tabs on eject (ported at `60b53ee`)
+  - Depends on `c653a9b` (`quickshell/lib/devices.js`).
+  - Adds: `tests/DeviceEject.qml`, `tests/device-eject.sh`.
+  - Fork overlap: `AGENTS.md`, `CHANGELOG.md`, `POLICIES.md`,
+    `backend/{device_actions,device_actions_test,devices}.go`,
+    `quickshell/MainWindow.qml`, `quickshell/lib/protocol.js`,
+    `quickshell/lib/protocol.test.mjs`, plus `quickshell/lib/devices.{js,test.mjs}`.
+  - Fork-deleted file in upstream diff: `quickshell/TabBar.qml` (kept deleted);
+    `BUG_REPORT.md` dropped.
+  - Fork-vs-upstream decision (Option A): adapted unavailable tab styling and
+    drop blocking into `quickshell/Spine.qml` (`wanted`, `leaf` opacity/ink,
+    `Accessible.name`, `FileDropArea`) instead of restoring `TabBar.qml`. Kept
+    fork `searchPlace`, `leftSearch`, `stage.turn`/`stage.land`, `arrival`,
+    `atBeside`/`workPath` create/paste/menu behavior when only the main pane is
+    unavailable, and added the paused-work guard in `ejectDevice`. In
+    `tests/DeviceEject.qml` Phase 2, waited for `mountDevice` navigation to
+    settle at `usbMount` and navigated `siblingTabId` back to `otherPhotos` so
+    async `listDir(usbMount)` cannot race `selectTab(siblingTabId)`.
+  - Verified: `gofmt`, `backend` (`go vet`, `-count=1`, `-count=1 -race`) and
+    `updater` (`go vet`, `-count=1`) Go suites, all 42 Node tests, 8-way
+    offscreen `tests/device-eject.sh`, `tests/device-mount.sh`,
+    `tests/devices-state.sh`, `tests/tabs.sh`, `tests/navigation.sh`,
+    `./install.sh` (`/nix/store/z8klc2lx01qdd3lks4pch81mmj5h9m4p-ryofiles-0.36.1`,
+    `diff -rq` clean against `quickshell/`), private headless Weston Wayland
+    (`tests/DeviceEject.qml` in `lithic/dark` and `material/dark` for both
+    workspace and installed files, plus installed `.nix-ryofiles/bin/ryofiles`
+    smoke launch), and live hardware Weston Wayland verification on `/dev/sdb`
+    (`Ventoy` + `VTOYEFI`) and `/dev/sdc` (`PASSPORT`) using the installed
+    `.nix-ryofiles` build.
+
+- [x] `d2036ed` queue and revalidate device actions during polling (ported at `83a7cf2`)
+  - Depends on `c653a9b` (`quickshell/lib/devices.js`).
+  - Adds: `tests/DevicePollingOverlap.qml`,
+    `tests/device-polling-overlap.sh`.
+  - Fork overlap: `AGENTS.md`, `CHANGELOG.md`, `POLICIES.md`, `SECURITY.md`,
+    `backend/{device_actions,device_actions_test,devices,devices_test,errors,errors_test,handler,protocol}.go`,
+    `quickshell/MainWindow.qml`, `quickshell/Sidebar.qml`,
+    `quickshell/Singletons/Backend.qml`, `quickshell/lib/protocol.js`,
+    `quickshell/lib/protocol.test.mjs`, `quickshell/lib/devices.{js,test.mjs}`.
+  - Fork-vs-upstream decision: kept `Free`/`FSAVAIL` in `backend/devices.go`
+    and `free` in `quickshell/lib/protocol.{js,test.mjs}` alongside
+    `FSType`/`UUID`/`PartUUID`/`Serial` and `model`; kept the root-mount check
+    in `ejectDeviceExpected` (`backend/device_actions.go`); kept all fork
+    fields/messages in `backend/protocol.go` and `backend/errors_test.go`;
+    kept `backend_exit` in `Backend.qml`; kept `4cc53b7` equality guards,
+    `keepNotice = true` post-mount navigation, and the fork's paused-work
+    unmount/eject notices inside `_prepareDeviceAction` and
+    `requestEjectDevice` in `MainWindow.qml`; dropped `BUG_REPORT.md`.
+  - Verified: `gofmt`, `backend` (`go vet`, `-count=1`, `-count=1 -race`) and
+    `updater` (`go vet`, `-count=1`) Go suites, all 42 Node tests, 8-way
+    offscreen `tests/device-polling-overlap.sh`, `tests/device-mount.sh`,
+    `tests/devices-state.sh`, `tests/device-eject.sh`, `tests/pause.sh`,
+    `tests/tabs.sh`, `./install.sh`
+    (`/nix/store/s9g3jy9spa7hlhyhid727pq652b98hsg-ryofiles-0.36.1`, `diff -rq`
+    clean against `quickshell/`), and private headless Weston Wayland
+    (`tests/DevicePollingOverlap.qml` in `lithic/dark` and `material/dark` for
+    both workspace and installed files, plus installed
+    `.nix-ryofiles/bin/ryofiles` smoke launch).
+
+- [x] `b5aef7f` hide /boot and /efi partitions from Devices (ported at `d537ff3`)
+  - Adds: `tests/DeviceBootFilter.qml`, `tests/device-boot-filter.sh`.
+  - Fork overlap: `AGENTS.md`, `CHANGELOG.md`, `POLICIES.md`, `SECURITY.md`,
+    `backend/{device_actions,device_actions_test,devices,devices_test}.go`.
+  - Fork-vs-upstream decision: a pre-port wire probe confirmed the fork did not
+    already cover generic ext4 `/boot` or `/efi` mounts, XBOOTLDR partitions,
+    or removable drives carrying a hidden `/boot` partition, so `b5aef7f` was
+    not skipped. Applied upstream `bootMount`, GPT/MBR XBOOTLDR partition
+    types, mounted boot filtering in `devicesFromTree`, and full-drive
+    `node.system` refusal in `ejectDeviceExpected` while keeping the fork's
+    `Free`/`FSAVAIL` field, identity fields, `deviceActionMu`,
+    `deviceExpected` validation, `removedMounts`, multi-subvolume root
+    handling, and full partition tree in `blockDeviceNodes`. Adapted the QML
+    test to fork `RailButton.place.path` and compared rendered sidebar rows
+    directly with the filtered inventory; dropped `BUG_REPORT.md`.
+  - Verified: `gofmt`, backend Go tests (`-count=1`, `-count=1 -race`,
+    `go vet` with `$RYOFILES_TEST_LDFLAGS` and `umask 022`), updater Go tests
+    and vet, all 42 Node test files, all eight offscreen style/mode runs of
+    `tests/device-boot-filter.sh`, `tests/device-polling-overlap.sh`,
+    `tests/device-mount.sh`, `tests/devices-state.sh`, `tests/device-eject.sh`,
+    `tests/tabs.sh`, and `tests/navigation.sh`. `./install.sh` rebuilt
+    workspace binaries/desktop entry; because this checkout lacks `/etc/NIXOS`,
+    `nix build "path:$PWD#ryofiles" --out-link .nix-ryofiles` built the package
+    at `/nix/store/2g9vqfbz72b6y0a7yr8apj5afr17n5ww-ryofiles-0.36.1` (`diff -rq`
+    clean against `quickshell/`). Private headless Weston Wayland runs of
+    `tests/DeviceBootFilter.qml` in `lithic/dark` and `material/dark` passed for
+    both workspace and installed files (`/tmp/opencode/wayland-b5aef7f-*.log`),
+    plus an installed `.nix-ryofiles/bin/ryofiles` smoke launch
+    (`/tmp/opencode/wayland-installed-b5aef7f.log`). No premade hand-test folder
+    per the 2026-12-25 request.
+
+### Wave D: previews, zoom, icons, updates, drag selection and opening files
+
+- [x] `a9575fe` refresh previews when a file is replaced
+  - Adds: `tests/ThumbnailReplacement.qml`,
+    `tests/thumbnail-replacement.sh`.
+  - Fork overlap: `AGENTS.md`, `CHANGELOG.md`, `POLICIES.md`, `README.md`,
+    `SECURITY.md`, `backend/thumbnails.go`, `backend/thumbnails_test.go`,
+    `quickshell/FilePreview.qml`, `quickshell/MainWindow.qml`,
+    `quickshell/PreviewPane.qml`, `quickshell/Singletons/Backend.qml`,
+    `quickshell/lib/urls.js`, `quickshell/lib/urls.test.mjs`.
+  - Fork-vs-upstream decision: adopted upstream full source identity (size,
+    nanosecond mtime and ctime, device and inode), legacy metadata rejection,
+    full-size cache invalidation on refresh, per-key URL revisions and reset
+    epoch, explicit thumbnail invalidation/reset signals, and preview pane
+    reload on Settings refresh/cache clear. Preserved the fork's view-size
+    cache entries and fallback paths, adapted the new QML test to the fork
+    harness and Settings navigation, and dropped `BUG_REPORT.md`.
+  - Verified: `gofmt`, focused and full backend Go tests (`-count=1`,
+    `-count=1 -race`, `go vet` with `$RYOFILES_TEST_LDFLAGS` and `umask 022`),
+    updater Go tests and vet, all 42 Node test files, all eight style/mode
+    combinations of `tests/thumbnail-replacement.sh`, plus eight-way
+    `tests/preview-pane.sh`, `tests/settings-and-menu.sh` and
+    `tests/live-refresh.sh`, and default `tests/tabs.sh`,
+    `tests/navigation.sh`, `tests/session.sh` and `tests/search.sh`. The new
+    test passed private headless Weston Wayland (`QT_QPA_PLATFORM=wayland`) in
+    `lithic/dark` and `material/dark` for both workspace and installed files
+    (`/tmp/opencode/wayland-a9575fe-*.log`), and an installed
+    `.nix-ryofiles/bin/ryofiles` smoke launch
+    (`/tmp/opencode/wayland-installed-a9575fe.log`) passed with
+    `Configuration Loaded`.
+  - Installed store path:
+    `/nix/store/icchvb78wfj9z5ya0pda0jvrnblxprpd-ryofiles-0.36.1` (linked from
+    `.nix-ryofiles` and `~/.local/bin/ryofiles`). No premade hand-test folder
+    per the 2026-12-25 maintainer request.
+
+- [ ] `ef3ef32` zoom with Ctrl+wheel in long folders
+  - Adds: `tests/CtrlWheelZoom.qml`, `tests/ctrl-wheel-zoom.sh`.
+  - Fork overlap: `AGENTS.md`, `CHANGELOG.md`, `quickshell/DetailsView.qml`,
+    `quickshell/MainWindow.qml`.
+  - Watch-out: compare fork listing scroll/zoom handlers and size ladder;
+    ensure Ctrl+wheel zooms when a view can scroll in that direction and
+    ordinary wheel scrolling is unchanged.
+
+- [ ] `8d0be1d` draw neutral glyphs when theme icons are missing
+  - Adds: `quickshell/icons/file.svg`, `folder.svg`, `link.svg`,
+    `quickshell/lib/icons.js`, `quickshell/lib/icons.test.mjs`,
+    `tests/IconFallback.qml`, `tests/icon-fallback.sh`.
+  - Fork overlap: `AGENTS.md`, `CHANGELOG.md`, `REUSE.toml`, `SECURITY.md`,
+    `quickshell/FilePreview.qml`, `quickshell/PreviewPane.qml`,
+    `quickshell/Singletons/Icons.qml`.
+  - Watch-out: compare fork icon lookup and fallback glyphs; preserve fork
+    artwork/licensing entries and valid thumbnail precedence.
+
+- [ ] `6f5b504` distinguish package-managed updates from opt-out
+  - Adds: `tests/UpdateInstallType.qml`, `tests/update-install-type.sh`,
+    `updater/info.go`, `updater/info_test.go`.
+  - Fork overlap: `AGENTS.md`, `CHANGELOG.md`, `POLICIES.md`, `SECURITY.md`,
+    `package.sh`, `quickshell/SettingsWindow.qml`,
+    `quickshell/Singletons/Updater.qml`, `quickshell/lib/update.js`,
+    `quickshell/lib/update.test.mjs`, `updater/main.go`, `updater/update.go`.
+  - Watch-out: compare fork Settings updater states and updater safety gates;
+    keep package-managed and explicit opt-out distinct without network checks
+    before classification.
+
+- [ ] `e745941` act on every drag-selected item
+  - Adds: `tests/DragSelectionActions.qml`,
+    `tests/drag-selection-actions.sh`.
+  - Fork overlap: `AGENTS.md`, `CHANGELOG.md`, `SECURITY.md`,
+    `quickshell/FileDrag.qml`, `quickshell/FileDropMenu.qml`,
+    `quickshell/MainWindow.qml`, `quickshell/TransferDialog.qml`,
+    `quickshell/lib/{clipboard,conflict,drop,operations,selection}.js`,
+    and their `quickshell/lib/*.test.mjs` tests.
+  - Watch-out: normalize array-like QML selection lists at property and
+    signal boundaries; preserve fork drag/drop and clipboard behavior.
+
+- [ ] `9eb8dae` open empty files with desktop handlers
+  - Adds: `backend/gio_command.go`, `backend/gio_command_test.go`,
+    `backend/mime_glob.go`, `backend/mime_glob_test.go`,
+    `backend/open_app.go`, `backend/open_app_test.go`,
+    `backend/xdg_data.go`, `backend/xdg_data_test.go`.
+  - Fork overlap: `AGENTS.md`, `CHANGELOG.md`, `SECURITY.md`,
+    `backend/{errors,errors_test,operations,tools,trash}.go`,
+    `docs/known-limitations.md`, `nix/package.nix`.
+  - Watch-out: compare fork file-open/stat guards and pinned tools; keep
+    sandboxed decoders, bounded mime lookups, GIO content-type checks and
+    desktop-entry guards.
+
+## fix/preservation-and-packaging plan
+
+Branch tip `dad9009`, based on the common ancestor `9b8983d`. It shares the
+first 5 commits listed in the `fix/bug-findings` Wave A plan (`7eda6b3`,
+`584f770`, `e368b3d`, `c6b525d`, `e2c27ad`) and then adds 10 unique commits
+after `e2c27ad`. It does not include the later `fix/bug-findings` commits
+`b57eea9` through `9eb8dae`. Port this branch after finishing
+`fix/bug-findings`, re-running the dry-run pre-check for each commit first
+because the fork head will have changed.
+
+- [ ] `88e1adf` reject non-UTF-8 names in backend paths and JSON
+  - Adds: `backend/filename_identity_test.go`, `backend/json_unicode.go`,
+    `backend/json_unicode_test.go`.
+  - Fork overlap: `backend/devices.go`, `backend/operations.go`,
+    `backend/paths.go`, `backend/protocol.go`, `backend/stat.go`,
+    `backend/thumbnails.go`, `backend/watch.go`. Also touches
+    `backend/fuzz_test.go`, `backend/trash_info.go`, `backend/userdirs.go`.
+  - Dry-run against current head: clean. Watch-out: compare how the fork
+    handles paths names and JSON replies across these files; add the shared
+    UTF-8 check without dropping any fork-specific path guards.
+
+- [ ] `ddc3673` expose ACL state and block permission edits
+  - Depends on `584f770` for `backend/acl.go`. Adds
+    `backend/copy_metadata_test.go`.
+  - Fork overlap: `backend/model.go`, `backend/stat.go`,
+    `quickshell/PropertiesDialog.qml`, plus `backend/permissions.go`,
+    `quickshell/lib/properties.js` and `properties.test.mjs`.
+  - Dry-run against current head: conflict in `backend/acl.go`,
+    `backend/permissions.go` and `backend/stat.go`. Watch-out: compare ACL
+    blocking with the fork's permission editor and keep symlink/Trash guards.
+
+- [ ] `1cf7937` keep literal escape text distinct in path display
+  - Fork overlap: `quickshell/ConflictDialog.qml`, `quickshell/lib/drop.js`,
+    `quickshell/lib/drop.test.mjs`. Also touches `quickshell/TransferDialog.qml`.
+  - Dry-run against current head: conflict in `ConflictDialog.qml` and
+    `drop.test.mjs`. Watch-out: check all fork path-display labels in conflict
+    and drop flows stay distinguishable from escape sequences.
+
+- [ ] `46cacf1` share entry validation for list and search
+  - Fork overlap: `quickshell/lib/protocol.js`.
+  - Dry-run against current head: conflict in `protocol.js`. Watch-out:
+    compare shared entry validation with the fork's protocol validator and
+    keep protocol-skew and unknown-field behavior compatible.
+
+- [ ] `39d54b1` update Go toolchain and module dependencies
+  - Touches only `backend/go.mod` and `backend/go.sum`.
+  - Dry-run against current head: clean; no fork overlap. Watch-out: compare
+    with the fork's module/toolchain versions and keep the stronger pinned
+    version instead of downgrading; run Go tests with the available toolchain.
+
+- [ ] `1b06e83` build local binaries as PIE with trimpath
+  - Touches `backend/ob016_test.go` and `run.sh`.
+  - Dry-run against current head: clean; no fork overlap. Watch-out: compare
+    with the fork's `run.sh` and `install.sh` build flags and keep Nix pinned
+    build behavior.
+
+- [ ] `3c974bb` split packaging and add the NixOS desktop build
+  - Adds: `nix/build-desktop.sh`, `nix/desktop.nix`,
+    `packaging/build-release.sh`, `packaging/make-source.sh`,
+    `packaging/staging.sh`, `tests/nix-desktop.sh`,
+    `tests/package-release.sh`.
+  - Fork overlap: `.github/workflows/release.yml`, `README.md`, `install.sh`,
+    `nix/package.nix`, `package.sh`. Also touches `tests/licensing.sh`.
+  - Dry-run against current head: conflict in `nix/package.nix` and
+    `package.sh`. Watch-out: the fork already has its own NixOS `install.sh`
+    and pinned `nix/package.nix`; compare both packaging flows and keep the
+    stronger pinned one without breaking the fork's launcher and desktop entry.
+
+- [ ] `2afd863` update docs for unsupported names and ACL rules
+  - Fork overlap: `AGENTS.md`, `POLICIES.md`.
+  - Dry-run against current head: conflict in both docs. Watch-out: adapt the
+    rules to the fork's docs and current-state sections; do not restore
+    `BUG_REPORT.md`.
+
+- [ ] `937c0bd` drop Qt.quit from the QML tests
+  - Fork overlap/touched tests: `tests/Conflict.qml`,
+    `tests/DesktopClipboard.qml`, `tests/DeviceMount.qml`,
+    `tests/LiveRefresh.qml`, `tests/PreviewPane.qml`, `tests/Search.qml`,
+    `tests/SettingsAndMenu.qml`, `tests/Tabs.qml`, plus
+    `tests/PermissionsEdit.qml` and `tests/Session.qml`.
+  - Dry-run against current head: clean. Watch-out: keep the fork's test
+    harness cleanup and silent-exit behavior intact.
+
+- [ ] `dad9009` cover file preservation and shared move modes
+  - Adds: `backend/transfer_permissions_test.go`, `tests/FilePreservation.qml`,
+    `tests/file-preservation.sh`.
+  - Dry-run against current head: clean; no fork overlap. Watch-out: run this
+    after the transfer/permission ports and adapt the new tests to the fork
+    harness; verify preservation modes and hard links on the installed app.
+
+## feature/phone-storage plan
+
+Branch tip `88c9db6`, based on `fix/bug-findings` at `9eb8dae`. It contains
+all 27 `fix/bug-findings` commits plus phone storage work. Port it after
+`fix/bug-findings` and `fix/preservation-and-packaging`.
+
+- [ ] `88c9db6` show and auto-mount phone storage in Devices (RF-QA-025)
+  - Adds: `backend/gvfs_devices.go`, `backend/gvfs_devices_test.go`,
+    `backend/gvfs_monitor.go`, `backend/gvfs_monitor_test.go`,
+    `backend/gvfs_volumes.go`, `backend/gvfs_volumes_test.go`,
+    `tests/DeviceGvfs.qml`, `tests/device-gvfs.sh`.
+  - Fork overlap: `AGENTS.md`, `CHANGELOG.md`, `SECURITY.md`,
+    `backend/device_actions.go`, `backend/devices.go`,
+    `backend/devices_test.go`, `backend/serve.go`,
+    `docs/hand-test-v1.0.0.md`, `docs/known-limitations.md`,
+    `quickshell/MainWindow.qml`, `quickshell/Sidebar.qml`,
+    `quickshell/Singletons/Backend.qml`, `quickshell/lib/protocol.js`,
+    `quickshell/lib/protocol.test.mjs`. Also modifies
+    `quickshell/lib/devices.test.mjs` and `BUG_REPORT.md`.
+  - Depends on the Wave C device ports: `c653a9b`, `15b66b2`, `d2036ed` and
+    `b5aef7f`.
+  - Watch-out: phone rows are read-only and must never offer block mount or
+    eject actions; adapt the Monitor/refresh flow to the fork's
+    `MainWindow.qml`, `Sidebar.qml` and `Backend.qml`. Drop the
+    `BUG_REPORT.md` changes; keep the pinned `gio` helper and bounded scans.
+
+- [ ] RF-QA-029 phone permanent delete (uncommitted working-tree changes)
+  - Source: `/home/ryoku/Projects/ryofiles-app-phone-storage` working tree;
+    branch tip is still `88c9db6` and these changes are not committed on any
+    ref. The local notes there say RF-QA-029 awaits maintainer hand testing.
+  - New files: `backend/gvfs_phone_path.go`, `backend/phone_delete.go`,
+    `backend/phone_delete_test.go`.
+  - Modified backend: `backend/errors.go`, `backend/errors_test.go`,
+    `backend/handler.go`, `backend/ob011_test.go`, `backend/obf1_test.go`,
+    `backend/operations.go`, `backend/serve.go`, `backend/trash.go`.
+  - Modified QML/tests: `quickshell/FileContextMenu.qml`,
+    `quickshell/MainWindow.qml`, `quickshell/OperationProgress.qml`,
+    `quickshell/lib/devices.js`, `devices.test.mjs`, `operations.js`,
+    `operations.test.mjs`, `progress.js`, `progress.test.mjs`,
+    `tests/DeviceGvfs.qml`, `tests/device-gvfs.sh`.
+  - Modified docs: `AGENTS.md`, `BUG_REPORT.md`, `CHANGELOG.md`,
+    `SECURITY.md`, `docs/known-limitations.md`.
+  - Watch-out: preserve this uncommitted work before touching the phone
+    worktree, port it after `88c9db6`, and drop `BUG_REPORT.md`. It adds
+    permanent delete with explicit confirmation, refuses ordinary Trash with
+    `trash_unsupported`, maps GIO's system-internal-mount refusal to the same
+    cause, verifies paths inside the phone storage root, prunes the clipboard
+    and never records Undo. Compare with the fork's delete confirmation,
+    clipboard pruning and operation progress code before porting.
+
+## feature/experimental-snapshot-helper plan
+
+Branch tip `d2b3e3a`, parent `e62f68c` (the fork tip). It is 1 commit ahead of
+the fork and does not exist in `fix/bug-findings`, the preservation branch, or
+the phone branch. Because it was based directly on the fork and not on the
+port branch, port it by cherry-pick after the other chains; merging it would
+roll back the port commits. Do not run its hand test until it is cherry-picked.
+
+- [ ] `d2b3e3a` add experimental fork-style snapshot helper
+  - Adds: `scripts/experimental-release.sh`, `tests/experimental-release.sh`.
+  - Modified docs: `CHANGELOG.md`, `README.md`.
+  - Behavior: builds `dist/ryofiles-<VERSION>.r<N>.tar.gz` with a `REVISION`
+    file and vendored Go modules without changing `VERSION`; `--push` creates
+    the `.rN` tag and a GitHub pre-release that the normal updater ignores.
+  - Conflict pre-check against current port head (`b3b47b5`): conflict only in
+    `CHANGELOG.md`; `README.md` and both new scripts/tests are additive. Re-run
+    after the remaining ports land and resolve the changelog line by hand.
+  - Hand-test guide exists at
+    `/home/ryoku/Projects/ryofiles-hand-tests/README.md` under
+    `d2b3e3a Experimental snapshot helper (separate branch)`. That file is
+    documentation only, not separate source work.
+  - Watch-out: test the script against a disposable remote and stub `gh` with
+    `tests/experimental-release.sh`; never push tags or releases unless the
+    maintainer asks. Preserve `VERSION` and the normal updater's ignoring of
+    `.rN` tags.
+
+## Conflict pre-check commands
+
+Run before each port and save the decision in the entry above:
+
+```sh
+base=$(git merge-base ryoku-dev/unstable-dev fix/bug-findings)
+git diff --name-only "$base"..ryoku-dev/unstable-dev | sort -u > /tmp/opencode/fork-files.txt
+git diff-tree --no-commit-id --name-status -r <upstream-sha>
+git merge-tree --write-tree --merge-base=<upstream-sha>^ HEAD <upstream-sha>
+```
+
+The dry run exits non-zero on conflict and prints the conflicted paths. Repeat
+it after each port so newly introduced prerequisite files are present for the
+next commit.
+
+## Private Wayland, install and environment notes
+
+- Private Wayland check at the time of writing:
+  - Headless Weston path used previously:
+    `/nix/store/gdwnms70r3rnpl3q3qxqicl3413yhi1m-weston-16.0.0/bin/weston`
+  - Start with a scratch runtime directory, for example
+    `weston --backend=headless --renderer=pixman --no-config --socket=wayland-port`,
+    then run the copied QML test or installed app with
+    `XDG_RUNTIME_DIR=<scratch> WAYLAND_DISPLAY=wayland-port QT_QPA_PLATFORM=wayland`
+    and `QT_QUICK_BACKEND=software`. Keep the log and check it does not say
+    `QT_QPA_PLATFORM is "offscreen"` and does contain the test's `passed` line.
+  - Fork runtime `RYOKU_QS` used for private runs:
+    `/nix/store/45zi170iry3a4m8jwhs87y7301zn242f-ryofiles-qs/bin/ryofiles-qs`.
+- Installed app: run `./install.sh` from the port worktree. On NixOS it builds
+  the flake package, updates `.nix-ryofiles` and the desktop entry;
+  `~/.local/bin/ryofiles` points at `.nix-ryofiles/bin/ryofiles`.
+- Go toolchain at the time of writing:
+  `/nix/store/1fng2iqlx5y8rqvhjp9203mymzyny6cz-go-1.27.3/bin` is not in the
+  default `PATH`; prepend it for `go test`/`go vet`.
+- Tests that need pinned `gio` can pass
+  `-X main.gioBin=/nix/store/cmzn9jsqdrm1y9ff9b2j65iy1dqzk7if-glib-2.88.3-bin/bin/gio`
+  through the test ldflags when the package pins are not already set.
+- Existing premade hand-test folders must not be removed without maintainer
+  approval. Use a new `/home/ryoku/Ryofiles-Port-<short>/` for each port.

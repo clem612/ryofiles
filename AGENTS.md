@@ -104,6 +104,42 @@ did not follow all of them.
 
 ## Current state of the Ryoku fork, 2026-12-26
 
+Upstream `a9575fe` (refresh previews when a file is replaced) is ported on
+`rebase/on-ryoku-dev-unstable-dev` and awaits maintainer approval.
+`backend/thumbnails.go` keys and validates cached previews with the full source
+stat identity (size, nanosecond mtime and ctime, device and inode), rejects
+legacy metadata without it, and invalidates every cached size for a refreshed
+source. `quickshell/lib/urls.js` adds `versionedFileUrl`; `Backend.qml` tracks
+per-key revisions and a reset epoch, keeps the fork's view-size cache and
+fallback paths, delivers `(file, version)`, and emits explicit invalidation and
+reset signals so listing tiles reload even when live refresh keeps identical
+row metadata. `PreviewPane.qml` and `FilePreview.qml` load versioned URLs, and
+`MainWindow.qml` reloads the open preview pane when Settings refreshes a
+preview or clears the cache. `tests/thumbnail-replacement.sh` and
+`tests/ThumbnailReplacement.qml` are adapted to the fork harness and cover
+rendered pixels in the preview pane and listing tile for live replacement,
+menu refresh, fresh process, individual refresh at the same cache path, cache
+clear, reselection, the later-timestamp control and a same-path cached image
+probe. `CHANGELOG.md`, `SECURITY.md`, `POLICIES.md`, `README.md` and `REBASE.md`
+are updated; `BUG_REPORT.md` stays absent.
+
+Verified with `gofmt`, focused and full backend Go tests (`-count=1`,
+`-count=1 -race`, `go vet` with `$RYOFILES_TEST_LDFLAGS` and `umask 022`),
+updater Go tests and vet, all 42 Node test files, all eight style/mode
+combinations of `tests/thumbnail-replacement.sh`, and `tests/preview-pane.sh`,
+`tests/settings-and-menu.sh`, `tests/live-refresh.sh` across all eight
+style/mode combinations, plus `tests/tabs.sh`, `tests/navigation.sh`,
+`tests/session.sh` and `tests/search.sh`. `./install.sh` rebuilt the workspace
+binaries and desktop entry; `nix build "path:$PWD#ryofiles" --out-link
+.nix-ryofiles` built
+`/nix/store/icchvb78wfj9z5ya0pda0jvrnblxprpd-ryofiles-0.36.1`. Private headless
+Weston Wayland runs of `tests/ThumbnailReplacement.qml` in `lithic/dark` and
+`material/dark` passed for both workspace and installed files, plus an
+installed `.nix-ryofiles/bin/ryofiles` smoke launch. Uncommitted; nothing
+pushed.
+
+## Current state of the Ryoku fork, 2026-12-26
+
 Upstream `b5aef7f` (hide /boot and /efi partitions from Devices) is ported on
 `rebase/on-ryoku-dev-unstable-dev` and awaits maintainer approval. A pre-port
 probe confirmed the fork did not already cover generic ext4 `/boot` or `/efi`

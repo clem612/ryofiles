@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Reload previews when a replaced image keeps the same size and timestamp.**
+  Cached previews now check the file's full identity, so a replacement with
+  identical length and nanosecond modification time gets a fresh thumbnail.
+  The window also reloads regenerated images even when the cache path stays
+  the same, and refreshing a preview or clearing the cache updates both the
+  open preview pane and listing thumbnails immediately.
 - **Hide /boot and /efi partitions from Devices while keeping eject safety
   checks intact.** Partitions mounted at `/boot` or `/efi` (including ext4
   partitions without a dedicated EFI partition type) and Extended Boot Loader

@@ -2651,6 +2651,38 @@ real `devices` wire probe, private headless Weston Wayland runs of
 `tests/DeviceBootFilter.qml` in `lithic/dark` and `material/dark` for workspace
 and installed files, and an installed `.nix-ryofiles/bin/ryofiles` smoke launch.
 
+## 2026-12-26 Verify full source identity for cached previews (a9575fe)
+
+`backend/thumbnails.go` now keys and validates cached PNGs with the full source
+stat identity: size, nanosecond modification and change times, device and
+inode. A same-size replacement with a preserved nanosecond mtime, whether
+rewritten in place or renamed over the path, gets a new cache entry, and
+legacy metadata without the full identity is rejected instead of trusted.
+`refreshThumbnail` invalidates all cached sizes for the replaced source. In
+QML, `quickshell/lib/urls.js` adds `versionedFileUrl`, and
+`quickshell/Singletons/Backend.qml` tracks a per-key revision and reset epoch
+so regenerated images reload even when the backend cache path stays the same.
+`quickshell/PreviewPane.qml` and `quickshell/FilePreview.qml` load the
+versioned URLs, and `quickshell/MainWindow.qml` reloads the open preview pane
+when Settings refreshes a preview or clears the cache. `Backend.qml` also
+emits explicit invalidation and reset signals handled by `FilePreview.qml`, so
+listing tiles reload even when live refresh keeps identical row metadata. The
+fork's view-size cache entries and fallback paths are preserved. No new path
+authority, decoder or network code is introduced.
+
+Verified with focused and full backend Go tests (`-count=1`, `-count=1 -race`,
+`go vet` with `$RYOFILES_TEST_LDFLAGS` and `umask 022`), updater Go tests and
+vet, all 42 Node test files, all eight style/mode combinations of
+`tests/thumbnail-replacement.sh`, `tests/preview-pane.sh`,
+`tests/settings-and-menu.sh`, `tests/live-refresh.sh`, `tests/tabs.sh`,
+`tests/navigation.sh`, `tests/session.sh` and `tests/search.sh`. The rebuilt
+local Nix package at
+`/nix/store/icchvb78wfj9z5ya0pda0jvrnblxprpd-ryofiles-0.36.1` passed private
+headless Weston Wayland runs of `tests/ThumbnailReplacement.qml` in
+`lithic/dark` and `material/dark` for both workspace and installed files, plus
+an installed `.nix-ryofiles/bin/ryofiles` smoke launch. No `BUG_REPORT.md`
+changes were added.
+
 ## Still open after the 2026-11-29 pass
 
 - inotify watches only the folder currently open (not Trash or subfolders);

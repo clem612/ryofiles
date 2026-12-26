@@ -4,6 +4,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"image"
 	"image/color"
@@ -16,16 +17,13 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"golang.org/x/image/bmp"
 )
 
 // testThumbMetadata is the source metadata a fresh cache entry carries.
 func testThumbMetadata(uri string, info os.FileInfo) map[string]string {
-	return map[string]string{
-		"Thumb::URI":            uri,
-		"Thumb::MTime":          strconv.FormatInt(info.ModTime().Unix(), 10),
-		"Thumb::Size":           strconv.FormatInt(info.Size(), 10),
-		"X-Ryofiles::MTimeNano": strconv.FormatInt(info.ModTime().UnixNano(), 10),
-	}
+	return sourceMetadata(uri, info)
 }
 
 // holdSlots takes every slot in one decoder pool and releases them when the
@@ -66,20 +64,156 @@ func TestFileURI(t *testing.T) {
 func TestThumbnailKeyIsStable(t *testing.T) {
 	path := "/home/clem/photo.png"
 	nano := int64(1700000000123456789)
-	if thumbnailKey(path, thumbnailSize, nano) != thumbnailKey(path, thumbnailSize, nano) {
+	id := sourceIdentity{Size: 100, MTimeNano: nano, CTimeNano: nano + 7, Dev: 5, Ino: 9}
+	if thumbnailKey(path, thumbnailSize, id) != thumbnailKey(path, thumbnailSize, id) {
 		t.Fatal("key is not stable")
 	}
-	if thumbnailKey(path, thumbnailSize, nano) == thumbnailKey("/home/clem/other.png", thumbnailSize, nano) {
+	if thumbnailKey(path, thumbnailSize, id) == thumbnailKey("/home/clem/other.png", thumbnailSize, id) {
 		t.Fatal("two files share a key")
 	}
-	if thumbnailKey(path, thumbnailSize, nano) == thumbnailKey(path, 288, nano) {
+	if thumbnailKey(path, thumbnailSize, id) == thumbnailKey(path, 288, id) {
 		t.Fatal("two sizes share a key")
 	}
-	if thumbnailKey(path, 288, nano) != thumbnailKey(path, 288, nano) {
+	if thumbnailKey(path, 288, id) != thumbnailKey(path, 288, id) {
 		t.Fatal("sized key is not stable")
 	}
-	if thumbnailKey(path, thumbnailSize, nano) == thumbnailKey(path, thumbnailSize, nano+1) {
-		t.Fatal("an edited source shares the key of the old state")
+	changes := map[string]sourceIdentity{
+		"size":  {Size: id.Size + 1, MTimeNano: id.MTimeNano, CTimeNano: id.CTimeNano, Dev: id.Dev, Ino: id.Ino},
+		"mtime": {Size: id.Size, MTimeNano: id.MTimeNano + 1, CTimeNano: id.CTimeNano, Dev: id.Dev, Ino: id.Ino},
+		"ctime": {Size: id.Size, MTimeNano: id.MTimeNano, CTimeNano: id.CTimeNano + 1, Dev: id.Dev, Ino: id.Ino},
+		"dev":   {Size: id.Size, MTimeNano: id.MTimeNano, CTimeNano: id.CTimeNano, Dev: id.Dev + 1, Ino: id.Ino},
+		"inode": {Size: id.Size, MTimeNano: id.MTimeNano, CTimeNano: id.CTimeNano, Dev: id.Dev, Ino: id.Ino + 1},
+	}
+	for name, changed := range changes {
+		if thumbnailKey(path, thumbnailSize, changed) == thumbnailKey(path, thumbnailSize, id) {
+			t.Errorf("a changed source %s shares the key of the old state", name)
+		}
+	}
+}
+
+// RF-QA-018: replacing an image with another of identical length and exact
+// modification time must invalidate the cached preview, both when the path is
+// rewritten in place and when a new inode is renamed over it.
+func TestReplacementWithSameSizeAndMtimeInvalidatesCache(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(dir, "cache"))
+	source := filepath.Join(dir, "photo.bmp")
+	stamp := time.Unix(1700000000, 123456789)
+
+	encodeBMP := func(tint color.RGBA) []byte {
+		t.Helper()
+		img := image.NewRGBA(image.Rect(0, 0, 16, 16))
+		for y := 0; y < 16; y++ {
+			for x := 0; x < 16; x++ {
+				img.Set(x, y, tint)
+			}
+		}
+		var buf bytes.Buffer
+		if err := bmp.Encode(&buf, img); err != nil {
+			t.Fatal(err)
+		}
+		return buf.Bytes()
+	}
+	orange := encodeBMP(color.RGBA{R: 255, G: 128, A: 255})
+	blue := encodeBMP(color.RGBA{B: 255, G: 128, A: 255})
+	if len(orange) != len(blue) {
+		t.Fatalf("fixtures differ in size: %d and %d", len(orange), len(blue))
+	}
+	writeSource := func(data []byte) {
+		t.Helper()
+		if err := os.WriteFile(source, data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(source, stamp, stamp); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	writeSource(orange)
+	before, err := os.Stat(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, apiErr := thumbnailFor(source, 64)
+	if apiErr != nil {
+		t.Fatal(apiErr)
+	}
+	checkTint(t, first.File, "orange")
+	firstIdentity := sourceIdentityOf(before)
+
+	// Rewrite in place with the same size and the exact same nanosecond mtime.
+	// Only the change time tells the two states apart.
+	time.Sleep(time.Millisecond)
+	writeSource(blue)
+	after, err := os.Stat(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Size() != before.Size() || !after.ModTime().Equal(before.ModTime()) {
+		t.Fatalf("replacement changed size or mtime: %v %v", after.Size(), after.ModTime())
+	}
+	if sourceIdentityOf(after) == firstIdentity {
+		t.Fatal("in-place replacement did not change the source identity")
+	}
+	second, apiErr := thumbnailFor(source, 64)
+	if apiErr != nil {
+		t.Fatal(apiErr)
+	}
+	if second.File == first.File {
+		t.Fatalf("replaced source reused the stale cache entry: %s", second.File)
+	}
+	checkTint(t, second.File, "blue")
+	again, apiErr := thumbnailFor(source, 64)
+	if apiErr != nil || again.File != second.File {
+		t.Fatalf("one replaced source state produced two entries: %+v %v", again, apiErr)
+	}
+
+	// Rename a new file with the same size and mtime over the source. The
+	// inode changes even though size and both timestamps are preserved.
+	temp := filepath.Join(dir, "replacement.bmp")
+	if err := os.WriteFile(temp, orange, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(temp, stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(temp, source); err != nil {
+		t.Fatal(err)
+	}
+	third, apiErr := thumbnailFor(source, 64)
+	if apiErr != nil {
+		t.Fatal(apiErr)
+	}
+	if third.File == second.File {
+		t.Fatalf("renamed replacement reused the stale cache entry: %s", third.File)
+	}
+	checkTint(t, third.File, "orange")
+}
+
+func checkTint(t *testing.T, file, want string) {
+	t.Helper()
+	data, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	img, err := png.Decode(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bounds := img.Bounds()
+	r, g, b, _ := img.At(bounds.Dx()/2, bounds.Dy()/2).RGBA()
+	red, green, blue := r>>8, g>>8, b>>8
+	switch want {
+	case "orange":
+		if !(red > 200 && green > 80 && blue < 60) {
+			t.Fatalf("thumbnail pixels = %d,%d,%d, want orange", red, green, blue)
+		}
+	case "blue":
+		if !(blue > 200 && green > 80 && red < 60) {
+			t.Fatalf("thumbnail pixels = %d,%d,%d, want blue", red, green, blue)
+		}
+	default:
+		t.Fatalf("unknown tint %q", want)
 	}
 }
 
@@ -308,13 +442,9 @@ func TestCachedThumbnailRejectsStaleAndForeignEntries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	key := thumbnailKey(source, thumbnailSize, info.ModTime().UnixNano())
+	key := thumbnailKey(source, thumbnailSize, sourceIdentityOf(info))
 	uri := fileURI(source)
-	meta := map[string]string{
-		"Thumb::URI":   uri,
-		"Thumb::MTime": strconv.FormatInt(info.ModTime().Unix(), 10),
-		"Thumb::Size":  strconv.FormatInt(info.Size(), 10),
-	}
+	meta := sourceMetadata(uri, info)
 	data, err := writePNGMetadata(tinyPNG, meta)
 	if err != nil {
 		t.Fatal(err)
@@ -325,6 +455,43 @@ func TestCachedThumbnailRejectsStaleAndForeignEntries(t *testing.T) {
 	}
 	if got, ok := cachedThumbnail(normal, key, uri, info); !ok || got != path {
 		t.Fatal("valid cache entry rejected")
+	}
+
+	// A cache entry written before full source identity was recorded is a
+	// miss, so an old stale entry cannot survive an upgrade.
+	legacy := map[string]string{
+		"Thumb::URI":   uri,
+		"Thumb::MTime": meta["Thumb::MTime"],
+		"Thumb::Size":  meta["Thumb::Size"],
+	}
+	legacyData, err := writePNGMetadata(tinyPNG, legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writePrivateFile(path, legacyData); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := cachedThumbnail(normal, key, uri, info); ok {
+		t.Fatal("legacy cache entry without source identity accepted")
+	}
+
+	// Each identity field is part of the truth check.
+	for _, field := range []string{
+		"X-Ryofiles::MTimeNano", "X-Ryofiles::CTimeNano",
+		"X-Ryofiles::Dev", "X-Ryofiles::Inode",
+	} {
+		changed := sourceMetadata(uri, info)
+		changed[field] = "999999999"
+		changedData, err := writePNGMetadata(tinyPNG, changed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := writePrivateFile(path, changedData); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := cachedThumbnail(normal, key, uri, info); ok {
+			t.Fatalf("cache entry with changed %s accepted", field)
+		}
 	}
 
 	meta["Thumb::MTime"] = "1"
@@ -454,7 +621,7 @@ func TestCacheHitDoesNotWaitForDecoderSlots(t *testing.T) {
 	if dirErr != nil {
 		t.Fatal(dirErr)
 	}
-	key := thumbnailKey(source, thumbnailSize, info.ModTime().UnixNano())
+	key := thumbnailKey(source, thumbnailSize, sourceIdentityOf(info))
 	data, err := writePNGMetadata(tinyPNG, testThumbMetadata(fileURI(source), info))
 	if err != nil {
 		t.Fatal(err)
@@ -551,7 +718,7 @@ func TestCancelledLeaderDoesNotWedgeThumbnailKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	thumbnailFlights.Lock()
-	_, stuck := thumbnailFlights.byKey[thumbnailKey(source, 64, info.ModTime().UnixNano())]
+	_, stuck := thumbnailFlights.byKey[thumbnailKey(source, 64, sourceIdentityOf(info))]
 	thumbnailFlights.Unlock()
 	if stuck {
 		t.Fatal("cancelled leader left a flight behind")
@@ -725,7 +892,7 @@ func TestBrokenVideoIsRecordedAsFailure(t *testing.T) {
 	if statErr != nil {
 		t.Fatal(statErr)
 	}
-	if !failRecorded(failed, thumbnailKey(source, 64, info.ModTime().UnixNano()), fileURI(source), info) {
+	if !failRecorded(failed, thumbnailKey(source, 64, sourceIdentityOf(info)), fileURI(source), info) {
 		t.Fatal("failure was not recorded")
 	}
 }
@@ -774,7 +941,7 @@ func TestRefreshThumbnailAndClearCache(t *testing.T) {
 	if dirErr != nil {
 		t.Fatal(dirErr)
 	}
-	failKey := thumbnailKey(target, 288, info.ModTime().UnixNano())
+	failKey := thumbnailKey(target, 288, sourceIdentityOf(info))
 	writeFailRecord(failed, failKey, fileURI(target), info)
 
 	if apiErr := refreshThumbnail(target); apiErr != nil {

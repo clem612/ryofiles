@@ -141,15 +141,44 @@ func removeLegacyCache(root string) {
 	}
 }
 
+// sourceIdentity is the stat state that ties a cache entry to one version of
+// a source file. Mtime and size alone are not enough: a replacement can keep
+// both, including the nanosecond mtime (RF-QA-018). The change time moves on
+// any content or metadata update, and the device and inode catch a new file
+// renamed over the old path.
+type sourceIdentity struct {
+	Size      int64
+	MTimeNano int64
+	CTimeNano int64
+	Dev       uint64
+	Ino       uint64
+}
+
+// sourceIdentityOf reads the fields used by the cache key and metadata from
+// the stat of an opened source handle.
+func sourceIdentityOf(info os.FileInfo) sourceIdentity {
+	id := sourceIdentity{
+		Size:      info.Size(),
+		MTimeNano: info.ModTime().UnixNano(),
+	}
+	if raw, ok := info.Sys().(*syscall.Stat_t); ok {
+		id.CTimeNano = int64(raw.Ctim.Sec)*1_000_000_000 + int64(raw.Ctim.Nsec)
+		id.Dev = uint64(raw.Dev)
+		id.Ino = uint64(raw.Ino)
+	}
+	return id
+}
+
 // thumbnailKey is the cache key for one source state and render size. The
-// source's modification time is part of the hash, so an edited file gets a
-// new entry name (OB-032): the old PNG stays untouched until the LRU or the
+// full source identity is part of the hash, so an edited or replaced file
+// gets a new entry name: the old PNG stays untouched until the LRU or the
 // byte cap prunes it, and a frontend that caches images by URL is handed a
 // different path and must load the new pixels. Non-default sizes add a
 // suffix, so a 288 px tile never reuses a 128 px PNG.
-func thumbnailKey(path string, size int, mtimeNano int64) string {
+func thumbnailKey(path string, size int, id sourceIdentity) string {
 	// "own": those made before kept small pictures blown up
-	sum := md5.Sum([]byte(fmt.Sprintf("%s-%d-own", fileURI(path), mtimeNano)))
+	sum := md5.Sum([]byte(fmt.Sprintf("%s-%d-%d-%d-%d-%d-own",
+		fileURI(path), id.Size, id.MTimeNano, id.CTimeNano, id.Dev, id.Ino)))
 	key := hex.EncodeToString(sum[:])
 	if size == thumbnailSize {
 		return key
@@ -282,7 +311,7 @@ func thumbnailForContext(ctx context.Context, path string, size int) (ThumbnailR
 	if size > thumbnailMaxSize {
 		normal = viewDir(normal)
 	}
-	key := thumbnailKey(clean, size, info.ModTime().UnixNano())
+	key := thumbnailKey(clean, size, sourceIdentityOf(info))
 	uri := fileURI(clean)
 
 	// Single flight: every tile asking for the same file waits on one render.
@@ -375,18 +404,20 @@ func openCacheEntry(root, key string) (*os.File, os.FileInfo, bool) {
 
 // cacheMetadataMatches checks the metadata that ties a cached PNG to the
 // source file. Seconds are in the spec, but two same-size edits in one second
-// would otherwise keep showing the old pixels. New entries also carry the
-// nanosecond value; older entries without it are still accepted.
+// would otherwise keep showing the old pixels. Entries also carry the full
+// source identity; older entries without it are rejected so a stale cache
+// entry written before this check cannot survive an upgrade.
 func cacheMetadataMatches(meta map[string]string, uri string, info os.FileInfo) bool {
+	id := sourceIdentityOf(info)
 	mtime := strconv.FormatInt(info.ModTime().Unix(), 10)
 	size := strconv.FormatInt(info.Size(), 10)
 	if !metadataMatches(meta, uri, mtime, size) {
 		return false
 	}
-	if nano, ok := meta["X-Ryofiles::MTimeNano"]; ok && nano != strconv.FormatInt(info.ModTime().UnixNano(), 10) {
-		return false
-	}
-	return true
+	return meta["X-Ryofiles::MTimeNano"] == strconv.FormatInt(id.MTimeNano, 10) &&
+		meta["X-Ryofiles::CTimeNano"] == strconv.FormatInt(id.CTimeNano, 10) &&
+		meta["X-Ryofiles::Dev"] == strconv.FormatUint(id.Dev, 10) &&
+		meta["X-Ryofiles::Inode"] == strconv.FormatUint(id.Ino, 10)
 }
 
 // cacheEntry is one opened cache PNG: its path, the stat from the opened
@@ -596,13 +627,18 @@ func renderSandbox(ctx context.Context, source string, info os.FileInfo, decoder
 	return ThumbnailResult{Path: source, File: target}, nil
 }
 
-// sourceMetadata is the spec metadata that ties a cache entry to its source.
+// sourceMetadata is the spec metadata plus the full source identity that ties
+// a cache entry to its source.
 func sourceMetadata(uri string, info os.FileInfo) map[string]string {
+	id := sourceIdentityOf(info)
 	return map[string]string{
 		"Thumb::URI":            uri,
 		"Thumb::MTime":          strconv.FormatInt(info.ModTime().Unix(), 10),
 		"Thumb::Size":           strconv.FormatInt(info.Size(), 10),
-		"X-Ryofiles::MTimeNano": strconv.FormatInt(info.ModTime().UnixNano(), 10),
+		"X-Ryofiles::MTimeNano": strconv.FormatInt(id.MTimeNano, 10),
+		"X-Ryofiles::CTimeNano": strconv.FormatInt(id.CTimeNano, 10),
+		"X-Ryofiles::Dev":       strconv.FormatUint(id.Dev, 10),
+		"X-Ryofiles::Inode":     strconv.FormatUint(id.Ino, 10),
 	}
 }
 
@@ -779,7 +815,7 @@ func refreshThumbnail(path string) *APIError {
 	if dirErr != nil {
 		return dirErr
 	}
-	prefix := thumbnailKey(clean, thumbnailSize, info.ModTime().UnixNano())
+	prefix := thumbnailKey(clean, thumbnailSize, sourceIdentityOf(info))
 	for _, dir := range []string{normal, viewDir(normal), failed} {
 		limits, _ := limitsOf(dir)
 		for _, file := range scanCacheDir(dir) {

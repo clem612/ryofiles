@@ -63,6 +63,7 @@ Item {
     readonly property bool folder: pane.single && pane.entry.kind === "dir"
 
     property string previewFile: ""
+    property string previewRevision: ""
     // the tile's own picture, until the right one is there
     property string standIn: ""
     property var media: null
@@ -179,6 +180,7 @@ Item {
         }
         if (pane.wide) pane.standIn = Backend.largest(pane.path);
         pane.previewFile = "";
+        pane.previewRevision = "";
         pane.requestPage();
         // Read path and entry directly: derived bindings such as single and
         // hasPreview can still be stale while a change handler is running.
@@ -187,9 +189,10 @@ Item {
             return;
         const ticket = { dead: false };
         pane._thumbTicket = ticket;
-        Backend.thumbnail(pane.path, pane.previewSize, 0, function (file) {
+        Backend.thumbnail(pane.path, pane.previewSize, 0, function (file, version) {
             if (ticket.dead) return;
             pane.previewFile = file || "";
+            pane.previewRevision = file ? (version || "") : "";
         });
     }
 
@@ -284,7 +287,10 @@ Item {
                     objectName: "previewImage"
                     anchors.fill: parent
                     readonly property string file: pane.previewFile || (pane.hasPreview ? pane.standIn : "")
-                    source: file !== "" ? Urls.fileUrl(file) : ""
+                    source: file !== ""
+                        ? Urls.versionedFileUrl(file,
+                            pane.previewFile !== "" ? pane.previewRevision : "")
+                        : ""
                     corner: 8
                     asked: pane.previewFile !== "" ? Backend.pixels(pane.previewSize) : 0
                     backing: small ? Tone.plate : "transparent"

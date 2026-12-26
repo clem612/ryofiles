@@ -45,6 +45,7 @@ Item {
     // A local copy of the decoded file. The shared map is not observed, so a
     // callback or the cache seeds this property instead of a live binding.
     property string previewFile: ""
+    property string previewRevision: ""
     // the backend could not make a picture of it
     property bool failed: false
     // Use the image already on the tile while a drag snapshot is rendering.
@@ -80,13 +81,23 @@ Item {
     // binding has settled during a delegate reuse.
     function syncFromCache() {
         const key = preview.keyFor(preview.modelData, preview.pictureSize);
-        preview.previewFile = key && Backend.thumbnails[key]
-            ? Backend.thumbnails[key] : "";
+        const file = key && Backend.thumbnails[key] ? Backend.thumbnails[key] : "";
+        preview.previewFile = file;
+        preview.previewRevision = file && preview.modelData
+            ? Backend.thumbnailVersion(preview.modelData.path, preview.pictureSize) : "";
     }
 
     function reloadFromCache() {
         preview.cancelRequest();
         preview.syncFromCache();
+    }
+
+    // An invalidated cache entry may keep the same row metadata, so the
+    // delegate must reload even when modelData and thumbKey do not change.
+    function refreshFromCache() {
+        preview.failed = false;
+        preview.reloadFromCache();
+        if (preview.eligible && preview.previewFile === "") thumbRequest.restart();
     }
 
     function cancelRequest() {
@@ -99,6 +110,7 @@ Item {
         requestedPath = "";
         requestedSize = 0;
         preview.previewFile = "";
+        preview.previewRevision = "";
     }
 
     // Fast scrolling creates and destroys many delegates. A short debounce
@@ -117,11 +129,12 @@ Item {
             // Only own the request when this delegate actually sent it. A
             // view-driven prefetch may already be warming the same tile, and
             // the callback still fires when this request merely joins it.
-            const sent = Backend.thumbnail(path, size, preview.priority, function (file) {
+            const sent = Backend.thumbnail(path, size, preview.priority, function (file, version) {
                 if (ticket.dead || preview.thumbKey !== ticket.key) return;
                 // dropped with everything else, but it is still wanted here
                 if (file === undefined) { if (preview.live) thumbRequest.restart(); return; }
                 preview.previewFile = file || "";
+                preview.previewRevision = file ? (version || "") : "";
                 preview.failed = !file;
             });
             if (!sent) return;
@@ -144,6 +157,13 @@ Item {
     Connections {
         target: Backend
         function onChanged(paths) { if (preview.modelData && (!paths || paths[preview.modelData.path])) preview.again(); }
+        function onThumbnailInvalidated(path) {
+            if (preview.modelData && preview.modelData.path === path)
+                preview.again();
+        }
+        function onThumbnailsReset() {
+            preview.again();
+        }
     }
     // Scrolling into range and a view size change both need a fresh request
     // for the current size.
@@ -154,21 +174,22 @@ Item {
         }
         if (preview.previewFile === "") thumbRequest.restart();
     }
-    onThumbKeyChanged: {
-        preview.reloadFromCache();
-        if (preview.eligible && preview.previewFile === "") thumbRequest.restart();
-    }
+    onThumbKeyChanged: preview.refreshFromCache()
     Component.onDestruction: preview.cancelRequest()
 
     Print {
         id: generated
+        objectName: "filePreviewImage"
         readonly property real wide: Math.min(preview.width, preview.height * (ratio || 1.35))
         anchors.centerIn: parent
         width: preview.rich ? preview.width : Math.round(wide)
         height: preview.rich ? preview.height : Math.round(wide / (ratio || 1.35))
         // a stand-in is there in the frame that shows the tile
         asynchronous: preview.standIn === ""
-        source: preview.needsGenerated ? Urls.fileUrl(preview.previewFile || preview._until) : ""
+        source: preview.needsGenerated
+            ? Urls.versionedFileUrl(preview.previewFile || preview._until,
+                preview.previewFile !== "" ? preview.previewRevision : "")
+            : ""
         corner: preview.corner
         backing: Tone.plate
         asked: preview.previewFile !== "" ? Backend.pixels(preview.pictureSize) : 0
@@ -184,6 +205,7 @@ Item {
             if (status === Image.Error && preview.modelData && preview.previewFile !== "") {
                 Backend.forgetThumbnail(preview.modelData.path, preview.pictureSize);
                 preview.previewFile = "";
+                preview.previewRevision = "";
                 thumbRequest.restart();
             }
         }
