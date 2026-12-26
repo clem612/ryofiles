@@ -237,7 +237,8 @@ ShellRoot {
                     const held = item(0), goal = item(2);
                     mousePress(held, held.width / 2, held.height / 2);
                     mouseMove(held, held.width / 2 + 24, held.height / 2, 10, Qt.LeftButton);
-                    Backend.dirChanged(folder, ["new"], true, false);
+                    Backend.dirChanged(folder, ["new"], true, false, false, main._watchedId, false);
+                    verify(main.liveRefreshPending, "the listing saw the change during the drag");
                     wait(500);
                     verify(held.transfer.active, "a change in the folder does not end a drag");
                     mouseMove(goal, goal.width / 2, goal.height / 2, 10, Qt.LeftButton);

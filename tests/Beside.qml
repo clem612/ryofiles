@@ -115,7 +115,12 @@ ShellRoot {
                 wait(1100);
                 keyClick(Qt.Key_Delete);
                 tryVerify(() => asks.visible);
-                verify(asks.fieldLabel.includes("c.txt"), asks.fieldLabel);
+                const paths = findChild(asks, "confirmationPaths");
+                compare(asks.paths.length, 1);
+                compare(asks.paths[0], home + "/B/c.txt");
+                tryVerify(() => paths.visible && paths.count === 1
+                    && paths.height > 0 && paths.itemAtIndex(0) !== null);
+                compare(paths.itemAtIndex(0).text, home + "/B/c.txt");
                 keyClick(Qt.Key_Escape);
                 tryVerify(() => !asks.visible);
                 verify(pane.activeFocus);
