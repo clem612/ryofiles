@@ -129,7 +129,16 @@ installed build with isolated temporary config and cache showed the fixture
 listing and search with no QML errors; screenshots and logs are
 `/tmp/opencode/port-2afd863-live-{listing,search}.png` and
 `/tmp/opencode/port-2afd863-live.log`. The app closed cleanly, the fixture was
-removed and the real session stayed untouched.
+removed and the real session stayed untouched. A targeted live test
+(`/tmp/opencode/port-2afd863-targeted-live.sh`) then verified on the real
+desktop with isolated state that a raw non-UTF-8 filename triggers the
+skipped-name warning without being listed, an ACL-protected file's Properties
+stays read-only with the ACL cause, Rename gives distinct titles for a literal
+`L\u200b.txt` and a filename containing a real U+200B zero-width space and
+renames each exactly on disk, and Trash with an unsupported name warns while
+disabled toolbar and context-menu Empty Trash clicks change nothing. Screenshots
+are `/tmp/opencode/port-2afd863-targeted-*.png`; the log is
+`/tmp/opencode/port-2afd863-targeted.log`.
 
 ## Current state of the Ryoku fork, 2026-12-26
 
@@ -172,8 +181,18 @@ cache and fixture confirmed the listing showed `notes.txt`, the orange/blue
 colours, and search for `deep` found `deep.txt` with no QML errors. Screenshots
 and log: `/tmp/opencode/port-3c974bb-live-{listing,search}.png` and
 `/tmp/opencode/port-3c974bb-live.log`. The test app closed cleanly, the
-disposable fixture was removed and the real session stayed untouched. No
-functional or security compromise was made; the only adaptation is keeping the
+disposable fixture was removed and the real session stayed untouched. A
+targeted live test (`/tmp/opencode/port-3c974bb-targeted-live.sh`) passed the
+`./nix/build-desktop.sh --dry-run` guard, confirmed packaged QML matches
+`quickshell/` and packaged binaries are DYN PIE, staged a package with
+`./package.sh --destdir ... --prefix /opt/ryofiles`, verified `./install.sh`
+wrote only scratch-home FHS artifacts while the real launcher and desktop
+entry stayed unchanged, and ran the staged package launcher on the desktop
+with isolated state (packaged QML loaded, fixture listed with a 256x256
+thumbnail, `deep-file` found by search, clean close and log). Evidence:
+`/tmp/opencode/port-3c974bb-targeted-{listing,search}.png` and
+`/tmp/opencode/port-3c974bb-targeted.log`. No functional or security
+compromise was made; the only adaptation is keeping the
 checkout's locked Quickshell instead of the running generation's older 0.3.0
 so the fork's existing QML loads cleanly. `CHANGELOG.md`, `SECURITY.md`,
 `AGENTS.md` and `REBASE.md` are updated. Committed locally; nothing pushed.
@@ -202,10 +221,17 @@ confirmed the fixture listing showed `notes.txt`, the orange/blue `sample.png`
 thumbnail and `sub`, wrote a 128x96 cached PNG with the expected pixel
 colours, and search for `deep` found `deep.txt`, with no QML errors. The test
 app closed cleanly, the disposable fixture was removed and the real session
-stayed untouched. No functional or security compromise was made. There is no
-user-visible change, so `CHANGELOG.md` needs no entry; `SECURITY.md`,
-`AGENTS.md` and `REBASE.md` are updated. Committed locally; nothing was
-pushed.
+stayed untouched. A targeted live test
+(`/tmp/opencode/port-1b06e83-targeted-live.sh`) launched the checkout through
+`run.sh` and confirmed both rebuilt local binaries are DYN PIE with
+`-buildmode=pie -trimpath` and no checkout or `/home/ryoku` path in `strings`;
+the running window's backend executable was the checkout's
+`backend/ryofiles-backend`, the UI listed the fixture and found `deep-local`
+by search, and the app closed cleanly with a clean log. Evidence:
+`/tmp/opencode/port-1b06e83-targeted-*`. No functional or security compromise
+was made. There is no user-visible change, so `CHANGELOG.md` needs no entry;
+`SECURITY.md`, `AGENTS.md` and `REBASE.md` are updated. Committed locally;
+nothing was pushed.
 
 ## Current state of the Ryoku fork, 2026-12-26
 
@@ -231,7 +257,14 @@ temporary config and cache confirmed the fixture listing showed the
 `sample.png` orange/blue thumbnail, wrote a 256x192 cached PNG with the
 expected pixel colours, and recursive search found the nested file, with no
 QML errors. The test app closed cleanly, the disposable fixture was removed
-and the real session stayed untouched. No functional or security compromise
+and the real session stayed untouched. A targeted live test
+(`/tmp/opencode/port-39d54b1-targeted-live.sh`) confirmed the packaged backend
+reports `go1.26.10`, `golang.org/x/image v0.49.0` and
+`golang.org/x/sys v0.51.0`, decoded the lossless WebP fixture to a 256x256
+cached PNG with the expected orange top and blue bottom visible on the
+desktop, and showed an externally created `zebra-refresh.txt` through inotify
+live refresh, then closed cleanly with a clean log. Evidence:
+`/tmp/opencode/port-39d54b1-targeted-*`. No functional or security compromise
 was made. There is no user-visible change, so `CHANGELOG.md` needs no entry;
 `SECURITY.md`, `AGENTS.md` and `REBASE.md` are updated. Committed locally;
 nothing was pushed.
@@ -262,10 +295,16 @@ packaged configuration. The rebuilt Nix package is
 with isolated temporary config and cache confirmed the fixture listing and
 recursive search for `report` returned `deep-report.md` and `top-report.txt`
 with no QML errors. The test app closed cleanly, the disposable fixture was
-removed and the previous desktop clipboard was restored. No functional or
-security compromise was made; there is no user-visible or security behavior
-change. `AGENTS.md` and `REBASE.md` are updated. Committed locally; nothing
-was pushed.
+removed and the previous desktop clipboard was restored. A targeted live test
+(`/tmp/opencode/port-46cacf1-targeted-live.sh`) searched the fixture for
+`target`, found root `root-target.txt` and nested
+`alpha/beta/deep-target.txt`, and confirmed the nested result shows relative
+folder `alpha/beta` in both Tiles and List, then closed cleanly with a clean
+log. Evidence: `/tmp/opencode/port-46cacf1-targeted-{grid,list}.png` and
+`/tmp/opencode/port-46cacf1-targeted.log`. No functional or security
+compromise was made; there is no user-visible or security behavior change.
+`AGENTS.md` and `REBASE.md` are updated. Committed locally; nothing was
+pushed.
 
 ## Current state of the Ryoku fork, 2026-12-26
 

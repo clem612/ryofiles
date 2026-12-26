@@ -1114,9 +1114,16 @@ run, install and live desktop hand test before approval.
     listing and recursive search for `report` returned `deep-report.md` and
     `top-report.txt` with no QML errors. The test app closed cleanly, the
     disposable fixture was removed and the previous desktop clipboard was
-    restored. No premade hand-test folder per the 2026-12-25 maintainer
-    request. Committed locally on 2026-12-26 after maintainer approval;
-    nothing was pushed.
+    restored. Targeted live hand test on 2026-12-26
+    (`/tmp/opencode/port-46cacf1-targeted-live.sh`) with isolated temporary
+    config and cache searched the fixture for `target`, found both root
+    `root-target.txt` and nested `alpha/beta/deep-target.txt`, and confirmed
+    the nested result shows relative folder `alpha/beta` in both Tiles
+    (`/tmp/opencode/port-46cacf1-targeted-grid.png`) and List
+    (`/tmp/opencode/port-46cacf1-targeted-list.png`), then closed cleanly
+    with a clean log (`/tmp/opencode/port-46cacf1-targeted.log`). No premade
+    hand-test folder per the 2026-12-25 maintainer request. Committed locally
+    on 2026-12-26 after maintainer approval; nothing was pushed.
 
 - [x] `39d54b1` update Go toolchain and module dependencies
   - Touches `backend/go.mod` and `backend/go.sum`; also needed the fork's
@@ -1150,9 +1157,21 @@ run, install and live desktop hand test before approval.
     no QML errors. Screenshots and log:
     `/tmp/opencode/port-39d54b1-live-{listing,thumbnail,search}.png` and
     `/tmp/opencode/port-39d54b1-live.log`. The test app closed cleanly, the
-    disposable fixture was removed and the real session stayed untouched. No
-    premade hand-test folder per the 2026-12-25 maintainer request. Committed
-    locally on 2026-12-26 after maintainer approval; nothing was pushed.
+    disposable fixture was removed and the real session stayed untouched.
+    Targeted live hand test on 2026-12-26
+    (`/tmp/opencode/port-39d54b1-targeted-live.sh`) confirmed the packaged
+    backend reports `go1.26.10`, `golang.org/x/image v0.49.0` and
+    `golang.org/x/sys v0.51.0`; on the desktop with isolated state the
+    lossless WebP fixture decoded to a 256x256 cached PNG with the expected
+    orange top and blue bottom (7,443 orange and 7,415 blue pixels in the
+    window screenshot `/tmp/opencode/port-39d54b1-targeted-listing.png`), and
+    an externally created `zebra-refresh.txt` appeared through inotify live
+    refresh (`/tmp/opencode/port-39d54b1-targeted-refresh.png`). Evidence:
+    `/tmp/opencode/port-39d54b1-targeted-{backend,updater}-buildinfo.txt` and
+    `/tmp/opencode/port-39d54b1-targeted.log`. The app closed cleanly and the
+    fixture was cleaned. No premade hand-test folder per the 2026-12-25
+    maintainer request. Committed locally on 2026-12-26 after maintainer
+    approval; nothing was pushed.
 
 - [x] `1b06e83` build local binaries as PIE with trimpath
   - Touches `backend/ob016_test.go` and `run.sh`; no fork overlap.
@@ -1181,9 +1200,21 @@ run, install and live desktop hand test before approval.
     found `deep.txt` with no QML errors. Screenshots and log:
     `/tmp/opencode/port-1b06e83-live-{listing,search}.png` and
     `/tmp/opencode/port-1b06e83-live.log`. The test app closed cleanly, the
-    disposable fixture was removed and the real session stayed untouched. No
-    premade hand-test folder per the 2026-12-25 maintainer request. Committed
-    locally on 2026-12-26 after maintainer approval; nothing was pushed.
+    disposable fixture was removed and the real session stayed untouched.
+    Targeted live hand test on 2026-12-26
+    (`/tmp/opencode/port-1b06e83-targeted-live.sh`) launched the checkout
+    through `run.sh` with isolated state and confirmed both rebuilt local
+    binaries (`backend/ryofiles-backend` and `updater/ryofiles-updater`) are
+    DYN PIE executables with `build -buildmode=pie` and
+    `build -trimpath=true`, and contain no checkout or `/home/ryoku` path in
+    `strings`. The running window was served by the checkout's
+    `backend/ryofiles-backend` executable, listed the fixture
+    (`/tmp/opencode/port-1b06e83-targeted-listing.png`) and found `deep-local`
+    through the search bar
+    (`/tmp/opencode/port-1b06e83-targeted-search.png`), then closed cleanly
+    with a clean log (`/tmp/opencode/port-1b06e83-targeted.log`). No premade
+    hand-test folder per the 2026-12-25 maintainer request. Committed locally
+    on 2026-12-26 after maintainer approval; nothing was pushed.
 
 - [x] `3c974bb` split packaging and add the NixOS desktop build
   - Adds: `nix/build-desktop.sh`, `nix/desktop.nix`,
@@ -1234,8 +1265,23 @@ run, install and live desktop hand test before approval.
     found `deep.txt` with no QML errors. Screenshots and log:
     `/tmp/opencode/port-3c974bb-live-{listing,search}.png` and
     `/tmp/opencode/port-3c974bb-live.log`. The app closed cleanly, the
-    disposable fixture was removed and the real session stayed untouched. No
-    premade hand-test folder per the 2026-12-25 maintainer request.
+    disposable fixture was removed and the real session stayed untouched.
+    Targeted live hand test on 2026-12-26
+    (`/tmp/opencode/port-3c974bb-targeted-live.sh`) passed the
+    `./nix/build-desktop.sh --dry-run` guard (already built), confirmed
+    packaged QML matches `quickshell/` and packaged backend and updater are
+    DYN PIE, and staged `./package.sh --destdir ... --prefix /opt/ryofiles`
+    with launcher, desktop entry, licenses, QML and PIE binaries.
+    `./install.sh` in a scratch `HOME`/`XDG_DATA_HOME` wrote the FHS
+    lock-helper symlink and desktop entry without changing the real
+    `~/.local/bin/ryofiles` or real desktop entry. The staged package launcher
+    ran on the desktop with isolated config and cache (pinned `RYOKU_QS` and
+    `RYOKU_FLOCK`), loaded its packaged QML, listed the fixture with a 256x256
+    thumbnail (`/tmp/opencode/port-3c974bb-targeted-listing.png`) and found
+    `deep-file` by search
+    (`/tmp/opencode/port-3c974bb-targeted-search.png`), then closed cleanly
+    with a clean log (`/tmp/opencode/port-3c974bb-targeted.log`). No premade
+    hand-test folder per the 2026-12-25 maintainer request.
 
 - [ ] `2afd863` update docs for unsupported names and ACL rules
   - Fork overlap: `AGENTS.md`, `POLICIES.md`.
@@ -1267,7 +1313,22 @@ run, install and live desktop hand test before approval.
     fixture listing and search with no QML errors
     (`/tmp/opencode/port-2afd863-live-{listing,search}.png` and
     `/tmp/opencode/port-2afd863-live.log`); the app closed cleanly and the
-    disposable fixture was removed.
+    disposable fixture was removed. A targeted live hand test on 2026-12-26
+    (`/tmp/opencode/port-2afd863-targeted-live.sh`) drove the installed app on
+    the Ryoku desktop with isolated temporary config and cache: a raw non-UTF-8
+    filename was omitted from the listing with the skipped-entry warning
+    (`/tmp/opencode/port-2afd863-targeted-warning.png`); an ACL-protected
+    file's Properties stayed read-only and named the ACL cause
+    (`/tmp/opencode/port-2afd863-targeted-acl-properties.png`); Rename showed
+    distinct titles for a literal `L\u200b.txt` and a filename containing a
+    real U+200B zero-width space, and each renamed to the exact typed name on
+    disk
+    (`/tmp/opencode/port-2afd863-targeted-rename-{literal,real}-dialog.png`,
+    `/tmp/opencode/port-2afd863-targeted-after-real-rename.png`); and Trash
+    containing an unsupported name showed the warning while disabled toolbar
+    and context-menu Empty Trash clicks did nothing and left Trash unchanged
+    (`/tmp/opencode/port-2afd863-targeted-trash*.png`). The app closed cleanly
+    with a clean log (`/tmp/opencode/port-2afd863-targeted.log`).
 
 - [ ] `937c0bd` drop Qt.quit from the QML tests
   - Fork overlap/touched tests: `tests/Conflict.qml`,

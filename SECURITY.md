@@ -3046,8 +3046,16 @@ cached PNG with expected pixel colours, plus recursive search finding the
 nested file, with no QML errors. Screenshots and log:
 `/tmp/opencode/port-39d54b1-live-{listing,thumbnail,search}.png` and
 `/tmp/opencode/port-39d54b1-live.log`. The test app closed cleanly, the
-disposable fixture was removed and the real session stayed untouched.
-Committed locally on 2026-12-26 after maintainer approval; nothing was pushed.
+disposable fixture was removed and the real session stayed untouched. A
+targeted live hand test on 2026-12-26
+(`/tmp/opencode/port-39d54b1-targeted-live.sh`) confirmed the packaged backend
+reports `go1.26.10`, `golang.org/x/image v0.49.0` and
+`golang.org/x/sys v0.51.0`; the lossless WebP fixture decoded to a 256x256
+cached PNG with expected orange top and blue bottom pixels visible on the
+desktop, and an externally created `zebra-refresh.txt` appeared via inotify
+live refresh. The app closed cleanly with a clean log; evidence is
+`/tmp/opencode/port-39d54b1-targeted-*`. Committed locally on 2026-12-26 after
+maintainer approval; nothing was pushed.
 
 ## 2026-12-26 Build local binaries as PIE with trimpath (1b06e83)
 
@@ -3079,8 +3087,16 @@ and cache confirmed the fixture listing showed `notes.txt`, the orange/blue
 pixel colours, and search for `deep` found `deep.txt`, with no QML errors.
 Screenshots and log: `/tmp/opencode/port-1b06e83-live-{listing,search}.png`
 and `/tmp/opencode/port-1b06e83-live.log`. The test app closed cleanly, the
-disposable fixture was removed and the real session stayed untouched.
-Committed locally on 2026-12-26 after maintainer approval; nothing was pushed.
+disposable fixture was removed and the real session stayed untouched. A
+targeted live hand test on 2026-12-26
+(`/tmp/opencode/port-1b06e83-targeted-live.sh`) launched the checkout through
+`run.sh` and confirmed both rebuilt local binaries are DYN PIE with
+`build -buildmode=pie` and `build -trimpath=true`, with no checkout or
+`/home/ryoku` path in `strings`. The running window's backend executable was
+the checkout's `backend/ryofiles-backend`; the UI listed the fixture, found
+`deep-local` by search, and closed cleanly with a clean log. Evidence is
+`/tmp/opencode/port-1b06e83-targeted-*`. Committed locally on 2026-12-26 after
+maintainer approval; nothing was pushed.
 
 ## 2026-12-26 Split packaging and add the NixOS desktop build (3c974bb)
 
@@ -3125,7 +3141,18 @@ showed `notes.txt`, the orange/blue `sample.png` thumbnail and `sub`, wrote a
 `deep.txt` with no QML errors. Screenshots and log:
 `/tmp/opencode/port-3c974bb-live-{listing,search}.png` and
 `/tmp/opencode/port-3c974bb-live.log`. The test app closed cleanly, the
-disposable fixture was removed and the real session stayed untouched.
+disposable fixture was removed and the real session stayed untouched. A
+targeted live hand test on 2026-12-26
+(`/tmp/opencode/port-3c974bb-targeted-live.sh`) passed the
+`./nix/build-desktop.sh --dry-run` guard, confirmed packaged QML matches
+`quickshell/` and packaged binaries are DYN PIE, staged the split package with
+`./package.sh --destdir ... --prefix /opt/ryofiles`, and verified
+`./install.sh` wrote only scratch-home FHS artifacts while the real launcher
+and desktop entry stayed unchanged. The staged package launcher ran on the
+desktop with isolated config and cache, loaded its packaged QML, listed the
+fixture with a 256x256 thumbnail, found `deep-file` by search, and closed
+cleanly with a clean log. Evidence is
+`/tmp/opencode/port-3c974bb-targeted-*`.
 
 ## 2026-12-26 Update docs for unsupported names and ACL rules (2afd863)
 
@@ -3158,7 +3185,16 @@ the installed build with isolated temporary config and cache showed the
 fixture listing and search with no QML errors; screenshots and logs:
 `/tmp/opencode/port-2afd863-live-{listing,search}.png` and
 `/tmp/opencode/port-2afd863-live.log`. The app closed cleanly, the fixture was
-removed and the real session stayed untouched.
+removed and the real session stayed untouched. A targeted live hand test on
+2026-12-26 (`/tmp/opencode/port-2afd863-targeted-live.sh`) verified on the
+desktop with isolated config and cache that a raw non-UTF-8 filename is
+omitted from the listing with the skipped-entry warning, an ACL-protected
+file's Properties stays read-only with the ACL cause shown, Rename gives
+distinct titles for a literal `L\u200b.txt` and a filename containing a real
+U+200B zero-width space and renames each exactly on disk, and Trash with an
+unsupported name shows the warning while disabled toolbar and context-menu
+Empty Trash clicks change nothing. The app closed cleanly with a clean log;
+evidence is `/tmp/opencode/port-2afd863-targeted-*`.
 
 ## Still open after the 2026-11-29 pass
 
