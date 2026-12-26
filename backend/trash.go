@@ -6,8 +6,6 @@ package main
 import (
 	"context"
 	"errors"
-	"os"
-	"os/exec"
 	"time"
 )
 
@@ -19,10 +17,7 @@ const emptyTimeout = time.Hour
 // OB-018: gioBin lives in tools.go with the other pinned binaries, so a
 // planted PATH entry cannot supply gio in the unsandboxed parent.
 func runGio(ctx context.Context, args ...string) error {
-	cmd := exec.CommandContext(ctx, gioBin, args...)
-	if lock, ok := ctx.Value(gioLock{}).(*os.File); ok {
-		cmd.ExtraFiles = []*os.File{lock}
-	}
+	var extraEnv []string
 	if len(args) > 0 && args[0] == "trash" {
 		// A relative XDG_DATA_HOME can otherwise make GIO trash into the
 		// working directory. Give only this child the directory we browse.
@@ -30,9 +25,9 @@ func runGio(ctx context.Context, args ...string) error {
 		if err != nil {
 			return err
 		}
-		cmd.Env = append(cmd.Environ(), "XDG_DATA_HOME="+trashBaseDir(files))
+		extraEnv = append(extraEnv, "XDG_DATA_HOME="+trashBaseDir(files))
 	}
-	return cmd.Run()
+	return runGioCommand(ctx, extraEnv, args...)
 }
 
 // gioLock is the context key of a job's lock. gio holds it too: if this process

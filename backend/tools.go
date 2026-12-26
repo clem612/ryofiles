@@ -26,6 +26,10 @@ var (
 	// Ghostscript makes PDFs smaller. It is not a dependency of the package, so
 	// the Nix build leaves this path, which does not exist there.
 	gsBin = "/usr/bin/gs"
+	// xdg-terminal-exec lets gio launch Terminal=true desktop apps without a
+	// shell. It is prepended to gio's PATH for open and launch only; stores
+	// without it fall back to gio's built-in terminal list. Tests replace it.
+	terminalExecBin = "/usr/bin/xdg-terminal-exec"
 	// lsblkBin is pinned like the sandbox binaries. Tests replace it to
 	// exercise failure paths.
 	lsblkBin = "/usr/bin/lsblk"

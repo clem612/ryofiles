@@ -104,6 +104,44 @@ did not follow all of them.
 
 ## Current state of the Ryoku fork, 2026-12-26
 
+Upstream `9eb8dae` (open empty files with desktop handlers) is committed
+locally on `rebase/on-ryoku-dev-unstable-dev` after maintainer approval and
+no functional compromise. `backend/operations.go` accepts the
+zero-byte probe as a regular file while keeping the fork's desktop-entry and
+GIO guards, and the new `backend/open_app.go`, `backend/mime_glob.go`,
+`backend/xdg_data.go` and `backend/gio_command.go` implement the
+`application/x-zerosize` handler preference, bounded shared-mime-info
+extension fallback, validated desktop lookup, fixed-argv `gio launch`, pinned
+`xdg-terminal-exec` `PATH` handling, bounded stderr capture and pinned open
+messages (`msgNoDefaultApp`, `msgOpenAppMissing`, `msgOpenTerminal`,
+`msgOpenFailed`). `nix/package.nix` pins `xdg-terminal-exec`; `tools.go` adds
+`terminalExecBin`; `trash.go` routes GIO calls through `runGioCommand`;
+`docs/known-limitations.md` is updated. The fork already opens regular and
+empty files by double-click through `MainWindow.activateEntry`, so upstream's
+`Files.activates(kind)` gate fix from RF-QA-028 was not needed and was not
+added; the adapted `tests/DoubleClickOpen.qml` and
+`tests/double-click-open.sh` cover the guarded open path with
+`Config.setOpenHere(false)` in List, Grid, Details, modifier double-clicks,
+folders, folder links and file links. `tests/keyboard.sh` now uses a non-empty
+`notes.txt` so its mock `gio open` test does not enter the zero-size handler
+path. `BUG_REPORT.md` stays absent. All backend Go tests (`-count=1`,
+`-count=1 -race`, `go vet` with `$RYOFILES_TEST_LDFLAGS` and `umask 022`),
+updater Go tests and vet, all 43 Node tests, all eight style/mode offscreen
+runs of `tests/double-click-open.sh`, and the broader offscreen QML batch
+(including `keyboard` after the fixture change) passed; `archive.sh` could not
+run because `bsdtar` is not installed. Private headless Weston Wayland runs
+passed in `lithic/dark` and `material/dark` for workspace and installed QML,
+the installed backend wire probe opened empty and non-empty files through the
+configured fixtures, and the installed launcher smoke launch loaded the
+packaged configuration. The rebuilt Nix package is
+`/nix/store/bbz39hnk25wrm36fpjkxw9q2cjafji8m-ryofiles-0.36.1`, linked from
+`.nix-ryofiles` and `~/.local/bin/ryofiles`, with the desktop entry targeting
+that launcher. No functional or security compromise was made.
+`CHANGELOG.md`, `docs/known-limitations.md`, `SECURITY.md` and `REBASE.md` are
+updated. Committed locally; nothing was pushed.
+
+## Current state of the Ryoku fork, 2026-12-26
+
 Upstream `e745941` (act on every drag-selected item) is committed locally on
 `rebase/on-ryoku-dev-unstable-dev` after maintainer approval and no functional
 compromise.

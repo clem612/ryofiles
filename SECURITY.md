@@ -2796,6 +2796,67 @@ launcher smoke launch passed. The rebuilt local Nix package is at
 `/nix/store/in1kxck5764avyjzpa7ks96pqxn8bxa1-ryofiles-0.36.1`. No
 `BUG_REPORT.md` changes were added.
 
+## 2026-12-26 Open empty files with desktop handlers (9eb8dae)
+
+`backend/operations.go` in the fork now ports upstream `9eb8dae` while
+keeping the fork's existing guards. A zero-byte header probe is accepted as a
+regular empty file, and the desktop extension, header-marker and GIO
+content-type checks still run before anything is opened. When GIO reports
+`application/x-zerosize`, `backend/open_app.go` asks pinned `gio mime` for the
+desktop's empty-file handler and launches it with fixed argv
+`gio launch -- <desktop> <file>`. If no empty-file handler is set,
+`backend/mime_glob.go` and `backend/xdg_data.go` resolve the extension through
+shared-mime-info `globs2` and `aliases` under the XDG data directories with
+bounded reads, then launch that type's default app; extensions mapped to a
+desktop type are still refused. Desktop IDs are validated (`.desktop` suffix,
+at most 1024 bytes, no separators, controls or NUL), and the matching desktop
+file is found with regular-file checks and a bounded XDG directory walk.
+`backend/gio_command.go` prepends only the pinned `xdg-terminal-exec`
+directory to `PATH` for `gio open` and `gio launch`, so `Terminal=true` apps
+open in the desktop terminal without a shell. It captures stderr with a 16 KiB
+cap, drains it in the background so a launched child inheriting stderr cannot
+block the backend, and waits at most 100 ms for a diagnostic on failure. Open
+failures map to the pinned `msgNoDefaultApp`, `msgOpenAppMissing`,
+`msgOpenTerminal` and `msgOpenFailed` messages without exposing paths or raw
+helper stderr. The Nix package pins `xdg-terminal-exec` at link time. No
+network code, new path authority, decoder or sandbox change is introduced.
+
+The fork already opened regular and empty files on double-click through
+`MainWindow.activateEntry`, so upstream's `Files.activates(kind)` gate fix from
+the RF-QA-028 work was not added. The new `tests/DoubleClickOpen.qml` and
+`tests/double-click-open.sh` are adapted to the fork and turn off the fork's
+default in-app `Config.openHere` path so they exercise the guarded backend
+`stat` and `open` path across List, Grid and Details, modifier double-clicks,
+folders, folder links and file links. `tests/keyboard.sh` now writes a
+non-empty `notes.txt` because its mock `gio open` expects a plain text file
+rather than the new zero-size handler path. `BUG_REPORT.md` stays absent.
+
+Verified with `backend/open_app_test.go`, `backend/mime_glob_test.go`,
+`backend/gio_command_test.go` and `backend/xdg_data_test.go`, including real
+pinned-GIO tests for default lookup, preferring a configured
+`application/x-zerosize` handler over the extension default, extension
+fallback and a `Terminal=true` entry through a fake terminal executor. Backend
+Go tests (`-count=1`, `-count=1 -race`, `go vet` with `$RYOFILES_TEST_LDFLAGS`
+and `umask 022`), updater Go tests and vet, and all 43 Node test files passed.
+All eight style and mode combinations of `tests/double-click-open.sh` passed
+offscreen. The broader offscreen QML batch passed, including `keyboard` after
+the fixture change; `archive.sh` could not run because `bsdtar` is not
+installed in this environment. Private headless Weston Wayland runs of
+`tests/double-click-open.sh` passed in `lithic/dark` and `material/dark` for
+both workspace and installed QML
+(`/tmp/opencode/wayland-9eb8dae-dco-{ws,inst}-{lithic,material}-dark.log`).
+The rebuilt Nix package at
+`/nix/store/bbz39hnk25wrm36fpjkxw9q2cjafji8m-ryofiles-0.36.1` passed its
+package checks and `diff -rq` matched `quickshell/`. An installed-backend wire
+probe opened an empty `.txt` through a configured `application/x-zerosize`
+fixture and a non-empty `.txt` through `text/plain`; the empty-file handler
+ran and the text handler did not run for the empty file
+(`/tmp/opencode/port-9eb8dae-installed-probe.log`). An installed
+`.nix-ryofiles/bin/ryofiles` smoke launch passed with `Configuration Loaded`
+under private Wayland (`/tmp/opencode/wayland-installed-9eb8dae-smoke.log`).
+Approved by the maintainer and committed locally on
+`rebase/on-ryoku-dev-unstable-dev`; nothing was pushed.
+
 ## Still open after the 2026-11-29 pass
 
 - inotify watches only the folder currently open (not Trash or subfolders);

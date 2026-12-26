@@ -20,6 +20,7 @@
   libarchive,
   gitMinimal,
   glib,
+  xdg-terminal-exec,
   bash,
   coreutils,
   gnugrep,
@@ -44,6 +45,7 @@ let
   bsdcat = lib.getExe' libarchive "bsdcat";
   git = lib.getExe' gitMinimal "git";
   gio = lib.getExe' glib "gio";
+  terminalExec = lib.getExe xdg-terminal-exec;
 
   # qs with Ryoku's QML modules on the import path. The launcher uses it, and
   # the dev shell hands it to run.sh as RYOKU_QS.
@@ -100,6 +102,7 @@ let
       "-X ${pkg}.bsdcatBin=${bsdcat}"
       "-X ${pkg}.gitBin=${git}"
       "-X ${pkg}.gioBin=${gio}"
+      "-X ${pkg}.terminalExecBin=${terminalExec}"
       "-X ${pkg}.lsblkBin=${lsblk}"
       "-X ${pkg}.udisksctlBin=${udisksctl}"
       "-X ${pkg}.sandboxClosure=${closure}/store-paths"

@@ -372,6 +372,17 @@ func trashEntryWithHistory(ctx context.Context, path string, h *historyGuard) (s
 	return trashed, nil
 }
 
+// openTargetInfo is a verified file path plus the content type that decides how
+// it is opened. emptyFile is set when GIO called the file
+// application/x-zerosize; extensionType holds the type resolved from the
+// filename, if any, for the fallback when no zero-size handler is configured.
+type openTargetInfo struct {
+	path          string
+	contentType   string
+	emptyFile     bool
+	extensionType string
+}
+
 // unsafeToOpen returns the path GIO should actually open, or the reason the
 // path cannot be verified. Only a verified safe path may be handed to GIO:
 // the string returned on failure must never be opened downstream.
@@ -382,30 +393,30 @@ var openCheckedFile = func(ctx context.Context, name string, flag int, perm os.F
 	return os.OpenFile(name, flag, perm)
 }
 
-func unsafeToOpen(ctx context.Context, path string) (string, *APIError) {
-	refuse := func() (string, *APIError) {
-		return "", apiError(errBadTarget, msgCannotCheck)
+func inspectOpenTarget(ctx context.Context, path string) (openTargetInfo, *APIError) {
+	refuse := func() (openTargetInfo, *APIError) {
+		return openTargetInfo{}, apiError(errBadTarget, msgCannotCheck)
 	}
 	clean, pathErr := expandPath(path)
 	if pathErr != nil {
 		return refuse()
 	}
 	if hasDesktopExtension(clean) {
-		return "", apiError(errUnsafeFile, msgUnsafeDesktop)
+		return openTargetInfo{}, apiError(errUnsafeFile, msgUnsafeDesktop)
 	}
 	resolved, linkErr := filepath.EvalSymlinks(clean)
 	if linkErr != nil {
 		return refuse()
 	}
 	if hasDesktopExtension(resolved) {
-		return "", apiError(errUnsafeFile, msgUnsafeDesktop)
+		return openTargetInfo{}, apiError(errUnsafeFile, msgUnsafeDesktop)
 	}
 	info, err := os.Lstat(resolved)
 	if err != nil || !info.Mode().IsRegular() {
 		return refuse()
 	}
 	if err := ctx.Err(); err != nil {
-		return "", apiError(errCancelled, msgCancelled)
+		return openTargetInfo{}, apiError(errCancelled, msgCancelled)
 	}
 	file, err := openCheckedFile(ctx, resolved, os.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
 	if err != nil {
@@ -418,10 +429,10 @@ func unsafeToOpen(ctx context.Context, path string) (string, *APIError) {
 		return refuse()
 	}
 	if err := ctx.Err(); err != nil {
-		return "", apiError(errCancelled, msgCancelled)
+		return openTargetInfo{}, apiError(errCancelled, msgCancelled)
 	}
 	if hasDesktopMarker(buf[:n]) {
-		return "", apiError(errUnsafeFile, msgUnsafeDesktop)
+		return openTargetInfo{}, apiError(errUnsafeFile, msgUnsafeDesktop)
 	}
 	// The last word is GIO's: it is the type `gio open` will act on. A query
 	// that fails or times out refuses the open rather than guessing.
@@ -429,14 +440,30 @@ func unsafeToOpen(ctx context.Context, path string) (string, *APIError) {
 	contentType, err := gioContentType(ctx, resolved)
 	if err != nil {
 		if ctx.Err() != nil {
-			return "", apiError(errCancelled, msgCancelled)
+			return openTargetInfo{}, apiError(errCancelled, msgCancelled)
 		}
 		return refuse()
 	}
 	if desktopContentTypes[contentType] {
-		return "", apiError(errUnsafeFile, msgUnsafeDesktop)
+		return openTargetInfo{}, apiError(errUnsafeFile, msgUnsafeDesktop)
 	}
-	return resolved, nil
+	target := openTargetInfo{path: resolved, contentType: contentType}
+	if contentType == zeroSizeContentType {
+		target.emptyFile = true
+		target.extensionType = extensionContentType(filepath.Base(resolved))
+		if target.extensionType != "" && desktopContentTypes[target.extensionType] {
+			return openTargetInfo{}, apiError(errUnsafeFile, msgUnsafeDesktop)
+		}
+	}
+	return target, nil
+}
+
+func unsafeToOpen(ctx context.Context, path string) (string, *APIError) {
+	target, apiErr := inspectOpenTarget(ctx, path)
+	if apiErr != nil {
+		return "", apiErr
+	}
+	return target.path, nil
 }
 
 func openEntry(ctx context.Context, path string) *APIError {
@@ -456,16 +483,19 @@ func openEntry(ctx context.Context, path string) *APIError {
 	// so it goes straight to GIO; the content guard is only for files.
 	if info, err := os.Stat(clean); err == nil && info.IsDir() {
 		if err := gioRunner(timed, "open", "--", clean); err != nil {
-			return gioError(timed, err)
+			return openGioError(timed, err)
 		}
 		return nil
 	}
-	openPath, apiErr := unsafeToOpen(timed, clean)
+	target, apiErr := inspectOpenTarget(timed, clean)
 	if apiErr != nil {
 		return apiErr
 	}
-	if err := gioRunner(timed, "open", "--", openPath); err != nil {
-		return gioError(timed, err)
+	if target.emptyFile {
+		return openEmptyFile(timed, target)
+	}
+	if err := gioRunner(timed, "open", "--", target.path); err != nil {
+		return openGioError(timed, err)
 	}
 	return nil
 }

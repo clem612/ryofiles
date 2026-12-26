@@ -151,8 +151,12 @@ than fixed ad hoc.
   unmounted or ejected, eject refuses internal drives, and boot, swap,
   encrypted and kernel volume members are hidden. Unmounted partitions on the
   disk holding the running system are hidden.
-- There is no default-handler integration through `mimeapps.list`, no
-  Terminal Here action and no drag to the dock.
+- There is no default-handler chooser or editor for `mimeapps.list`, no
+  Terminal Here action and no drag to the dock. Opening uses the desktop's
+  configured default handler; for empty files it prefers the configured
+  empty-file handler as GNOME Files does, then the type resolved from the
+  extension. Terminal apps open through `xdg-terminal-exec`; without a helper
+  the notice says the app needs a terminal.
 - The date in many new names is the day a file was changed, not the day a photo
   was taken. A pattern that takes very long to match holds the window up.
 - Live folder icons need a per-user launcher, `jq` and the optional

@@ -12,7 +12,8 @@ chmod 700 "$scratch/runtime"
 docs="$scratch/home/Documents"
 mkdir -p "$scratch/config/ryofiles"
 printf '{"version":1,"activeTabId":1,"tabs":[{"id":1,"path":"%s","history":["%s"],"historyIndex":0}]}\n' "$docs" "$docs" > "$scratch/config/ryofiles/session.json"
-touch "$docs"/{item\ 1,item\ 2,item\ 10,notes.txt}
+touch "$docs"/{item\ 1,item\ 2,item\ 10}
+printf 'note body\n' > "$docs/notes.txt"
 touch -d '3 days ago' "$docs/item 2"
 touch -d '30 days ago' "$docs/item 1"
 printf inside > "$docs/alpha/inside.txt"

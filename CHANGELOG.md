@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Open empty files with your default app and explain when opening fails.**
+  A newly created empty text file now opens in the app the desktop uses for
+  empty files, or in the app configured for the file's extension when no
+  empty-file app is set, instead of failing as an unknown zero-byte file.
+  Apps that run in a terminal, such as Neovim, now open in the desktop's
+  terminal instead of being refused. When no app is set, the configured app
+  is missing, no terminal is available, or the app cannot start, the notice
+  names the cause instead of a generic operation failure.
 - **Act on every item in a drag selection.** Drag-selecting several files and
   then using Delete, Move to Trash, Copy, Cut, drag-to-move, Properties or
   Restore now acts on the whole selected group instead of only one item.

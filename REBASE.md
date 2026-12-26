@@ -7,6 +7,36 @@ Last updated: 2026-12-26
 - Common ancestor for all tracked branches: `9b8983d`
 - Nothing pushed. Commit only after maintainer approval.
 
+## 9eb8dae open empty files with desktop handlers, 2026-12-26
+
+Approved by the maintainer and committed locally on 2026-12-26. The fork
+already opens regular and empty files on double-click
+through `MainWindow.activateEntry`, so upstream's `Files.activates(kind)` gate
+fix from the RF-QA-028 work was not added. `tests/DoubleClickOpen.qml` and
+`tests/double-click-open.sh` are adapted to the fork with
+`Config.setOpenHere(false)` so they exercise the guarded backend open path;
+`tests/keyboard.sh` now uses a non-empty `notes.txt` fixture because its mock
+`gio open` test does not cover the new zero-size handler path. `BUG_REPORT.md`
+stays absent.
+
+Verification: backend Go tests (`-count=1`, `-count=1 -race`, `go vet` with
+`$RYOFILES_TEST_LDFLAGS` and `umask 022`), updater Go tests and vet, all 43
+Node test files, all eight offscreen style/mode runs of
+`tests/double-click-open.sh`, and the broader offscreen QML batch passed;
+`tests/archive.sh` could not run because `bsdtar` is not installed. Private
+headless Weston Wayland runs passed in `lithic/dark` and `material/dark` for
+workspace and installed QML
+(`/tmp/opencode/wayland-9eb8dae-dco-{ws,inst}-{lithic,material}-dark.log`).
+The rebuilt package at
+`/nix/store/bbz39hnk25wrm36fpjkxw9q2cjafji8m-ryofiles-0.36.1` passed its
+package checks (`diff -rq` clean against `quickshell/`), an installed-backend
+wire probe opened an empty file through an `application/x-zerosize` fixture
+and a non-empty file through `text/plain`, and an installed launcher smoke
+launch passed under private Wayland
+(`/tmp/opencode/wayland-installed-9eb8dae-smoke.log`). The desktop entry and
+`~/.local/bin/ryofiles` point at the package launcher. No premade hand-test
+folder was created per the 2026-12-25 maintainer request.
+
 ## Home and preview follow-up, 2026-12-26
 
 This local correction to `1a23a0f` is separate from upstream `8d0be1d`.
@@ -62,7 +92,7 @@ Verified live and committed locally at `f1081a2`. The next upstream port remains
 
 | Source branch | Tip | Unique work to port | State |
 |---|---|---|---|
-| `fix/bug-findings` | `9eb8dae` | 27 commits after the common ancestor. 26 committed on the port branch and `9eb8dae` remaining. RF-QA-028 is separate uncommitted work in its worktree. | Active plan below |
+| `fix/bug-findings` | `9eb8dae` | All 27 commits after the common ancestor are committed on the port branch. RF-QA-028 is separate uncommitted work in its worktree; the fork needed only the adapted test. | Complete |
 | `fix/preservation-and-packaging` | `dad9009` | 10 unique commits after shared `e2c27ad`; the shared first 5 commits are in the `fix/bug-findings` Wave A plan | Separate plan below |
 | `feature/phone-storage` | `88c9db6` | RF-QA-025 commit `88c9db6` plus uncommitted RF-QA-029 changes in its worktree | Separate plan below |
 | `feature/experimental-snapshot-helper` | `d2b3e3a` | 1 commit on top of `e62f68c` adding the experimental release helper; neither upstream nor the fork contains it | Separate plan below |
@@ -190,6 +220,11 @@ the upstream branch, the fork, or any tracked plan branch.
   restoring upstream QML blindly. Adapt the new QML test and shell driver to
   the fork's layout and harness (`MainWindow.qml` tabs, `Paper`/`FindBar`,
   pinned fake `gio`) and run the full port checklist.
+- Fork port status: the adapted `tests/DoubleClickOpen.qml` and
+  `tests/double-click-open.sh` are in the verified `9eb8dae` port above. The
+  `files.js` change is not needed in the fork because it has no
+  `activates(kind)` gate; `MainWindow.activateEntry` already handles regular
+  and empty files.
 
 ## fix/bug-findings remaining plan (upstream chronological order)
 
@@ -801,6 +836,35 @@ the per-commit checklist.
   - Watch-out: compare fork file-open/stat guards and pinned tools; keep
     sandboxed decoders, bounded mime lookups, GIO content-type checks and
     desktop-entry guards.
+  - Approved and committed locally on 2026-12-26. Added the backend files
+    above and updated backend errors,
+    tools, trash, `nix/package.nix` and `docs/known-limitations.md`.
+    `tests/DoubleClickOpen.qml` and `tests/double-click-open.sh` were adapted
+    to the fork with `Config.setOpenHere(false)`; `tests/keyboard.sh` uses a
+    non-empty `notes.txt`. The fork already opens regular and empty files on
+    double-click through `MainWindow.activateEntry`, so the RF-QA-028
+    `Files.activates(kind)` fix was not ported.
+  - Verified on 2026-12-26: backend Go tests (`-count=1`, `-count=1 -race`,
+    `go vet` with `$RYOFILES_TEST_LDFLAGS` and `umask 022`), updater Go tests
+    and vet, all 43 Node test files, all eight style/mode combinations of
+    `tests/double-click-open.sh`, the broader offscreen QML batch (`keyboard`
+    passed after the fixture change; `archive.sh` could not run because
+    `bsdtar` is not installed), private headless Weston Wayland runs in
+    `lithic/dark` and `material/dark` for workspace and installed QML
+    (`/tmp/opencode/wayland-9eb8dae-dco-{ws,inst}-{lithic,material}-dark.log`),
+    an installed-backend wire probe for empty and non-empty files, and an
+    installed launcher smoke launch
+    (`/tmp/opencode/wayland-installed-9eb8dae-smoke.log`).
+  - No functional or security compromise was made. Fork adaptations were the
+    existing `MainWindow.activateEntry` double-click path, the adapted
+    double-click and keyboard tests, and omitting the fork-absent
+    `BUG_REPORT.md`.
+  - Installed store path:
+    `/nix/store/bbz39hnk25wrm36fpjkxw9q2cjafji8m-ryofiles-0.36.1` (linked
+    from `.nix-ryofiles` and `~/.local/bin/ryofiles`; the desktop entry
+    targets that launcher because `/etc/NIXOS` is absent and `./install.sh`
+    took its non-NixOS branch). No premade hand-test folder per the 2026-12-25
+    maintainer request.
 
 ## fix/preservation-and-packaging plan
 
