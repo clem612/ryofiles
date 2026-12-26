@@ -104,8 +104,27 @@ did not follow all of them.
 
 ## Current state of the Ryoku fork, 2026-12-26
 
-Upstream `ef3ef32` (zoom with Ctrl+wheel in long folders) is ported on
-`rebase/on-ryoku-dev-unstable-dev` and awaits maintainer approval.
+The maintainer approved the local port of `8d0be1d` (RF-QA-022) on
+`rebase/on-ryoku-dev-unstable-dev`. Nothing was pushed. The original fork
+already draws folder covers, text pages and thumbnails. A minimal theme
+left shortcut badges and temporary drag images empty. The shared icon
+resolver now uses three bundled SVGs as a last resort. Both preview
+components remain unchanged.
+
+`tests/icon-fallback.sh` failed on `8e99627` and passed in all eight style and
+mode combinations on source and installed files, offscreen and on private
+Wayland. The installed launcher opened the verified package. The backend,
+race, isolation, updater, vet and 43 Node tests passed. See the
+[`8d0be1d` entry in Wave D](REBASE.md#wave-d-previews-zoom-icons-updates-drag-selection-and-opening-files)
+for the package and logs. The style gate passed with the test language
+index. Two older tests need separate updates for the directory watch
+signal and the list of paths in the Trash confirmation dialog.
+The next upstream change is `6f5b504`.
+
+## Current state of the Ryoku fork, 2026-12-26
+
+The maintainer approved upstream `ef3ef32` (zoom with Ctrl+wheel in long
+folders), committed locally as `8e99627` on `rebase/on-ryoku-dev-unstable-dev`.
 `quickshell/DetailsView.qml` adds `sizeWheelEnabled`, a `sizeWheel` signal and
 a Ctrl+wheel `WheelHandler` on its scrolling `ListView`, wired in
 `quickshell/MainWindow.qml` to the shared `listingPane.applySizeWheelDelta`

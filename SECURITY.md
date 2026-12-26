@@ -2709,6 +2709,23 @@ headless Weston Wayland runs of `tests/CtrlWheelZoom.qml` in `lithic/dark` and
 `.nix-ryofiles/bin/ryofiles` smoke launch. No `BUG_REPORT.md` changes were
 added.
 
+## 2026-12-26 Keep shortcuts identifiable with missing theme icons (RF-QA-022)
+
+`quickshell/Singletons/Icons.qml` uses `lib/icons.js` for both lookup and
+availability checks. A missing theme entry can select only the bundled
+`file.svg`, `folder.svg` or `link.svg` from the trusted QML tree. The resolver
+accepts explicit paths and file URLs as before. An `image://icon/` value
+supplies only an index key. Inherited properties, relative paths and
+non-string index values cannot supply an icon. The fork keeps its existing
+thumbnail, folder cover and text rendering paths. This adds no decoder or
+backend operation.
+
+`quickshell/lib/icons.test.mjs` covers lookup order and malformed entries.
+`tests/icon-fallback.sh` exercises shortcuts, a damaged image, drag snapshots
+and a valid thumbnail through two theme changes. All eight style and mode
+combinations passed offscreen and on private Wayland for the source and
+installed package. The full backend suite and `TestSandboxIsolation` passed.
+
 ## Still open after the 2026-11-29 pass
 
 - inotify watches only the folder currently open (not Trash or subfolders);

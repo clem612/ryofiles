@@ -54,6 +54,10 @@ lies the user has no way to detect.
   refresh fix, issue #9, and the same-size same-mtime replacement fix,
   RF-QA-018). A regenerated image must also get a new frontend URL even when
   its backend cache path stayed the same.
+- Shortcuts keep their link badge even when the theme lacks an emblem.
+  Reloading the theme may change that badge and the temporary drag icon.
+  The folder cover, text page and valid thumbnail keep their own artwork
+  (RF-QA-022).
 - Details discards metadata when the listing changes. A reply belongs to
   its original listing and path. Unreadable entries keep their names and
   show unavailable metadata. Folder item counts and file byte sizes sort
@@ -74,7 +78,7 @@ lies the user has no way to detect.
   succeeds.
 
 Enforcement: `obf1_test.go`, the thumbnail key tests,
-`tests/thumbnail-replacement.sh`, `details.test.mjs`,
+`tests/thumbnail-replacement.sh`, `tests/icon-fallback.sh`, `details.test.mjs`,
 `properties.test.mjs`, `devices.test.mjs`, `tests/preview-pane.sh`,
 `backend/search_test.go`, `tests/search.sh`, `tests/devices-state.sh`, review.
 

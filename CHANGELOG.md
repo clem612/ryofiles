@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Keep shortcut badges visible when the icon theme is incomplete.**
+  A built-in link mark identifies shortcuts in the listing and Preview.
+  Files and folders also get a drag icon while their snapshot loads.
 - **Zoom with Ctrl+wheel in long folders.** Holding Ctrl while scrolling the
   mouse wheel now zooms the file list in overflowing Details lists instead of
   scrolling the rows. List, Grid and Days keep working as before, ordinary

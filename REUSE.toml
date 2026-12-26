@@ -22,9 +22,9 @@ path = "docs/media/*.png"
 SPDX-FileCopyrightText = "2026 Ryofiles contributors"
 SPDX-License-Identifier = "GPL-3.0-only"
 
-# Original Ryofiles folder artwork and its PNG fallback.
+# Original Ryofiles launcher artwork and fallback glyphs.
 [[annotations]]
-path = ["assets/icons/ryofiles-ink-*.svg", "assets/ryofiles.png"]
+path = ["assets/icons/ryofiles-ink-*.svg", "assets/ryofiles.png", "quickshell/icons/*.svg"]
 SPDX-FileCopyrightText = "2026 Ryofiles contributors"
 SPDX-License-Identifier = "GPL-3.0-only"
 

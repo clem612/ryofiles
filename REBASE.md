@@ -21,7 +21,7 @@ Verified live and committed locally at `f1081a2`. The next upstream port remains
 
 | Source branch | Tip | Unique work to port | State |
 |---|---|---|---|
-| `fix/bug-findings` | `9eb8dae` | 27 commits after the common ancestor; 22 ported, 5 remaining; plus uncommitted RF-QA-028 work in its worktree | Active plan below |
+| `fix/bug-findings` | `9eb8dae` | 27 commits after the common ancestor. 24 ported and 3 remaining. RF-QA-028 is separate uncommitted work in its worktree. | Active plan below |
 | `fix/preservation-and-packaging` | `dad9009` | 10 unique commits after shared `e2c27ad`; the shared first 5 commits are in the `fix/bug-findings` Wave A plan | Separate plan below |
 | `feature/phone-storage` | `88c9db6` | RF-QA-025 commit `88c9db6` plus uncommitted RF-QA-029 changes in its worktree | Separate plan below |
 | `feature/experimental-snapshot-helper` | `d2b3e3a` | 1 commit on top of `e62f68c` adding the experimental release helper; neither upstream nor the fork contains it | Separate plan below |
@@ -587,7 +587,7 @@ the per-commit checklist.
     `.nix-ryofiles` and `~/.local/bin/ryofiles`). No premade hand-test folder
     per the 2026-12-25 maintainer request.
 
-- [x] `ef3ef32` zoom with Ctrl+wheel in long folders
+- [x] `ef3ef32` zoom with Ctrl+wheel in long folders (ported at `8e99627`)
   - Adds: `tests/CtrlWheelZoom.qml`, `tests/ctrl-wheel-zoom.sh`.
   - Fork overlap: `AGENTS.md`, `CHANGELOG.md`, `SECURITY.md`,
     `quickshell/DetailsView.qml`, `quickshell/MainWindow.qml`.
@@ -620,15 +620,47 @@ the per-commit checklist.
     `.nix-ryofiles` and `~/.local/bin/ryofiles`). No premade hand-test folder
     per the 2026-12-25 maintainer request.
 
-- [ ] `8d0be1d` draw neutral glyphs when theme icons are missing
-  - Adds: `quickshell/icons/file.svg`, `folder.svg`, `link.svg`,
-    `quickshell/lib/icons.js`, `quickshell/lib/icons.test.mjs`,
-    `tests/IconFallback.qml`, `tests/icon-fallback.sh`.
-  - Fork overlap: `AGENTS.md`, `CHANGELOG.md`, `REUSE.toml`, `SECURITY.md`,
-    `quickshell/FilePreview.qml`, `quickshell/PreviewPane.qml`,
-    `quickshell/Singletons/Icons.qml`.
-  - Watch-out: compare fork icon lookup and fallback glyphs; preserve fork
-    artwork/licensing entries and valid thumbnail precedence.
+- [x] `8d0be1d` draw neutral glyphs when theme icons are missing (RF-QA-022)
+  - Approved for local commit. The dry run against `8e99627` conflicted
+    in `AGENTS.md`, `CHANGELOG.md`, the absent `BUG_REPORT.md`, `FilePreview.qml`
+    and `PreviewPane.qml`. Upstream added test names to older image controls.
+    The fork uses `FolderArt`, text pages and `Print` instead. Both components
+    stay unchanged. The test uses the existing artwork and Preview objects.
+  - An empty theme on `8e99627` left valid and broken shortcuts without badges
+    and gave drags an empty image until a snapshot arrived. `Icons.qml` now
+    shares lookup with `lib/icons.js`. Explicit paths, theme hits and named
+    fallbacks take precedence over the three project SVGs in `quickshell/icons`.
+    `REUSE.toml` covers the artwork. The availability check excludes built-ins.
+    This follows [Nautilus's last-resort artwork](https://github.com/GNOME/nautilus/blob/main/src/nautilus-icon-info.c#L19-L65)
+    and [Dolphin's preview priority](https://github.com/KDE/dolphin/blob/master/src/kitemviews/kstandarditemlistwidget.cpp#L1030-L1064).
+  - `tests/icon-fallback.sh` failed on `8e99627`. It passed all four
+    layouts, both directions of theme switching, drag snapshots and thumbnail
+    pixel checks in all eight style and mode combinations, on source and
+    installed QML both offscreen and under private Weston. With the desktop's
+    current icon paths, both shortcut badge captures matched the old build
+    byte for byte. Logs are in `/tmp/ryofiles-8d0be1d.kuNgUhNw/`.
+  - Backend tests with pinned tools (including isolation and race), updater
+    tests, both vet checks, 43 Node suites, app icon, Preview, thumbnail
+    replacement, Home, scroll, session, tabs, navigation, search, settings
+    and live refresh passed. The relocated licensing test passed with the
+    Nix `flock` mounted at `/usr/bin/flock` inside a disposable sandbox.
+  - The style gate passed all eight combinations on both builds with the
+    English and Arabic test language index. Without that fixture the Arabic
+    layout check timed out. Archive tests passed with `bsdtar` on `PATH`.
+  - Two tests missed earlier port changes. `tests/FileGestures.qml:240`
+    still passes four arguments to `dirChanged`. Commit `62cded9` added
+    three more. `tests/Beside.qml:118` looks for the filename in the
+    prompt. Since `4e161c8` the dialog shows the full path in a list.
+    Both tests failed unchanged on `8e99627` and this port. Both passed all
+    eight style and mode combinations in disposable copies after supplying
+    the three watch arguments and checking the visible path. With
+    `A/a.txt` selected on the left, the confirmation showed only the focused
+    right pane's `B/c.txt`. Those test changes are separate from the icon port.
+  - The first installation of the icon port used
+    `/nix/store/8acg8qbdy20agw1wjp18by79pqif1pxf-ryofiles-0.36.1`.
+    The desktop entry and `~/.local/bin/ryofiles` resolved to that build.
+    The launcher loaded the packaged QML and opened a Wayland window with
+    app ID `ryofiles`. No manual test folder was created.
 
 - [ ] `6f5b504` distinguish package-managed updates from opt-out
   - Adds: `tests/UpdateInstallType.qml`, `tests/update-install-type.sh`,
