@@ -313,7 +313,7 @@ DesignScope {
     property var arrival: null
     // the folder that is selected because the reader came out of it
     property string cameFrom: ""
-    readonly property var highlighted: selectionBox.dragging ? selectionBox.preview : new Set(window.selectedPaths)
+    readonly property var highlighted: selectionBox.dragging ? selectionBox.preview : new Set(Selection.toArray(window.selectedPaths))
     // cut files fade until they are pasted
     readonly property var cutPaths: new Set(window.clipboard && window.clipboard.mode === "cut" ? window.clipboard.paths : [])
     // and so do those that are the same in both folders while they are compared
@@ -941,7 +941,7 @@ DesignScope {
     function _recipeShow(focus) {
         if (!window.usingBackend) return false;
         if (window.atTrash) { window.setNotice(I18n.tr("Recipes do not run in the Trash"), true); return false; }
-        if (window.drawer !== "recipe") window._recipeFor = window.atBeside ? besidePane.rows.filter(file => besidePane.chosen.includes(file.path)) : null;
+        if (window.drawer !== "recipe") window._recipeFor = window.atBeside ? besidePane.rows.filter(file => Selection.toArray(besidePane.chosen).includes(file.path)) : null;
         window.openDrawer("recipe");
         if (window.drawer === "recipe") Qt.callLater(() => { if (window.recipePane) focus(window.recipePane); });
         return true;
@@ -1366,7 +1366,7 @@ DesignScope {
                 unavailable: window.activeTabUnavailable,
                 searchText: window.searchText,
                 searchBarOpen: window.searchBarOpen,
-                selectedPaths: window.selectedPaths.slice(),
+                selectedPaths: Selection.toArray(window.selectedPaths),
                 selectionAnchor: window.selectionAnchor,
                 searchActive: window.searchActive,
                 searchResults: window.searchResults.slice(),
@@ -1417,7 +1417,7 @@ DesignScope {
         window.searchPlace = tab.searchActive && tab.searchPlace ? tab.searchPlace : null;
         // Restore selection after the search state, so the visibility prune
         // does not see the previous tab's results against the new selection.
-        window.selectedPaths = isUnavailable ? [] : (tab.selectedPaths || []).slice();
+        window.selectedPaths = isUnavailable ? [] : Selection.toArray(tab.selectedPaths);
         window.selectionAnchor = isUnavailable ? "" : (tab.selectionAnchor || "");
         window._switchingTab = false;
         stage.land();
@@ -2352,14 +2352,15 @@ DesignScope {
     // ── the shelf ──
     Shelf { id: shelf; shown: window.drawer === "shelf" || findBar.offers }
     function shelve(paths) {
-        const put = shelf.put(paths);
+        const put = shelf.put(Selection.toArray(paths));
         if (put.left) return window.setNotice(I18n.tr("The shelf is full. It holds %1 items.").arg(shelf.count), true);
         window.setNotice(!put.added ? I18n.tr("Already on the shelf")
             : put.added === 1 ? I18n.tr("Put 1 item on the shelf") : I18n.tr("Put %1 items on the shelf").arg(put.added), false);
     }
     function putInto(command, paths, target, after) {
+        const list = Selection.toArray(paths);
         // what lies there already need not be moved
-        const away = command === "move" ? paths.filter(path => Files.dirname(path) !== target) : paths;
+        const away = command === "move" ? list.filter(path => Files.dirname(path) !== target) : list;
         if (!away.length) return window.setNotice(I18n.tr("Those items are already in this folder"), true);
         window.transferFiles(command, away, target, after);
     }
@@ -2548,7 +2549,7 @@ DesignScope {
     // Keys and menus are meant for the side that had the keyboard last.
     property bool besideLeads: false
     readonly property bool atBeside: window.besideLeads && window.drawer === "beside"
-    readonly property var chosenPaths: window.atBeside ? besidePane.chosen : window.selectedPaths
+    readonly property var chosenPaths: window.atBeside ? Selection.toArray(besidePane.chosen) : Selection.toArray(window.selectedPaths)
     readonly property string chosenPath: window.chosenPaths.length ? window.chosenPaths[window.chosenPaths.length - 1] : ""
     readonly property string workPath: window.atBeside ? besidePane.path : window.currentPath
     function openBeside(path) {
@@ -2793,23 +2794,25 @@ DesignScope {
     // Only what is still chosen on its side, or on the shelf, is touched, however
     // long the answer took.
     function moveDropped(command, paths, folder) {
+        const list = Selection.toArray(paths);
         const selected = Selection.visibleOnly(window.selectedPaths, window.visiblePaths());
-        if (paths.every(path => shelf.paths.includes(path))
-            || window.drawer === "beside" && paths.join("/\n") === besidePane.chosen.join("/\n")) return window.transferFiles(command, paths, folder);
-        if (window.atTrash || selected.length !== paths.length || paths.some((path, i) => path !== selected[i]))
+        if (list.every(path => shelf.paths.includes(path))
+            || window.drawer === "beside" && list.join("/\n") === Selection.toArray(besidePane.chosen).join("/\n")) return window.transferFiles(command, list, folder);
+        if (window.atTrash || selected.length !== list.length || list.some((path, i) => path !== selected[i]))
             return window.setNotice(I18n.tr("The selection changed. Drag the items again."), true);
-        window.transferFiles(command, paths, folder);
+        window.transferFiles(command, list, folder);
     }
     function transferFiles(command, paths, target, onSuccess) {
-        const fieldsList = window.pathFields(paths, { target: target });
+        const list = Selection.toArray(paths);
+        const fieldsList = window.pathFields(list, { target: target });
         // two folders of one name say which one it is
-        const same = paths[0].split("/").slice(-2)[0] === window.tabTitle(target);
+        const same = list[0].split("/").slice(-2)[0] === window.tabTitle(target);
         const place = same ? target.split("/").slice(-2).join("/") : window.tabTitle(target);
         const success = command === "link"
-            ? (paths.length === 1 ? I18n.tr("Created 1 link") : I18n.tr("Created %1 links").arg(paths.length))
-            : paths.length === 1
+            ? (list.length === 1 ? I18n.tr("Created 1 link") : I18n.tr("Created %1 links").arg(list.length))
+            : list.length === 1
                 ? I18n.tr(command === "copy" ? "Copied 1 item to %1" : "Moved 1 item to %1").arg(place)
-                : I18n.tr(command === "copy" ? "Copied %1 items to %2" : "Moved %1 items to %2").arg(paths.length).arg(place);
+                : I18n.tr(command === "copy" ? "Copied %1 items to %2" : "Moved %1 items to %2").arg(list.length).arg(place);
         window.runOperations(command, fieldsList, success, onSuccess);
     }
 
@@ -2818,7 +2821,7 @@ DesignScope {
     // trash, copy or move will touch.
     function operationPaths(path) {
         // OB-026: a filter must not hide part of what an action will touch.
-        const shown = window.atBeside ? besidePane.chosen : Selection.visibleOnly(window.selectedPaths, window.visiblePaths());
+        const shown = window.atBeside ? Selection.toArray(besidePane.chosen) : Selection.visibleOnly(window.selectedPaths, window.visiblePaths());
         return shown.length ? shown : (path ? [path] : []);
     }
 
@@ -2831,11 +2834,11 @@ DesignScope {
     }
 
     function pathFields(paths, extra) {
-        return paths.map(path => Object.assign({ path: path }, extra || {}));
+        return Selection.toArray(paths).map(path => Object.assign({ path: path }, extra || {}));
     }
 
     function isSelectedPath(path) {
-        return window.selectedPaths.indexOf(path) >= 0;
+        return Selection.toArray(window.selectedPaths).indexOf(path) >= 0;
     }
 
     // Picking other files ends the last success message, so the count shows.
@@ -3057,23 +3060,25 @@ DesignScope {
 
     function confirmDestructive(title, label, undoable, paths = []) {
         operationDialog.undoable = !!undoable;
-        operationDialog.openFor(title, label, "", title, false, "", 0, paths);
+        operationDialog.openFor(title, label, "", title, false, "", 0, Selection.toArray(paths));
     }
 
     function startTrash(paths) {
-        if (!paths.length) return;
-        const label = paths.length > 1
-            ? I18n.tr("Move %1 items to the trash?").arg(paths.length)
+        const list = Selection.toArray(paths);
+        if (!list.length) return;
+        const label = list.length > 1
+            ? I18n.tr("Move %1 items to the trash?").arg(list.length)
             : I18n.tr("Move this item to the trash?");
-        window.confirmDestructive(I18n.tr("Move to Trash"), label, true, paths);
+        window.confirmDestructive(I18n.tr("Move to Trash"), label, true, list);
     }
 
     function startTrashDelete(paths) {
-        if (!paths.length) return;
-        const label = paths.length > 1
-            ? I18n.tr("Permanently delete %1 items from Trash? This cannot be undone.").arg(paths.length)
+        const list = Selection.toArray(paths);
+        if (!list.length) return;
+        const label = list.length > 1
+            ? I18n.tr("Permanently delete %1 items from Trash? This cannot be undone.").arg(list.length)
             : I18n.tr("Permanently delete this item from Trash? This cannot be undone.");
-        window.confirmDestructive(I18n.tr("Delete permanently"), label, false, paths);
+        window.confirmDestructive(I18n.tr("Delete permanently"), label, false, list);
     }
 
     // ── archives ──
@@ -3165,20 +3170,21 @@ DesignScope {
         if (window.drawer === "names") Qt.callLater(renamePane.enter);
     }
     function renameAll(paths, names) {
+        const from = Selection.toArray(paths), next = Selection.toArray(names);
         const there = window._named !== null;
         renamePane.busy = true;
-        Backend.operation("renameAll", { paths: paths, names: names }, (ok, code, message, result, crossDevice, source, reply) => {
+        Backend.operation("renameAll", { paths: from, names: next }, (ok, code, message, result, crossDevice, source, reply) => {
             renamePane.busy = false;
             if (!ok) return window.finishOperation(false, code === "unknown_command" ? I18n.tr("Update the Ryofiles backend to rename many files") : message);
             const ids = reply && Array.isArray(reply.historyIds) ? reply.historyIds : [];
-            const items = paths.map((path, at) => ({ from: path, to: result[at], historyId: ids[at] || "" }));
+            const items = from.map((path, at) => ({ from: path, to: result[at], historyId: ids[at] || "" }));
             shelf.follow(items);
-            window.pruneCarried(paths);
+            window.pruneCarried(from);
             const undoAvailable = window.rememberOperation("rename", items);
             if (there) besidePane.arrival = result;
             if (window.drawer === "names") window.closeDrawer();
             if (there && window.drawer === "beside") besidePane.forceActiveFocus();
-            const renamedText = items.length === 1 ? I18n.tr("Renamed to %1").arg(names[0]) : I18n.tr("Renamed %1 items").arg(items.length);
+            const renamedText = items.length === 1 ? I18n.tr("Renamed to %1").arg(next[0]) : I18n.tr("Renamed %1 items").arg(items.length);
             window.finishOperation(true, "", undoAvailable ? renamedText : I18n.tr("%1. %2").arg(renamedText).arg(window.historyUnavailable()), !undoAvailable);
             if (!there && !window.searchActive) window.arrival = { select: result };
         });
@@ -3187,15 +3193,16 @@ DesignScope {
     property int _propertiesGeneration: 0
 
     function readProperties(paths, options, callback) {
-        Backend.stat(paths, function (stats) {
+        const list = Selection.toArray(paths);
+        Backend.stat(list, function (stats) {
             const props = Object.assign({}, options);
-            if (props.atTrash && paths.length === 1) {
-                const first = stats.find(row => row && row.path === paths[0]) || stats[0];
+            if (props.atTrash && list.length === 1) {
+                const first = stats.find(row => row && row.path === list[0]) || stats[0];
                 props.originalPath = first ? (first.originalPath || "") : "";
             }
             const dirs = stats.filter(stat => !stat.error && stat.kind === "dir")
                 .map(stat => stat.path);
-            const finish = (sizes, error) => callback(Properties.summarize(paths,
+            const finish = (sizes, error) => callback(Properties.summarize(list,
                 stats, props, sizes, error || I18n.tr("Could not calculate folder size")));
             if (!dirs.length) {
                 finish([]);
@@ -3203,13 +3210,14 @@ DesignScope {
             }
             Backend.folderSize(dirs, sizes => finish(sizes), message => finish([], message));
         }, function (message) {
-            const failed = paths.map(path => ({ path: path, error: message }));
-            callback(Properties.summarize(paths, failed, options));
+            const failed = list.map(path => ({ path: path, error: message }));
+            callback(Properties.summarize(list, failed, options));
         });
     }
 
     function openProperties(paths) {
-        const list = paths && paths.length ? paths.slice()
+        const given = Selection.toArray(paths);
+        const list = given.length ? given
             : (window.selectedPath ? [window.selectedPath] : []);
         if (!list.length) return;
         const opts = { atTrash: window.atTrash, originalPath: "" };
@@ -3223,7 +3231,8 @@ DesignScope {
     }
 
     function setPermissions(paths, mode) {
-        if (!paths || !paths.length || propertiesDialog.permissionsBusy) return;
+        const targetPaths = Selection.toArray(paths);
+        if (!targetPaths.length || propertiesDialog.permissionsBusy) return;
         const previousMode = propertiesDialog.summary && propertiesDialog.summary.permissions
             ? propertiesDialog.summary.permissions.mode : -1;
         const recordHistory = !window.atTrash && previousMode >= 0 && previousMode <= 0o777
@@ -3231,7 +3240,6 @@ DesignScope {
         const generation = window._propertiesGeneration;
         propertiesDialog.permissionsBusy = true;
         propertiesDialog.permissionsError = "";
-        const targetPaths = paths.slice();
         const fieldsList = window.pathFields(targetPaths, { perm: mode });
         const updated = [];
         let completed = 0;
@@ -3527,7 +3535,7 @@ DesignScope {
         window.closeAllMenus();
         window.besideLeads = there;
         if (there) {
-            if (path && !besidePane.chosen.includes(path)) besidePane.pick(path, Qt.NoModifier);
+            if (path && !Selection.toArray(besidePane.chosen).includes(path)) besidePane.pick(path, Qt.NoModifier);
         } else if (path && window.selectedPaths.indexOf(path) < 0) {
             window.selectedPaths = [path];
             window.selectionAnchor = path;
@@ -4168,7 +4176,7 @@ DesignScope {
             unavailable: false,
             searchText: raw.searchText,
             searchBarOpen: raw.searchBarOpen,
-            selectedPaths: raw.selectedPaths.slice(),
+            selectedPaths: Selection.toArray(raw.selectedPaths),
             selectionAnchor: raw.selectionAnchor,
             searchActive: raw.searchActive,
             searchResults: [],
@@ -4660,10 +4668,11 @@ DesignScope {
         ? window.searchResults
         : FileSearch.matches(window.files, "", window.showHidden)
     onFilteredFilesChanged: {
-        const kept = Selection.visibleOnly(window.selectedPaths, window.filteredFiles.map(entry => entry.path));
+        const selected = Selection.toArray(window.selectedPaths);
+        const kept = Selection.visibleOnly(selected, window.filteredFiles.map(entry => entry.path));
         // what is dragged must still be there
         if (fileDrag.active && fileDrag.origin === window.currentPath && Selection.visibleOnly(fileDrag.paths, kept).length !== fileDrag.paths.length) fileDrag.cancel();
-        if (kept.length !== window.selectedPaths.length) {
+        if (!Array.isArray(window.selectedPaths) || kept.length !== selected.length) {
             window.selectedPaths = kept;
             if (kept.indexOf(window.selectionAnchor) < 0) window.selectionAnchor = "";
         }
@@ -5068,9 +5077,10 @@ DesignScope {
                     entries: window.shownFiles
                     selectedPaths: window.selectedPaths
                     onFinished: paths => {
+                        const selected = Selection.toArray(paths);
                         window.dropNotice();
-                        window.selectedPaths = paths;
-                        window.selectionAnchor = paths.length ? paths[0] : "";
+                        window.selectedPaths = selected;
+                        window.selectionAnchor = selected.length ? selected[0] : "";
                     }
                 }
                 // Nothing found here: further up, or on the whole disk, for this search
@@ -5300,7 +5310,8 @@ DesignScope {
                 Binding { target: previewPane; when: window.panelShown; restoreMode: Binding.RestoreNone; property: "path"; value: window.selectedPath }
                 Binding {
                     target: previewPane; when: window.panelShown; restoreMode: Binding.RestoreNone; property: "chosen"
-                    value: window.selectedPaths.length > 1 ? window.selectedPaths.slice(0, 3).map(window.findEntry).filter(entry => entry) : []
+                    value: Selection.toArray(window.selectedPaths).length > 1
+                        ? Selection.toArray(window.selectedPaths).slice(0, 3).map(window.findEntry).filter(entry => entry) : []
                 }
                 refreshTick: window.previewRefresh
                 atTrash: window.atTrash
@@ -5437,7 +5448,7 @@ DesignScope {
                 roots: window.roots
                 other: window.currentPath
                 others: window.showsResults || window.atTrash ? [] : window.filteredFiles
-                otherChosen: window.selectedPaths
+                otherChosen: Selection.toArray(window.selectedPaths)
                 otherTakes: window.usingBackend && !window.atTrash
                 onCloseWanted: window.closeDrawer()
                 onSwapWanted: window.swapSides()
@@ -5446,11 +5457,12 @@ DesignScope {
                 onAcross: (command, paths, target) => {
                     window.clearSelection();
                     // chosen there, a second click would send them back
-                    window.putInto(command, paths, target, () => window.arrival = null);
+                    window.putInto(command, Selection.toArray(paths), target, () => window.arrival = null);
                 }
                 onMissingWanted: paths => {
-                    window.selectedPaths = paths;
-                    window.selectionAnchor = paths[0];
+                    const selected = Selection.toArray(paths);
+                    window.selectedPaths = selected;
+                    window.selectionAnchor = selected.length ? selected[0] : "";
                     fileListPane.forceActiveFocus();
                 }
                 onUnavailable: message => window.setNotice(message, true)
@@ -5541,9 +5553,10 @@ DesignScope {
                 onOpened: path => { window.drawerExpanded = false; window.navigate(path); }
                 onPointed: path => { window.drawerExpanded = false; window.showFile(path); }
                 onTrashWanted: paths => {
+                    const list = Selection.toArray(paths);
                     window.operationKind = "trash";
-                    window.pendingPaths = paths;
-                    window.startTrash(paths);
+                    window.pendingPaths = list;
+                    window.startTrash(list);
                 }
                 // what was done or undone may have been in there
                 Connections {
@@ -5975,7 +5988,7 @@ DesignScope {
         onActivated: {
             if (window.atBeside) return fileListPane.forceActiveFocus();
             besidePane.forceActiveFocus();
-            if (!besidePane.chosen.length) besidePane.step("home", false);
+            if (!Selection.toArray(besidePane.chosen).length) besidePane.step("home", false);
         }
     }
     Shortcut {
@@ -6094,15 +6107,17 @@ DesignScope {
         currentPath: window.currentPath
         pathsFor: window.dragPaths
         onRefused: message => window.setNotice(message, true)
-        onImported: (paths, folder, position) => dropMenu.openFor(paths, folder, position, true)
+        onImported: (paths, folder, position) =>
+            dropMenu.openFor(Selection.toArray(paths), folder, position, true)
         onRequested: (paths, folder, copy, position) => {
-            if (copy) return window.transferFiles("copy", paths, folder);
-            const askFirst = () => dropMenu.openFor(paths, folder, position);
+            const list = Selection.toArray(paths);
+            if (copy) return window.transferFiles("copy", list, folder);
+            const askFirst = () => dropMenu.openFor(list, folder, position);
             if (fileDrag.ask) return askFirst();
             // On one disk a move is a rename that Undo takes back. To another
             // disk it copies and then removes, so the reader says so first.
-            Backend.stat(paths.concat([folder]),
-                stats => Drop.oneDisk(stats) ? window.moveDropped("move", paths, folder) : askFirst(), askFirst);
+            Backend.stat(list.concat([folder]),
+                stats => Drop.oneDisk(stats) ? window.moveDropped("move", list, folder) : askFirst(), askFirst);
         }
     }
 
@@ -6110,13 +6125,14 @@ DesignScope {
         id: dropMenu
         parent: window
         onChosen: (command, paths, folder) => {
+            const list = Selection.toArray(paths);
             if (dropMenu.external) {
                 // Paths from another app are untrusted MIME data. Confirm them
                 // in the same dialog as pasted files before running the action.
-                transferDialog.openFor(paths, folder, command === "move" ? "cut" : command, "drop");
+                transferDialog.openFor(list, folder, command === "move" ? "cut" : command, "drop");
                 return;
             }
-            window.moveDropped(command, paths, folder);
+            window.moveDropped(command, list, folder);
         }
     }
 
@@ -6190,7 +6206,7 @@ DesignScope {
         onConfirmed: transferMode => {
             const command = transferMode === "cut" ? "move" : transferMode;
             const consumedClipboard = transferMode === "cut" && transferDialog.origin === "clipboard";
-            window.transferFiles(command, sources, destination, outcome => {
+            window.transferFiles(command, Selection.toArray(transferDialog.sources), destination, outcome => {
                 if (consumedClipboard && (!outcome || outcome.skipped === 0)) {
                     window.desktopClipboardFiles = false;
                     Backend.clearClipboard();
@@ -6230,7 +6246,7 @@ DesignScope {
 
     PropertiesDialog {
         id: propertiesDialog
-        onPermissionsRequested: (paths, mode) => window.setPermissions(paths, mode)
+        onPermissionsRequested: (paths, mode) => window.setPermissions(Selection.toArray(paths), mode)
     }
 
     // Settings is a whole second window. Opening the menu starts reading its code and

@@ -114,8 +114,9 @@ FocusScope {
     }
     onShownChanged: if (shown) root.load()
     onRowsChanged: {
-        const paths = root.rows.map(entry => entry.path), left = Selection.visibleOnly(root.chosen, paths);
-        if (left.length !== root.chosen.length) root.chosen = left;
+        const paths = root.rows.map(entry => entry.path), selected = Selection.toArray(root.chosen);
+        const left = Selection.visibleOnly(selected, paths);
+        if (left.length !== selected.length) root.chosen = left;
     }
 
     readonly property string _watched: root.shown ? root.path : ""
@@ -177,20 +178,21 @@ FocusScope {
         else root.opened(path);
     }
     function dragged(path) {
-        if (!root.chosen.includes(path)) root.pick(path, Qt.NoModifier);
-        return root.chosen;
+        const chosen = Selection.toArray(root.chosen);
+        if (!chosen.includes(path)) root.pick(path, Qt.NoModifier);
+        return Selection.toArray(root.chosen);
     }
     function tileOf(path) { return board.itemAtIndex(board.indexOf(path)); }
 
     // ── from one side to the other ──
     // What is chosen here goes out when this side leads, or the other has nothing.
     readonly property bool out: chosen.length > 0 && (leads || otherChosen.length === 0)
-    readonly property var carried: out ? chosen : otherChosen
+    readonly property var carried: out ? Selection.toArray(chosen) : Selection.toArray(otherChosen)
     readonly property string towards: out ? other : path
     readonly property bool canPut: carried.length > 0 && !same && problem === "" && (!out || otherTakes)
     // files the backend is still at work on are not sent twice
     function _put(command) {
-        const paths = root.carried, target = root.towards;
+        const paths = Selection.toArray(root.carried), target = root.towards;
         root.chosen = [];
         root.across(command, paths, target);
     }
@@ -373,8 +375,9 @@ FocusScope {
             entries: root.rows
             selectedPaths: root.chosen
             onFinished: paths => {
-                root.chosen = paths;
-                root._anchor = root._cursor = paths.length ? paths[0] : "";
+                const chosen = Selection.toArray(paths);
+                root.chosen = chosen;
+                root._anchor = root._cursor = chosen.length ? chosen[0] : "";
                 root.forceActiveFocus();
             }
         }

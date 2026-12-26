@@ -63,7 +63,10 @@ function keepBothName(name, n) {
 }
 
 function suggestName(name, taken) {
-    const used = new Set(Array.isArray(taken) ? taken : []);
+    const used = new Set();
+    if (taken && typeof taken === "object" && typeof taken.length === "number") {
+        for (let i = 0; i < taken.length; i++) used.add(taken[i]);
+    }
     for (let n = 1; n <= 10000; n++) {
         const candidate = keepBothName(name, n);
         if (!used.has(candidate)) return candidate;

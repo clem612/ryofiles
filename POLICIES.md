@@ -135,6 +135,10 @@ moment in the app's day, so it gets the strictest rules.
 
 - Removals walk pinned directory descriptors (`unlinkat`, `os.Root`), never
   re-resolved path strings, and never follow symlinks.
+- A QML list boundary delivers array-like lists, not always JavaScript arrays.
+  Path lists are copied with bounded index access before an action, and actions
+  act on the complete visible selection instead of falling back to one path
+  (founding precedent: drag-selected groups, `e745941`).
 - A drop moves originals at once only when they and the folder lie on one disk,
   where a move is a rename and one Undo takes it back (the owner, 2026-12-23).
   To another disk, or with Alt held, the user chooses Move Here first. A name
@@ -224,7 +228,7 @@ moment in the app's day, so it gets the strictest rules.
   eject and updates wait for it like for running work.
 
 Enforcement: `pause_test.go`, `tests/pause.sh`, `movedev_test.go`, `ob029_test.go`, `edit_test.go`, `archive_test.go`, `git_test.go`,
-`tests/file-gestures.sh`, `tests/text-editor.sh`, `tests/archive.sh`, `tests/git.sh`, `tests/shelf.sh`, `tests/kept.sh`,
+`tests/file-gestures.sh`, `selection.test.mjs`, `tests/drag-selection-actions.sh`, `tests/text-editor.sh`, `tests/archive.sh`, `tests/git.sh`, `tests/shelf.sh`, `tests/kept.sh`,
 `tests/beside.sh`, `names_test.go`, `tests/names.sh`, `shrink_test.go`, `tests/recipe.sh`, `space_test.go`, `copies_test.go`, `tests/space.sh`,
 the sandbox isolation test and the race suite.
 

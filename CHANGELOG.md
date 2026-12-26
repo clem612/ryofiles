@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Act on every item in a drag selection.** Drag-selecting several files and
+  then using Delete, Move to Trash, Copy, Cut, drag-to-move, Properties or
+  Restore now acts on the whole selected group instead of only one item.
 - **Show package-managed updates honestly.** System package installs now show
   package-manager guidance instead of appearing opted out. Ryofiles checks the
   local install type before any update check, so package-managed copies and a

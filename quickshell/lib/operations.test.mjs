@@ -45,4 +45,17 @@ await new Promise(function (resolve) {
     });
 });
 
+// QML passes list values across boundaries as array-like objects.
+await new Promise(function (resolve) {
+    const state = { active: 0, max: 0, seen: [] };
+    const items = { length: 3, 0: "a", 1: "b", 2: "c" };
+    runBatched(items, 2, fakeSend(state), null, function (ok, failed) {
+        assert.equal(ok, true);
+        assert.equal(failed, "");
+        assert.deepEqual(state.seen, ["a", "b", "c"]);
+        assert.equal(state.max, 2);
+        resolve();
+    });
+});
+
 console.log("ok operations");

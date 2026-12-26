@@ -104,6 +104,37 @@ did not follow all of them.
 
 ## Current state of the Ryoku fork, 2026-12-26
 
+Upstream `e745941` (act on every drag-selected item) is committed locally on
+`rebase/on-ryoku-dev-unstable-dev` after maintainer approval and no functional
+compromise.
+`quickshell/lib/selection.js` adds bounded `toArray` copying and uses it in
+`toggle`, `range`, `pick`, `all`, `visibleOnly` and `inBox`;
+`clipboard.js`, `drop.js`, `conflict.js` and `operations.js` accept array-like
+QML lists; `MainWindow.qml`, `BesidePane.qml`, `FileDrag.qml`,
+`FileDropMenu.qml` and `TransferDialog.qml` normalize path lists at QML
+boundaries, including the fork's shelf, recipe, preview, rename, permission and
+side-by-side paths. New `tests/DragSelectionActions.qml` and
+`tests/drag-selection-actions.sh` are adapted to the fork layouts and one-disk
+drag-drop move; `BUG_REPORT.md` stays absent. All 43 Node tests, backend Go
+tests (`-count=1`, `-count=1 -race`, `go vet` with `$RYOFILES_TEST_LDFLAGS` and
+`umask 022`), updater Go tests and vet, all eight style/mode combinations of
+`tests/drag-selection-actions.sh`, and offscreen QML tests (`file-gestures`,
+`conflict`, `undo-redo`, `desktop-clipboard`, `permissions-edit`, `beside`,
+`shelf`, `space`, `recipe`, `preview-pane`, `session`, `tabs`, `navigation`,
+`kept`, `names`, `live-refresh`) passed. Private headless Weston Wayland runs
+of `tests/DragSelectionActions.qml` for workspace and installed files in
+`lithic/dark` and `material/dark`, and an installed launcher smoke launch
+passed; the private Wayland harness substituted direct action calls for the
+four shortcut key presses because headless Weston does not activate windows,
+while the offscreen run kept the shortcut checks. The rebuilt package is
+`/nix/store/in1kxck5764avyjzpa7ks96pqxn8bxa1-ryofiles-0.36.1`, linked from
+`.nix-ryofiles` and `~/.local/bin/ryofiles`, and the desktop entry targets that
+launcher. No functional or security compromise was made. `CHANGELOG.md`,
+`POLICIES.md`, `SECURITY.md` and `REBASE.md` are updated. Committed locally;
+nothing was pushed.
+
+## Current state of the Ryoku fork, 2026-12-26
+
 Upstream `6f5b504` (distinguish package-managed updates from opt-out) is
 committed locally on `rebase/on-ryoku-dev-unstable-dev` after maintainer
 approval and no functional compromise.

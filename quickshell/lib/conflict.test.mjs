@@ -32,6 +32,8 @@ assert.equal(suggestName("file.txt", []), "file (1).txt");
 assert.equal(suggestName("file.txt", ["file.txt"]), "file (1).txt");
 assert.equal(suggestName("file.txt", ["file.txt", "file (1).txt"]), "file (2).txt");
 assert.equal(suggestName("folder", ["folder", "folder (1)", "folder (2)"]), "folder (3)");
+// QML hands the destination listing already array-like in some call sites.
+assert.equal(suggestName("file.txt", { length: 2, 0: "file.txt", 1: "file (1).txt" }), "file (2).txt");
 
 const there = { kind: "text", size: 40, modified: 1000 }, comes = { kind: "text", size: 40, modified: 2000 };
 assert.deepEqual(marks(comes, there), ["newer"]);

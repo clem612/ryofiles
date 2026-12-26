@@ -4,9 +4,17 @@
 // The clipboard note for file operations. It holds path strings only;
 // the backend stays responsible for validating and using every path.
 function normalizePaths(paths) {
-    if (Array.isArray(paths))
-        return paths.filter(path => typeof path === "string" && path !== "");
-    return typeof paths === "string" && paths !== "" ? [paths] : [];
+    if (typeof paths === "string")
+        return paths !== "" ? [paths] : [];
+    if (!paths || typeof paths !== "object" || typeof paths.length !== "number") return [];
+    const length = paths.length;
+    if (!isFinite(length) || length < 0 || Math.floor(length) !== length) return [];
+    const clean = [];
+    for (var i = 0; i < length; i++) {
+        var path = paths[i];
+        if (typeof path === "string" && path !== "") clean.push(path);
+    }
+    return clean;
 }
 
 function make(mode, paths) {

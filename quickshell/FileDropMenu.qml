@@ -7,6 +7,7 @@ import QtQuick
 import QtQuick.Controls as Controls
 import Lithic
 import Ryoku.Ui.Singletons
+import "lib/selection.js" as Selection
 
 Controls.Popup {
     id: popup
@@ -25,7 +26,7 @@ Controls.Popup {
     closePolicy: Controls.Popup.CloseOnEscape | Controls.Popup.CloseOnPressOutside
 
     function openFor(paths, folder, point, fromOtherApp = false) {
-        sources = paths;
+        sources = Selection.toArray(paths);
         destination = folder;
         external = fromOtherApp;
         x = point.x + width + margins > parent.width ? point.x - width : point.x;

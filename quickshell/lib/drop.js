@@ -4,10 +4,12 @@
 // These are intent checks only. The backend resolves aliases and enforces
 // destination confinement, recursion and no-overwrite at the point of use.
 function accepts(paths, folder, current) {
-    if (!Array.isArray(paths) || !paths.length || typeof folder !== "string" || folder[0] !== "/"
+    if (!paths || typeof paths !== "object" || typeof paths.length !== "number"
+        || !paths.length || typeof folder !== "string" || folder[0] !== "/"
         || folder === current) return false;
     // Never quietly move just the rest of a selection onto one of its members.
-    for (const path of paths) {
+    for (var i = 0; i < paths.length; i++) {
+        var path = paths[i];
         if (typeof path !== "string" || path.length < 2 || path[0] !== "/"
             || path === folder || folder.startsWith(path + "/"))
             return false;

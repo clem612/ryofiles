@@ -8,7 +8,16 @@ const require = createRequire(import.meta.url);
 const { accepts, oneDisk, localPaths, displayPath } = require("./drop.js");
 
 const paths = ["/a/x", "/a/y"];
+function arrayLike(items) {
+    const value = { length: items.length };
+    for (let i = 0; i < items.length; i++) value[i] = items[i];
+    return value;
+}
 assert.equal(accepts(paths, "/b", "/a"), true);
+// QML signal and property lists arrive array-like rather than as JS Arrays.
+assert.equal(accepts(arrayLike(paths), "/b", "/a"), true);
+assert.equal(accepts(arrayLike(["/a/x", "/a/y", null]), "/b", "/a"), false);
+assert.equal(accepts(arrayLike(["/a/x", "/a/x/child"]), "/a/x/inside", "/a"), false);
 assert.equal(accepts(paths, "/", "/a"), true);
 assert.equal(accepts(paths, "/a/xy", "/a"), true);
 for (const folder of ["", "trash:", "/a", "/a/y", "/a/x", "/a/x/child"])

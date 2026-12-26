@@ -62,7 +62,7 @@ Verified live and committed locally at `f1081a2`. The next upstream port remains
 
 | Source branch | Tip | Unique work to port | State |
 |---|---|---|---|
-| `fix/bug-findings` | `9eb8dae` | 27 commits after the common ancestor. 25 committed on the port branch and 2 remaining (`e745941`, `9eb8dae`). RF-QA-028 is separate uncommitted work in its worktree. | Active plan below |
+| `fix/bug-findings` | `9eb8dae` | 27 commits after the common ancestor. 26 committed on the port branch and `9eb8dae` remaining. RF-QA-028 is separate uncommitted work in its worktree. | Active plan below |
 | `fix/preservation-and-packaging` | `dad9009` | 10 unique commits after shared `e2c27ad`; the shared first 5 commits are in the `fix/bug-findings` Wave A plan | Separate plan below |
 | `feature/phone-storage` | `88c9db6` | RF-QA-025 commit `88c9db6` plus uncommitted RF-QA-029 changes in its worktree | Separate plan below |
 | `feature/experimental-snapshot-helper` | `d2b3e3a` | 1 commit on top of `e62f68c` adding the experimental release helper; neither upstream nor the fork contains it | Separate plan below |
@@ -746,7 +746,7 @@ the per-commit checklist.
     `.nix-ryofiles` and `~/.local/bin/ryofiles`). No premade hand-test folder
     per the 2026-12-25 maintainer request.
 
-- [ ] `e745941` act on every drag-selected item
+- [x] `e745941` act on every drag-selected item
   - Adds: `tests/DragSelectionActions.qml`,
     `tests/drag-selection-actions.sh`.
   - Fork overlap: `AGENTS.md`, `CHANGELOG.md`, `SECURITY.md`,
@@ -756,6 +756,39 @@ the per-commit checklist.
     and their `quickshell/lib/*.test.mjs` tests.
   - Watch-out: normalize array-like QML selection lists at property and
     signal boundaries; preserve fork drag/drop and clipboard behavior.
+  - Approved and committed locally on 2026-12-26. The fork's QML
+    boundaries extend beyond upstream: `BesidePane.qml` chosen, carried and
+    drag lists and MainWindow shelf, recipe, preview, rename, permission and
+    beside paths normalize through `Selection.toArray`. The JS helper changes
+    match upstream. `tests/DragSelectionActions.qml` keeps the fork's one-disk
+    direct drag-drop move without a drop menu and chooses List for adjacent
+    move rows and Details for deterministic Trash rows. `BUG_REPORT.md` stays
+    absent.
+  - Verified on 2026-12-26: all 43 Node test files, backend Go tests
+    (`-count=1`, `-count=1 -race`) and vet with `$RYOFILES_TEST_LDFLAGS` and
+    `umask 022`, updater Go tests and vet, all eight style/mode combinations
+    of `tests/drag-selection-actions.sh`, and offscreen QML tests
+    (`file-gestures`, `conflict`, `undo-redo`, `desktop-clipboard`,
+    `permissions-edit`, `beside`, `shelf`, `space`, `recipe`, `preview-pane`,
+    `session`, `tabs`, `navigation`, `kept`, `names`, `live-refresh`) passed.
+    Private headless Weston Wayland (`QT_QPA_PLATFORM=wayland`) runs passed in
+    `lithic/dark` and `material/dark` for workspace and installed files
+    (`/tmp/opencode/wayland-e745941-{ws,inst}-{lithic,material}-dark.log`);
+    the private Wayland harness replaced the four shortcut key presses with
+    direct action calls because headless Weston does not activate windows,
+    while the offscreen run kept the shortcut checks. An installed
+    `.nix-ryofiles/bin/ryofiles` smoke launch passed with
+    `Configuration Loaded` (`/tmp/opencode/wayland-installed-e745941-smoke.log`).
+  - No functional or security compromise was made. Fork adaptations were
+    additional boundary normalization for fork-only panes, fork drag-drop and
+    layout choices in the new test, direct action calls in the private Wayland
+    harness, and omitting the fork-absent `BUG_REPORT.md`.
+  - Installed store path:
+    `/nix/store/in1kxck5764avyjzpa7ks96pqxn8bxa1-ryofiles-0.36.1` (linked from
+    `.nix-ryofiles` and `~/.local/bin/ryofiles`; the desktop entry targets that
+    launcher because `/etc/NIXOS` is absent and `./install.sh` took its
+    non-NixOS branch). No premade hand-test folder per the 2026-12-25
+    maintainer request.
 
 - [ ] `9eb8dae` open empty files with desktop handlers
   - Adds: `backend/gio_command.go`, `backend/gio_command_test.go`,

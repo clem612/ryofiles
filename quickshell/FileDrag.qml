@@ -8,6 +8,7 @@ import Lithic
 import "Singletons"
 import "lib/files.js" as Files
 import "lib/urls.js" as Urls
+import "lib/selection.js" as Selection
 
 Item {
     id: dragSource
@@ -40,7 +41,7 @@ Item {
     function begin(pointer, entry, these) {
         if (active || !enabled) return;
         origin = these ? Files.dirname(entry.path) : currentPath;
-        paths = these || pathsFor(entry.path);
+        paths = Selection.toArray(these || pathsFor(entry.path));
         if (!paths.length) return;
         canPin = paths.length === 1 && entry.kind === "dir";
         owner = pointer;

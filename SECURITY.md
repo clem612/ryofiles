@@ -2763,6 +2763,39 @@ helper classifies the package tree as `system_install` locally without network
 access, and the package passed an installed launcher smoke launch. No
 `BUG_REPORT.md` changes were added.
 
+## 2026-12-26 Act on every drag-selected item (e745941)
+
+`SelectionBox.finished(var paths)` delivers a QML `var` list as an array-like
+`QVariantList` rather than a JavaScript `Array`. `quickshell/lib/selection.js`
+adds `toArray` with bounded index copying and uses it in `toggle`, `range`,
+`pick`, `all`, `visibleOnly` and `inBox`. Before this, `visibleOnly` and
+adjacent helpers rejected a drag selection, so Delete, Move to Trash and other
+actions fell back to one path while appearing to act on the whole dragged
+group. `quickshell/MainWindow.qml`, `BesidePane.qml`, `FileDrag.qml`,
+`FileDropMenu.qml` and `TransferDialog.qml` normalize path lists at QML
+property and signal boundaries, including the fork's shelf, recipe, preview,
+rename, permission and side-by-side paths. `quickshell/lib/clipboard.js`,
+`drop.js`, `conflict.js` and `operations.js` accept array-like inputs. The
+backend remains the sole path validator; no path authority, network code,
+decoder or sandbox change is introduced.
+
+Verified with Node assertions in `selection.test.mjs`, `clipboard.test.mjs`,
+`drop.test.mjs`, `conflict.test.mjs` and `operations.test.mjs`, all 43 Node
+test files, all eight style/mode combinations of
+`tests/drag-selection-actions.sh`, offscreen QML tests (`file-gestures`,
+`conflict`, `undo-redo`, `desktop-clipboard`, `permissions-edit`, `beside`,
+`shelf`, `space`, `recipe`, `preview-pane`, `session`, `tabs`, `navigation`,
+`kept`, `names`, `live-refresh`), backend Go tests (`-count=1`,
+`-count=1 -race`, `go vet` with `$RYOFILES_TEST_LDFLAGS` and `umask 022`),
+and updater Go tests and vet. Private headless Weston Wayland runs of
+`tests/DragSelectionActions.qml` in `lithic/dark` and `material/dark` passed
+for both workspace and installed files, with the four shortcut key presses
+replaced by direct action calls because headless Weston does not activate
+windows (the offscreen run keeps the shortcut checks), and an installed
+launcher smoke launch passed. The rebuilt local Nix package is at
+`/nix/store/in1kxck5764avyjzpa7ks96pqxn8bxa1-ryofiles-0.36.1`. No
+`BUG_REPORT.md` changes were added.
+
 ## Still open after the 2026-11-29 pass
 
 - inotify watches only the folder currently open (not Trash or subfolders);

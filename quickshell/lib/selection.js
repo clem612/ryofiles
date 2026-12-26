@@ -3,8 +3,21 @@
 
 // Pure selection rules for file rows. No Qt and no filesystem access here, so
 // the same rules can be tested with Node.
+// QML hands signal var lists over as QVariantList: array-like, not a JS
+// Array. Accept both and return a plain Array so selections work after a
+// drag-select and callers can safely use array methods.
+function toArray(paths) {
+    if (Array.isArray(paths)) return paths.slice();
+    if (!paths || typeof paths !== "object" || typeof paths.length !== "number") return [];
+    const length = paths.length;
+    if (!isFinite(length) || length < 0 || Math.floor(length) !== length) return [];
+    const list = [];
+    for (let i = 0; i < length; i++) list.push(paths[i]);
+    return list;
+}
+
 function toggle(paths, path) {
-    const current = Array.isArray(paths) ? paths.slice() : [];
+    const current = toArray(paths);
     const at = current.indexOf(path);
     if (at >= 0)
         current.splice(at, 1);
@@ -14,13 +27,13 @@ function toggle(paths, path) {
 }
 
 function range(allPaths, anchorPath, path) {
-    if (!Array.isArray(allPaths)) return [];
-    const a = allPaths.indexOf(anchorPath);
-    const b = allPaths.indexOf(path);
+    const all = toArray(allPaths);
+    const a = all.indexOf(anchorPath);
+    const b = all.indexOf(path);
     if (a < 0 || b < 0) return [path];
     const lo = Math.min(a, b);
     const hi = Math.max(a, b);
-    return allPaths.slice(lo, hi + 1);
+    return all.slice(lo, hi + 1);
 }
 
 function pick(paths, path, ctrlHeld, shiftHeld, allPaths, anchorPath) {
@@ -32,7 +45,7 @@ function pick(paths, path, ctrlHeld, shiftHeld, allPaths, anchorPath) {
 }
 
 function all(allPaths) {
-    return Array.isArray(allPaths) ? allPaths.slice() : [];
+    return toArray(allPaths);
 }
 
 // Where a movement key lands in a grid read left to right. index is -1 when
@@ -77,7 +90,7 @@ function inBox(areas, start, end, original, ctrl, shift) {
     const top = Math.min(start.y, end.y);
     const right = Math.max(start.x, end.x);
     const bottom = Math.max(start.y, end.y);
-    const result = new Set(ctrl || shift ? original : []);
+    const result = new Set(ctrl || shift ? toArray(original) : []);
     areas.forEach((area, path) => {
         if (area.x > right || area.x + area.width <= left
             || area.y > bottom || area.y + area.height <= top) return;
@@ -91,14 +104,14 @@ function inBox(areas, start, end, original, ctrl, shift) {
 // order. A search filter can hide selected rows; an action must never reach
 // a file the user cannot see, least of all a permanent delete in Trash.
 function visibleOnly(paths, shownPaths) {
-    if (!Array.isArray(paths) || !Array.isArray(shownPaths)) return [];
-    const shown = {};
-    for (const path of shownPaths) shown[path] = true;
-    return paths.filter(path => shown[path] === true);
+    const selected = toArray(paths);
+    const shown = new Set(toArray(shownPaths));
+    return selected.filter(path => typeof path === "string" && shown.has(path));
 }
 
 if (typeof module !== "undefined" && module.exports) {
     module.exports = {
+        toArray: toArray,
         toggle: toggle,
         range: range,
         pick: pick,

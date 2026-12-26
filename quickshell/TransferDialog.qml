@@ -9,6 +9,7 @@ import Lithic
 import Ryoku.Ui.Singletons
 import "Singletons"
 import "lib/drop.js" as Drop
+import "lib/selection.js" as Selection
 
 Dialog {
     id: dialog
@@ -20,7 +21,7 @@ Dialog {
     signal confirmed(string transferMode)
 
     function openFor(paths, folder, transferMode = "copy", source = "clipboard") {
-        sources = paths;
+        sources = Selection.toArray(paths);
         destination = folder;
         mode = transferMode === "cut" || transferMode === "link" ? transferMode : "copy";
         origin = source;
