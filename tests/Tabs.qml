@@ -251,7 +251,6 @@ ShellRoot {
                 tryCompare(placeMenu, "visible", false);
                 tryVerify(() => !Config.pinnedPlaces.includes(alpha));
                 console.log("Tabs passed");
-                Qt.quit();
             }
         }
     }

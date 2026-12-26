@@ -440,7 +440,6 @@ ShellRoot {
                 verify(!main.searchBarOpen);
 
                 console.log("Search passed");
-                Qt.quit();
             }
         }
     }

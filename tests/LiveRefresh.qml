@@ -219,7 +219,6 @@ ShellRoot {
                 compare(main.watchedPath, moved);
 
                 console.log("LiveRefresh passed");
-                Qt.quit();
             }
         }
     }

@@ -1283,7 +1283,7 @@ run, install and live desktop hand test before approval.
     with a clean log (`/tmp/opencode/port-3c974bb-targeted.log`). No premade
     hand-test folder per the 2026-12-25 maintainer request.
 
-- [ ] `2afd863` update docs for unsupported names and ACL rules
+- [x] `2afd863` update docs for unsupported names and ACL rules
   - Fork overlap: `AGENTS.md`, `POLICIES.md`.
   - Dry-run against current head: conflict in both docs. Watch-out: adapt the
     rules to the fork's docs and current-state sections; do not restore
@@ -1298,9 +1298,11 @@ run, install and live desktop hand test before approval.
     RF-QA-005 handoff note in `AGENTS.md` without restoring `BUG_REPORT.md`,
     pointing to the fork's permanent conflict/history/race coverage. No
     source, test or behavior change; no CHANGELOG entry.
-  - Prepared on 2026-12-26 and awaiting maintainer approval (not yet
-    committed). Backend Go tests (`-count=1`, `-count=1 -race`, `go vet` with
-    `$RYOFILES_TEST_LDFLAGS` and `umask 022`), focused transfer/ACL/name/Trash
+  - Approved by the maintainer and committed locally on 2026-12-26 as
+    `5484e61`, with the targeted live test evidence recorded in `8b0600b`;
+    nothing was pushed. Backend Go tests (`-count=1`, `-count=1 -race`,
+    `go vet` with `$RYOFILES_TEST_LDFLAGS` and `umask 022`), focused
+    transfer/ACL/name/Trash
     tests, updater Go tests and vet, all 44 Node tests, offscreen
     `tests/names.sh`, `./nix/build-desktop.sh --dry-run` and
     `./nix/build-desktop.sh` (already built at
@@ -1338,6 +1340,50 @@ run, install and live desktop hand test before approval.
     `tests/PermissionsEdit.qml` and `tests/Session.qml`.
   - Dry-run against current head: clean. Watch-out: keep the fork's test
     harness cleanup and silent-exit behavior intact.
+  - Fork-vs-upstream decision: applied the upstream commit with
+    `git cherry-pick --no-commit 937c0bd`, removing its 13 `Qt.quit()` calls
+    from the nine touched tests. The fork adds six `Qt.quit()` calls in
+    `tests/Session.qml` for its history, 65-tab and Unicode phases; this port
+    removes those as well, for 19 deletions across the ten files, so every
+    modified test lets its `TestCase` finish and exit on its own. No source,
+    production QML or protocol code changed, and the fork's test cleanup and
+    silent-exit behavior stay intact. Test-only change: no
+    user-visible or security behavior change, so no `CHANGELOG.md` entry.
+  - Prepared on 2026-12-26 and awaiting maintainer approval (not yet
+    committed). Backend Go tests (`-count=1`, `-count=1 -race`, `go vet` with
+    `$RYOFILES_TEST_LDFLAGS` and `umask 022`), updater Go tests and vet, and
+    all 44 Node tests passed. All ten touched suites passed offscreen in
+    `lithic/dark` (`/tmp/opencode/port-937c0bd-<test>.log`), and their 80-run
+    eight style/mode matrix (`/tmp/opencode/port-937c0bd-matrix.summary`)
+    passed for every suite and mode except `tests/search.sh` in `adwaita`
+    `dark` and `light`, which fails with the same 7,002 style warnings on the
+    untouched parent `8b0600b` (pre-existing environment issue); the one
+    parallel-matrix `live-refresh` `adwaita/light` failure passed when rerun
+    in isolation. Private headless Weston Wayland runs of all nine
+    `tests/Session.qml` phases passed in `lithic/dark` and `material/dark`
+    for both workspace and installed QML
+    (`/tmp/opencode/port-937c0bd-wayland-session-{ws,inst}-{lithic,material}-dark.log`),
+    and the installed launcher smoke launch passed
+    (`/tmp/opencode/port-937c0bd-wayland-installed-smoke.log`).
+    `./nix/build-desktop.sh --dry-run` and `./nix/build-desktop.sh` reported
+    the package already built at
+    `/nix/store/0qnqvxh8hdkpnp6f9xm1w0f1rbqgn45w-ryofiles-0.36.1` (linked
+    from `.nix-ryofiles` and `~/.local/bin/ryofiles`, packaged QML matching
+    `quickshell/`, packaged backend and updater DYN PIE); `./install.sh`
+    completed its FHS build and wrote the desktop entry
+    (`/tmp/opencode/port-937c0bd-install.log`). Live hand testing of the
+    installed launcher on the Ryoku desktop with a disposable fixture and
+    isolated temporary config and cache opened one window, showed
+    `notes.txt`, `sample.png` and `sub` via OCR, logged no QML errors
+    (`/tmp/opencode/port-937c0bd-live-listing.png`,
+    `/tmp/opencode/port-937c0bd-live.log`), and closed cleanly on TERM. The
+    changed `tests/Search.qml` also ran on the real display against the
+    installed package QML and backend with isolated state and exited on its
+    own with `rc=0` after printing `Search passed` in 17 seconds
+    (`/tmp/opencode/port-937c0bd-live-run-search.log`), confirming the tests
+    need no `Qt.quit()`. Real `~/.config/ryofiles` and
+    `~/.cache/ryofiles` stayed unchanged, the fixture was removed and no
+    process remained.
 
 - [ ] `dad9009` cover file preservation and shared move modes
   - Adds: `backend/transfer_permissions_test.go`, `tests/FilePreservation.qml`,

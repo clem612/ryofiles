@@ -327,7 +327,6 @@ ShellRoot {
                 verify(!main.files.some(f => f.name === "vanish-move.txt"));
 
                 console.log("Conflict passed");
-                Qt.quit();
             }
         }
     }

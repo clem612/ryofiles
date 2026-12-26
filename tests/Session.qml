@@ -35,7 +35,6 @@ ShellRoot {
                     main.goForward();
                     tryCompare(main, "currentPath", projects);
                     console.log("Session closed passed");
-                    Qt.quit();
                     return;
                 }
 
@@ -48,7 +47,6 @@ ShellRoot {
                     compare(main.historyIndex, 100);
                     main.saveSession();
                     console.log("Session history_save passed");
-                    Qt.quit();
                     return;
                 }
 
@@ -59,7 +57,6 @@ ShellRoot {
                     main.goBack();
                     tryCompare(main, "currentPath", home + "/v99");
                     console.log("Session history_restore passed");
-                    Qt.quit();
                     return;
                 }
 
@@ -73,7 +70,6 @@ ShellRoot {
                     compare(main.activeTabId, 65);
                     main.saveSession();
                     console.log("Session tabs65_save passed");
-                    Qt.quit();
                     return;
                 }
 
@@ -84,7 +80,6 @@ ShellRoot {
                     compare(main.tabs[63].id, 65);
                     tryCompare(main, "currentPath", home + "/v65");
                     console.log("Session tabs65_restore passed");
-                    Qt.quit();
                     return;
                 }
 
@@ -106,7 +101,6 @@ ShellRoot {
                     compare(main.activeTabId, 5);
                     main.saveSession();
                     console.log("Session unicode_save passed");
-                    Qt.quit();
                     return;
                 }
 
@@ -118,7 +112,6 @@ ShellRoot {
                         [0, 1, 2, 3, 4].map(i => home + "/u" + i).join(","));
                     compare(main.history.join(","), home + "/u4");
                     console.log("Session unicode_restore passed");
-                    Qt.quit();
                     return;
                 }
 
@@ -150,7 +143,6 @@ ShellRoot {
                     // Closing the window is the save path real sessions use.
                     main.Window.window.close();
                     wait(100);
-                    Qt.quit();
                     return;
                 }
 
@@ -182,7 +174,6 @@ ShellRoot {
                 tryCompare(main, "currentPath", docs);
                 main.saveSession();
                 console.log("Session cold passed");
-                Qt.quit();
             }
         }
     }

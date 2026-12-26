@@ -236,7 +236,6 @@ ShellRoot {
                 checkProperties([here + "/does-not-exist"], "Unavailable", "Could not read that file");
 
                 console.log("Preview passed");
-                Qt.quit();
             }
         }
     }

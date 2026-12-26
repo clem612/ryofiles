@@ -104,9 +104,47 @@ did not follow all of them.
 
 ## Current state of the Ryoku fork, 2026-12-26
 
+Upstream `937c0bd` (drop Qt.quit from the QML tests) is prepared on
+`rebase/on-ryoku-dev-unstable-dev` and awaits maintainer approval. It removes
+all 19 `Qt.quit()` calls from the ten touched QML test files: the 13 upstream
+deletions across nine tests, plus six fork-only `Qt.quit()` calls in
+`tests/Session.qml` for its history, 65-tab and Unicode phases. Every
+modified test now finishes its `TestCase` and exits on its own. No source,
+production QML or protocol code changed, the fork's test cleanup and
+silent-exit behavior stayed intact, and there is no user-visible or security
+behavior change, so no `CHANGELOG.md` entry. Checks passed on 2026-12-26:
+backend Go tests (`-count=1`, `-count=1 -race`, `go vet` with
+`$RYOFILES_TEST_LDFLAGS` and `umask 022`), updater Go tests and vet, all 44
+Node tests, all ten affected suites offscreen in `lithic/dark`, and the
+80-run eight-style matrix (`/tmp/opencode/port-937c0bd-matrix.summary`) with
+only the pre-existing `tests/search.sh` `adwaita` `dark`/`light`
+style-warning failure also seen on untouched parent `8b0600b` (the isolated
+`live-refresh` `adwaita/light` rerun passed). Private headless Weston Wayland
+`tests/Session.qml` (all nine phases) passed in `lithic/dark` and
+`material/dark` for workspace and installed QML, and the installed launcher
+smoke launch passed. `./nix/build-desktop.sh --dry-run` and
+`./nix/build-desktop.sh` reported the package already built at
+`/nix/store/0qnqvxh8hdkpnp6f9xm1w0f1rbqgn45w-ryofiles-0.36.1` (linked from
+`.nix-ryofiles` and `~/.local/bin/ryofiles`, packaged QML matching
+`quickshell/`, packaged backend and updater DYN PIE); `./install.sh`
+completed its FHS build and wrote the desktop entry. Live hand testing of the
+installed launcher on the Ryoku desktop with a disposable fixture and
+isolated temporary config and cache showed `notes.txt`, `sample.png` and
+`sub` through OCR with no QML errors
+(`/tmp/opencode/port-937c0bd-live-listing.png`,
+`/tmp/opencode/port-937c0bd-live.log`) and closed cleanly on TERM; the
+changed `tests/Search.qml` ran on the real display against installed package
+QML and backend and exited on its own with `rc=0` after `Search passed`
+(`/tmp/opencode/port-937c0bd-live-run-search.log`). The real config and cache
+stayed untouched, the fixture was removed and no process remained.
+
+## Current state of the Ryoku fork, 2026-12-26
+
 Upstream `2afd863` (update docs for unsupported names and ACL rules) is
-prepared on `rebase/on-ryoku-dev-unstable-dev` and awaits maintainer approval.
-`POLICIES.md` now records filename identity and confirmation escaping under P2,
+committed locally on `rebase/on-ryoku-dev-unstable-dev` as `5484e61` after
+maintainer approval, with targeted live test evidence recorded in `8b0600b`;
+nothing was pushed. `POLICIES.md` now records filename identity and
+confirmation escaping under P2,
 plus staged transfers, the publication cancellation cutoff, source retirement,
 recorded-entry cleanup and ACL/metadata preservation under P4. The enforcement
 list was adapted to the fork's existing `transfer*_test.go`,

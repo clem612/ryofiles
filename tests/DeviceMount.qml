@@ -111,7 +111,6 @@ ShellRoot {
                 compare(findChild(sidebar, "deviceRow"), null);
                 verify(!sidebar.drives.some(row => row.label === "ryoku" || row.label === "Basic data partition"));
                 console.log("DeviceMount passed");
-                Qt.quit();
             }
         }
     }

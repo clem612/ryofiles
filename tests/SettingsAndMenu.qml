@@ -119,7 +119,6 @@ ShellRoot {
                     keyClick(Qt.Key_Escape);
                     tryCompare(settingsWin, "visible", false);
                     console.log("Settings verify passed");
-                    Qt.quit();
                     return;
                 }
 
@@ -282,7 +281,6 @@ ShellRoot {
                 main.saveSession();
 
                 console.log("Settings setup passed");
-                Qt.quit();
             }
         }
     }

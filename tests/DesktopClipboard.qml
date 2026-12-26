@@ -85,7 +85,6 @@ ShellRoot {
                 checkExternalDropMenu();
                 checkEmptyTrashAndPartialPrune();
                 console.log("DesktopClipboard passed");
-                Qt.quit();
             }
 
             function checkEmptyTrashAndPartialPrune() {
