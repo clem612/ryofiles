@@ -2683,6 +2683,32 @@ headless Weston Wayland runs of `tests/ThumbnailReplacement.qml` in
 an installed `.nix-ryofiles/bin/ryofiles` smoke launch. No `BUG_REPORT.md`
 changes were added.
 
+## 2026-12-26 Zoom with Ctrl+wheel in long folders (ef3ef32)
+
+`quickshell/DetailsView.qml` now handles Ctrl+wheel directly on its scrolling
+`ListView` through a `WheelHandler` that emits `sizeWheel` to
+`quickshell/MainWindow.qml`, where it calls the existing
+`listingPane.applySizeWheelDelta`. This stops ordinary wheel scrolling from
+swallowing the shortcut in overflowing Details lists while preserving ordinary
+scrolling, the seven-step size limits and the listing-pane fallback. A pre-port
+probe showed the fork's custom `Board` (`Flickable`) already forwards
+Ctrl+wheel for List, Grid and Days to the existing listing-pane handler, so
+only Details needed the in-view handler. No new path authority, network code,
+decoder or file operation is introduced.
+
+Verified with backend Go tests (`-count=1`, `-count=1 -race`, `go vet` with
+`$RYOFILES_TEST_LDFLAGS` and `umask 022`), updater Go tests and vet, all 42
+Node test files, all eight style/mode combinations of
+`tests/ctrl-wheel-zoom.sh` and `tests/scroll.sh`, and default
+`tests/preview-pane.sh`, `tests/tabs.sh`, `tests/navigation.sh` and
+`tests/settings-and-menu.sh`. The pre-port base failed the Details layout
+check while List, Grid and Days passed. The rebuilt local Nix package at
+`/nix/store/1nfglgaa4m7sjrzpjxy4jlqjg42xdyy0-ryofiles-0.36.1` passed private
+headless Weston Wayland runs of `tests/CtrlWheelZoom.qml` in `lithic/dark` and
+`material/dark` for both workspace and installed files, plus an installed
+`.nix-ryofiles/bin/ryofiles` smoke launch. No `BUG_REPORT.md` changes were
+added.
+
 ## Still open after the 2026-11-29 pass
 
 - inotify watches only the folder currently open (not Trash or subfolders);

@@ -5045,6 +5045,8 @@ DesignScope {
                     cutPaths: window.fadedPaths
                     signs: window.showsResults ? ({}) : besidePane.verdict ? besidePane.verdict.there : repository.marks
                     ascending: !window.daysView && window.sortAscending
+                    sizeWheelEnabled: window.fileShortcutsEnabled
+                    onSizeWheel: (delta, threshold) => listingPane.applySizeWheelDelta(delta, threshold)
                     onReverseOrder: Config.setSortAscending(!window.sortAscending)
                     onPicked: (path, modifiers) => window.pressFile(path, modifiers)
                     onOpened: path => window.activateEntry(path)

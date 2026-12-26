@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Zoom with Ctrl+wheel in long folders.** Holding Ctrl while scrolling the
+  mouse wheel now zooms the file list in overflowing Details lists instead of
+  scrolling the rows. List, Grid and Days keep working as before, ordinary
+  scrolling stays unchanged, and the seven size levels keep their limits.
 - **Reload previews when a replaced image keeps the same size and timestamp.**
   Cached previews now check the file's full identity, so a replacement with
   identical length and nanosecond modification time gets a fresh thumbnail.

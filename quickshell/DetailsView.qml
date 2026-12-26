@@ -29,7 +29,9 @@ Item {
     function lookup(path) { return metadata.stats[path]; }
     function dateOf(entry) { return metadata.dateOf(entry); }
     property real footRoom: 0
+    property bool sizeWheelEnabled: false
     signal reverseOrder()
+    signal sizeWheel(real delta, real threshold)
     signal picked(string path, int modifiers)
     signal opened(string path)
     signal contextRequested(string path, var source, real x, real y)
@@ -134,6 +136,21 @@ Item {
             facts: details
             order: details.sortKey
             placeOf: index => index * details.rowHeight
+        }
+        // The scrolling view handles ordinary wheel events first, so Ctrl+wheel
+        // must live on the view itself to win over scrolling in long folders.
+        WheelHandler {
+            target: null
+            enabled: details.sizeWheelEnabled
+            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+            acceptedModifiers: Qt.ControlModifier
+            onWheel: event => {
+                const angle = event.angleDelta.y;
+                const delta = angle !== 0 ? angle : event.pixelDelta.y;
+                if (delta === 0) return;
+                details.sizeWheel(delta, angle !== 0 ? 120 : 48);
+                event.accepted = true;
+            }
         }
         PadScroll {}
         // List and Grid borrow the order, not the rows

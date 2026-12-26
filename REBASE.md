@@ -21,7 +21,7 @@ Verified live and committed locally at `f1081a2`. The next upstream port remains
 
 | Source branch | Tip | Unique work to port | State |
 |---|---|---|---|
-| `fix/bug-findings` | `9eb8dae` | 27 commits after the common ancestor; 21 ported, 6 remaining; plus uncommitted RF-QA-028 work in its worktree | Active plan below |
+| `fix/bug-findings` | `9eb8dae` | 27 commits after the common ancestor; 22 ported, 5 remaining; plus uncommitted RF-QA-028 work in its worktree | Active plan below |
 | `fix/preservation-and-packaging` | `dad9009` | 10 unique commits after shared `e2c27ad`; the shared first 5 commits are in the `fix/bug-findings` Wave A plan | Separate plan below |
 | `feature/phone-storage` | `88c9db6` | RF-QA-025 commit `88c9db6` plus uncommitted RF-QA-029 changes in its worktree | Separate plan below |
 | `feature/experimental-snapshot-helper` | `d2b3e3a` | 1 commit on top of `e62f68c` adding the experimental release helper; neither upstream nor the fork contains it | Separate plan below |
@@ -587,13 +587,38 @@ the per-commit checklist.
     `.nix-ryofiles` and `~/.local/bin/ryofiles`). No premade hand-test folder
     per the 2026-12-25 maintainer request.
 
-- [ ] `ef3ef32` zoom with Ctrl+wheel in long folders
+- [x] `ef3ef32` zoom with Ctrl+wheel in long folders
   - Adds: `tests/CtrlWheelZoom.qml`, `tests/ctrl-wheel-zoom.sh`.
-  - Fork overlap: `AGENTS.md`, `CHANGELOG.md`, `quickshell/DetailsView.qml`,
-    `quickshell/MainWindow.qml`.
-  - Watch-out: compare fork listing scroll/zoom handlers and size ladder;
-    ensure Ctrl+wheel zooms when a view can scroll in that direction and
-    ordinary wheel scrolling is unchanged.
+  - Fork overlap: `AGENTS.md`, `CHANGELOG.md`, `SECURITY.md`,
+    `quickshell/DetailsView.qml`, `quickshell/MainWindow.qml`.
+  - Fork-vs-upstream decision: adopted the upstream DetailsView
+    `sizeWheelEnabled`/`sizeWheel` signal and `WheelHandler` plus the
+    MainWindow wiring and shared `applySizeWheelDelta`, and kept the existing
+    listing-pane fallback handler. Fork `Board` is a plain `Flickable`, not
+    upstream's GridView, and a pre-port run showed List, Grid and Days already
+    zoom through the listing-pane handler while only the Details `ListView`
+    swallowed Ctrl+wheel. Dropped the proposed Board and Stage forwarding and
+    `BUG_REPORT.md`; adapted the test to fork layouts (`Config.listLayout`,
+    `tilesLayout`, `daysLayout`, `detailsLayout`) and frame-settled
+    scroll/anchor assertions.
+  - Verified: backend Go tests (`-count=1`, `-count=1 -race`, `go vet` with
+    `$RYOFILES_TEST_LDFLAGS` and `umask 022`), updater Go tests and vet, all 42
+    Node test files, all eight style/mode combinations of
+    `tests/ctrl-wheel-zoom.sh` and `tests/scroll.sh`, and default
+    `tests/preview-pane.sh`, `tests/tabs.sh`, `tests/navigation.sh` and
+    `tests/settings-and-menu.sh`. The pre-port base failed the Details layout
+    check and passed List, Grid and Days; `tests/file-gestures.sh` fails at
+    "Checking layout 1" on both base and this change (pre-existing). Private
+    headless Weston Wayland (`QT_QPA_PLATFORM=wayland`) runs of
+    `tests/CtrlWheelZoom.qml` in `lithic/dark` and `material/dark` passed for
+    both workspace and installed files
+    (`/tmp/opencode/wayland-ef3ef32-*.log`), plus an installed
+    `.nix-ryofiles/bin/ryofiles` smoke launch
+    (`/tmp/opencode/wayland-installed-ef3ef32.log`).
+  - Installed store path:
+    `/nix/store/1nfglgaa4m7sjrzpjxy4jlqjg42xdyy0-ryofiles-0.36.1` (linked from
+    `.nix-ryofiles` and `~/.local/bin/ryofiles`). No premade hand-test folder
+    per the 2026-12-25 maintainer request.
 
 - [ ] `8d0be1d` draw neutral glyphs when theme icons are missing
   - Adds: `quickshell/icons/file.svg`, `folder.svg`, `link.svg`,

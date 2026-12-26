@@ -104,6 +104,38 @@ did not follow all of them.
 
 ## Current state of the Ryoku fork, 2026-12-26
 
+Upstream `ef3ef32` (zoom with Ctrl+wheel in long folders) is ported on
+`rebase/on-ryoku-dev-unstable-dev` and awaits maintainer approval.
+`quickshell/DetailsView.qml` adds `sizeWheelEnabled`, a `sizeWheel` signal and
+a Ctrl+wheel `WheelHandler` on its scrolling `ListView`, wired in
+`quickshell/MainWindow.qml` to the shared `listingPane.applySizeWheelDelta`
+while keeping the existing listing-pane handler as fallback. A pre-port probe
+confirmed the fork's custom `Board` (`Flickable`) already forwards Ctrl+wheel
+in List, Grid and Days to that handler, so only Details needed the in-view
+handler and the Board and Stage edits were dropped. New
+`tests/CtrlWheelZoom.qml` and `tests/ctrl-wheel-zoom.sh` cover top, middle and
+bottom positions, both directions, ordinary scrolling, the seven-step limits
+and the one-item control across all four fork layouts, adapted to the `Config`
+layout constants. `CHANGELOG.md`, `SECURITY.md` and `REBASE.md` are updated;
+`BUG_REPORT.md` stays absent.
+
+Verified with backend Go tests (`-count=1`, `-count=1 -race`, `go vet` with
+`$RYOFILES_TEST_LDFLAGS` and `umask 022`), updater Go tests and vet, all 42
+Node test files, all eight style/mode combinations of
+`tests/ctrl-wheel-zoom.sh` and `tests/scroll.sh`, and default
+`tests/preview-pane.sh`, `tests/tabs.sh`, `tests/navigation.sh` and
+`tests/settings-and-menu.sh`. The base commit fails the Details layout check
+and passes List, Grid and Days; `tests/file-gestures.sh` fails at "Checking
+layout 1" on both base and this change (pre-existing). Private headless Weston
+Wayland runs of `tests/CtrlWheelZoom.qml` in `lithic/dark` and `material/dark`
+passed for both workspace and installed files, plus an installed launcher
+smoke launch. `./install.sh` rebuilt workspace binaries and the desktop entry;
+`nix build "path:$PWD#ryofiles" --out-link .nix-ryofiles` built
+`/nix/store/1nfglgaa4m7sjrzpjxy4jlqjg42xdyy0-ryofiles-0.36.1`. Uncommitted;
+nothing pushed.
+
+## Current state of the Ryoku fork, 2026-12-26
+
 Upstream `a9575fe` (refresh previews when a file is replaced) is ported on
 `rebase/on-ryoku-dev-unstable-dev` and awaits maintainer approval.
 `backend/thumbnails.go` keys and validates cached previews with the full source
