@@ -7,8 +7,6 @@ import QtQuick
 import QtQuick.Controls as Controls
 import Lithic
 import Ryoku.Ui.Singletons
-import "Singletons"
-import "lib/drop.js" as Drop
 import "lib/selection.js" as Selection
 
 Dialog {
@@ -74,40 +72,16 @@ Dialog {
             text: dialog.sources.length === 1 ? I18n.tr("1 item") : I18n.tr("%1 items").arg(dialog.sources.length)
             typeRole: "label"
         }
-        ListView {
-            width: parent.width
-            height: Math.min(contentHeight, FrameMetrics.fieldHeight * 4)
-            clip: true
+        ConfirmationPaths {
             model: dialog.sources
-            Controls.ScrollBar.vertical: Controls.ScrollBar {}
-            delegate: Item {
-                id: row
-                required property string modelData
-                width: ListView.view.width - LithicTokens.space.s3
-                height: pathLabel.implicitHeight
-                Label {
-                    id: pathLabel
-                    width: parent.width
-                    text: Drop.displayPath(row.modelData)
-                    textFormat: Text.PlainText
-                    typeRole: "body"
-                    wrapMode: Text.Wrap
-                    elide: Text.ElideNone
-                }
-            }
         }
         Label {
             text: I18n.tr("Destination")
             typeRole: "label"
         }
-        Label {
-            width: parent.width
-            text: Drop.displayPath(dialog.destination)
-            textFormat: Text.PlainText
-            typeRole: "body"
-            wrapMode: Text.Wrap
-            maximumLineCount: 3
-            elide: Text.ElideMiddle
+        ConfirmationPaths {
+            objectName: "transferDestinationPaths"
+            model: dialog.destination ? [dialog.destination] : []
         }
     }
 }

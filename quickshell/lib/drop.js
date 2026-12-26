@@ -51,8 +51,10 @@ function localPaths(text) {
 // A filename cannot add a line to a confirmation or reverse the text
 // around it. The operation still receives the original, unescaped path.
 function displayPath(path) {
-    return path.replace(/[\x00-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/g,
-        ch => "\\u" + ch.charCodeAt(0).toString(16).padStart(4, "0"));
+    // Escape literal backslashes too, so the text of an escape cannot look
+    // like the character it represents.
+    return path.replace(/[\\\x00-\x1f\x7f-\x9f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g,
+        ch => ch === "\\" ? "\\\\" : "\\u" + ch.charCodeAt(0).toString(16).padStart(4, "0"));
 }
 
 if (typeof module !== "undefined" && module.exports)

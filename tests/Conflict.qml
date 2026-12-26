@@ -148,6 +148,16 @@ ShellRoot {
                 tryVerify(() => main.files.some(f => f.name === "custom copy.txt"));
                 verify(main.files.some(f => f.name === "copy.txt"));
 
+                // 7b. Keep Both keeps leading and trailing spaces from the entered name.
+                navigateTo(here);
+                main.transferFiles("copy", [here + "/copy.txt"], target);
+                tryVerify(() => conflict.visible);
+                conflict.choose("keep-both", "  spaced copy.txt  ");
+                tryVerify(() => !conflict.visible);
+                waitIdle();
+                navigateTo(target);
+                tryVerify(() => main.files.some(f => f.name === "  spaced copy.txt  "));
+
                 // 8. Clearing the field lets the backend auto-number the copy.
                 navigateTo(here);
                 main.transferFiles("copy", [here + "/copy.txt"], target);

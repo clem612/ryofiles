@@ -16,6 +16,12 @@
   instead of guessed. Copies keep ACLs, default ACLs and user attributes, and
   replacing a destination with an incompatible inherited ACL refuses before
   touching it.
+- **Keep confirmation paths distinct from control characters.** Conflict and
+  transfer dialogs now show the full source and destination paths through the
+  shared escaped path list, so literal backslash or escape text cannot be
+  mistaken for an invisible or bidirectional character. Keep Both also keeps
+  leading and trailing spaces in the name you enter instead of silently
+  trimming them.
 - **Open empty files with your default app and explain when opening fails.**
   A newly created empty text file now opens in the app the desktop uses for
   empty files, or in the app configured for the file's extension when no

@@ -104,6 +104,37 @@ did not follow all of them.
 
 ## Current state of the Ryoku fork, 2026-12-26
 
+Upstream `1cf7937` (keep literal escape text distinct in path display) is
+committed locally on `rebase/on-ryoku-dev-unstable-dev` after maintainer
+approval. `quickshell/lib/drop.js` escapes literal backslashes and additional
+invisible and bidirectional characters in `displayPath`.
+`quickshell/ConflictDialog.qml` and `quickshell/TransferDialog.qml` render
+source and existing/destination paths through the shared `ConfirmationPaths`
+list with plain text formatting, and ConflictDialog keeps leading and
+trailing spaces in a chosen Keep Both name. `quickshell/lib/drop.test.mjs`
+adds the upstream escape assertions, and `tests/Conflict.qml` plus
+`tests/conflict.sh` add a whitespace regression. All 44 Node tests, backend Go
+tests (`-count=1`, `-count=1 -race`, `go vet` with `$RYOFILES_TEST_LDFLAGS`
+and `umask 022`), updater Go tests and vet, and all eight offscreen style and
+mode combinations of `tests/conflict.sh` and `tests/desktop-clipboard.sh`
+passed. Private headless Weston Wayland runs passed in `lithic/dark` and
+`material/dark` for workspace and installed QML on the conflict flow and a
+transfer-dialog path check, and the installed launcher smoke launch loaded
+the packaged configuration. The rebuilt Nix package is
+`/nix/store/s3b0ps9razi0lrpmsfb5pg7k4660a3hf-ryofiles-0.36.1`, linked from
+`.nix-ryofiles` and `~/.local/bin/ryofiles`, with packaged QML matching
+`quickshell/`. Live hand testing of the installed build on the Ryoku desktop
+with isolated temporary config and cache confirmed that ConflictDialog kept a
+chosen `  spaced copy.txt  ` Keep Both name with its leading and trailing
+spaces and that TransferDialog showed literal `\u202e` text and a real U+202E
+filename distinctly while copying both files with exact names. The test app
+closed cleanly, the disposable fixture was removed and the previous desktop
+clipboard was restored. No functional or security compromise was made.
+`CHANGELOG.md`, `SECURITY.md`, `AGENTS.md` and `REBASE.md` are updated.
+Committed locally; nothing was pushed.
+
+## Current state of the Ryoku fork, 2026-12-26
+
 Upstream `ddc3673` (expose ACL state and block permission edits) is committed
 locally on `rebase/on-ryoku-dev-unstable-dev` after maintainer approval.
 `backend/acl.go` adds `aclState`; `backend/stat.go` and `backend/model.go`

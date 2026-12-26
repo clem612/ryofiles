@@ -51,6 +51,7 @@ grep -q 'Conflict passed' "$scratch/log"
 [[ $(cat "$docs/target/copy (1).txt") == source ]]
 [[ $(cat "$docs/target/copy (2).txt") == source ]]
 [[ $(cat "$docs/target/custom copy.txt") == source ]]
+[[ $(cat "$docs/target/  spaced copy.txt  ") == source ]]
 [[ $(cat "$docs/target/custom copy (1).txt") == source ]]
 [[ $(cat "$docs/target/final copy.txt") == source ]]
 [[ ! -e "$docs/move1.txt" ]]

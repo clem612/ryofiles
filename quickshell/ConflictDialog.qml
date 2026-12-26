@@ -12,7 +12,6 @@ import Ryoku.Ui.Singletons
 import "Singletons"
 import "lib/board.js" as Plan
 import "lib/conflict.js" as Conflict
-import "lib/drop.js" as Drop
 import "lib/files.js" as Files
 
 Dialog {
@@ -65,7 +64,7 @@ Dialog {
         if (dialog._pendingAction === "keep-both" && name !== undefined)
             field.text = name;
         dialog._pendingName = dialog._pendingAction === "keep-both"
-            ? field.text.trim() : "";
+            ? field.text : "";
         dialog.close();
     }
 
@@ -106,14 +105,22 @@ Dialog {
         width: parent ? parent.width : 0
         spacing: LithicTokens.space.s2
         Label {
-            width: parent.width
-            text: I18n.tr("%1 is already in %2.")
-                .arg(Drop.displayPath(Files.basename(dialog.itemPath)))
-                .arg(Drop.displayPath(dialog.destination))
-            textFormat: Text.PlainText
-            typeRole: "body"
-            wrapMode: Text.Wrap
-            elide: Text.ElideNone
+            text: I18n.tr("Incoming item")
+            typeRole: "label"
+        }
+        ConfirmationPaths {
+            objectName: "conflictSourcePaths"
+            model: dialog.itemPath ? [dialog.itemPath] : []
+        }
+        Label {
+            text: I18n.tr("Existing item")
+            typeRole: "label"
+        }
+        ConfirmationPaths {
+            objectName: "conflictExistingPaths"
+            model: dialog.destination && dialog.itemPath
+                ? [dialog.destination + (dialog.destination.endsWith("/") ? "" : "/")
+                    + Files.basename(dialog.itemPath)] : []
         }
         Row {
             id: pair

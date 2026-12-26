@@ -38,6 +38,9 @@ assert.equal(localPaths(Array.from({ length: 1025 }, (_, i) => "file:///" + i).j
 assert.equal(localPaths("file:///a" + "a".repeat(4096)).error, "long");
 assert.equal(localPaths("a".repeat(1024 * 1024 + 1)).error, "limit");
 assert.equal(displayPath("/a/力\nb\u202ec"), "/a/力\\u000ab\\u202ec");
+assert.equal(displayPath("/a/literal\\u202e.txt"), "/a/literal\\\\u202e.txt");
+assert.notEqual(displayPath("/a/literal\\u202e.txt"), displayPath("/a/literal\u202e.txt"));
+assert.equal(displayPath("/a/\t\u061c\u200b\u2067<name>.txt"), "/a/\\u0009\\u061c\\u200b\\u2067<name>.txt");
 
 // a move inside one disk needs no question; anything unsure does
 {

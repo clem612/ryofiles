@@ -1016,12 +1016,37 @@ first because the fork head will have changed.
     `quickshell/`). No premade hand-test folder per the 2026-12-25 maintainer
     request. Committed locally; nothing was pushed.
 
-- [ ] `1cf7937` keep literal escape text distinct in path display
+- [x] `1cf7937` keep literal escape text distinct in path display
   - Fork overlap: `quickshell/ConflictDialog.qml`, `quickshell/lib/drop.js`,
     `quickshell/lib/drop.test.mjs`. Also touches `quickshell/TransferDialog.qml`.
-  - Dry-run against current head: conflict in `ConflictDialog.qml` and
-    `drop.test.mjs`. Watch-out: check all fork path-display labels in conflict
-    and drop flows stay distinguishable from escape sequences.
+  - Dry-run against current head: `drop.js` merges cleanly; conflicts in
+    `ConflictDialog.qml`, `TransferDialog.qml` and `drop.test.mjs`.
+  - Fork-vs-upstream decision: adopted the upstream escaping and
+    `ConfirmationPaths` rendering while keeping the fork's side-by-side
+    conflict preview, wordings, for-all handling and undo behavior. Added the
+    whitespace-preservation regression to `tests/Conflict.qml` and
+    `tests/conflict.sh`. No functional or security compromise.
+  - Committed locally on 2026-12-26 after maintainer approval. Verified with
+    all 44 Node test files, backend Go tests (`-count=1`, `-count=1 -race`,
+    `go vet` with `$RYOFILES_TEST_LDFLAGS` and `umask 022`), updater Go tests
+    and vet, all eight offscreen style and mode combinations of
+    `tests/conflict.sh` and `tests/desktop-clipboard.sh`, private headless
+    Weston Wayland runs of conflict and transfer-dialog paths in `lithic/dark`
+    and `material/dark` for workspace and installed QML
+    (`/tmp/opencode/wayland-1cf7937-{conflict,transfer}-{ws,inst}-{lithic,material}-dark.log`),
+    and an installed launcher smoke launch
+    (`/tmp/opencode/wayland-installed-1cf7937-smoke.log`). Installed store
+    path: `/nix/store/s3b0ps9razi0lrpmsfb5pg7k4660a3hf-ryofiles-0.36.1`
+    (linked from `.nix-ryofiles` and `~/.local/bin/ryofiles`, packaged QML
+    matching `quickshell/`). Live hand testing of the installed build on the
+    Ryoku desktop with isolated temporary config and cache verified that
+    ConflictDialog kept a chosen `  spaced copy.txt  ` Keep Both name with its
+    leading and trailing spaces and that TransferDialog showed
+    `literal\\u202e.txt` and `literal\u202e.txt` distinctly, then copied both
+    files with exact names. The test app closed cleanly, the disposable
+    fixture was removed and the previous desktop clipboard was restored. No
+    premade hand-test folder per the 2026-12-25 maintainer request. Committed
+    locally; nothing was pushed.
 
 - [ ] `46cacf1` share entry validation for list and search
   - Fork overlap: `quickshell/lib/protocol.js`.

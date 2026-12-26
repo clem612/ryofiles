@@ -2978,6 +2978,44 @@ refused, plain edits allowed), and passed the installed launcher smoke launch
 under private Wayland. The desktop entry and `~/.local/bin/ryofiles` target
 that package. Committed locally on `rebase/on-ryoku-dev-unstable-dev`; nothing was pushed.
 
+## 2026-12-26 Keep literal escape text distinct in confirmation paths (1cf7937)
+
+The upstream `1cf7937` port is committed locally after maintainer approval.
+`quickshell/lib/drop.js` now escapes literal backslashes as well as additional
+invisible and bidirectional characters in `displayPath`, so escape text cannot
+look like the character it represents. `quickshell/ConflictDialog.qml` and
+`quickshell/TransferDialog.qml` render source and destination paths through
+the shared `ConfirmationPaths` list with plain text formatting, while the
+fork's side-by-side conflict comparison, for-all handling and undo stay in
+place. `ConflictDialog.qml` no longer trims a chosen Keep Both name, so
+leading and trailing spaces survive.
+
+`quickshell/lib/drop.test.mjs` adds assertions for literal escape text,
+bidirectional and invisible characters. `tests/Conflict.qml` and
+`tests/conflict.sh` add a regression that a chosen name with leading and
+trailing spaces is kept. No backend, network, decoder, sandbox or path
+authority change is introduced.
+
+Verified with all 44 Node test files, backend Go tests (`-count=1`,
+`-count=1 -race`, `go vet` with `$RYOFILES_TEST_LDFLAGS` and `umask 022`),
+updater Go tests and vet, and all eight style and mode combinations of
+`tests/conflict.sh` and `tests/desktop-clipboard.sh`. Private headless Weston
+Wayland runs passed in `lithic/dark` and `material/dark` for workspace and
+installed QML on the conflict flow and a transfer-dialog path check covering
+literal backslash versus bidirectional filenames, copy, move and link
+(`/tmp/opencode/wayland-1cf7937-{conflict,transfer}-{ws,inst}-{lithic,material}-dark.log`).
+The rebuilt Nix package
+`/nix/store/s3b0ps9razi0lrpmsfb5pg7k4660a3hf-ryofiles-0.36.1` matches
+`quickshell/`, passed the installed launcher smoke launch under private
+Wayland (`/tmp/opencode/wayland-installed-1cf7937-smoke.log`), and is linked
+from `.nix-ryofiles` and `~/.local/bin/ryofiles`. Live hand testing of the
+installed package on the Ryoku desktop with isolated temporary config and cache
+verified the conflict dialog's whitespace-preserving Keep Both name and
+distinct literal-backslash and bidirectional transfer paths while copying both
+files with exact names. The test app closed cleanly, the disposable fixture
+was removed and the previous desktop clipboard was restored. Committed
+locally; nothing was pushed.
+
 ## Still open after the 2026-11-29 pass
 
 - inotify watches only the folder currently open (not Trash or subfolders);
