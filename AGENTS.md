@@ -104,8 +104,49 @@ did not follow all of them.
 
 ## Current state of the Ryoku fork, 2026-12-26
 
-Upstream `937c0bd` (drop Qt.quit from the QML tests) is prepared on
-`rebase/on-ryoku-dev-unstable-dev` and awaits maintainer approval. It removes
+Upstream `dad9009` (cover file preservation and shared move modes) is
+prepared on `rebase/on-ryoku-dev-unstable-dev` and awaits maintainer approval.
+It adds `backend/transfer_permissions_test.go`, `tests/FilePreservation.qml`
+and `tests/file-preservation.sh` as test-only coverage for preserved sticky
+and setgid EXDEV move modes, unsupported filename warnings, display escaping,
+ACL read-only guards and blocked Empty Trash. No production code, protocol or
+QML behavior changed, so there is no `CHANGELOG.md` entry. `FilePreservation.qml`
+waits for `main.currentPath` to reach the target folder after `main.newTab`,
+matching the fork's asynchronous tab loading, and the script's optional ACL
+fixture falls back to the current user or removes `acl.txt` when
+`setfacl -u:65534` is refused by the host. Checks passed on 2026-12-26:
+`TestMovePreservesSharedPermissions`, backend Go tests (`-count=1`,
+`-count=1 -race`, `go vet` with `$RYOFILES_TEST_LDFLAGS` and `umask 022`),
+updater Go tests and vet, all 44 Node tests, all eight style/mode combinations
+of `tests/file-preservation.sh`, the related offscreen suites `conflict`,
+`permissions-edit`, `search`, `undo-redo`, `file-gestures` and `names`, private
+headless Weston Wayland runs of `FilePreservation.qml` in `lithic/dark` and
+`material/dark` for workspace and installed QML, `./nix/build-desktop.sh
+--dry-run`, `./install.sh`, and the installed launcher smoke launch.
+`.nix-ryofiles` still links
+`/nix/store/0qnqvxh8hdkpnp6f9xm1w0f1rbqgn45w-ryofiles-0.36.1` and packaged QML
+matches `quickshell/`. Live desktop testing with a disposable fixture and
+isolated temporary config and cache verified the installed app listing and
+ran `FilePreservation.qml` against the installed package QML and backend on
+the real display; it exited on its own with `rc=0` after
+`FilePreservation passed`, real `~/.config/ryofiles` and `~/.cache/ryofiles`
+stayed unchanged, the fixture was removed and no process remained. A second
+live run on the Material light desktop with real pointer and keyboard input
+verified the skipped non-UTF-8 name warning, ACL read-only Properties hint,
+search unsupported-name warning, conflict Replace preserving the old copy in
+Trash, and disabled Empty Trash toolbar and menu actions with an unsupported
+Trash name; a separate Material light `FilePreservation.qml` real-display run
+also passed with clean isolated state. Nothing was pushed. Logs are under
+`/tmp/opencode/port-dad9009-*.log`, the matrix summary at
+`/tmp/opencode/port-dad9009-matrix.summary`, and live evidence at
+`/tmp/opencode/port-dad9009-live-listing.png` and
+`/tmp/opencode/port-dad9009-targeted-*.png`.
+
+## Current state of the Ryoku fork, 2026-12-26
+
+Upstream `937c0bd` (drop Qt.quit from the QML tests) is committed locally on
+`rebase/on-ryoku-dev-unstable-dev` as `ccf0ae4` after maintainer approval;
+nothing was pushed. It removes
 all 19 `Qt.quit()` calls from the ten touched QML test files: the 13 upstream
 deletions across nine tests, plus six fork-only `Qt.quit()` calls in
 `tests/Session.qml` for its history, 65-tab and Unicode phases. Every

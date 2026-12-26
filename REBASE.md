@@ -4,7 +4,7 @@ Last updated: 2026-12-26
 
 - Fork target branch: `ryoku-dev/unstable-dev` at `2efd426`
 - Port branch: `rebase/on-ryoku-dev-unstable-dev` in `/home/ryoku/Projects/ryofiles-app-rebase`
-- Port branch state: 32 port commits on top of `2efd426` (port tip `d5f1bb9`), plus handoff docs commits
+- Port branch state: 33 port commits on top of `2efd426` (latest port tip `ccf0ae4`), plus handoff docs commits
 - Backup branch: `backup/rebase-20261226-before-fork-2efd426` (untouched)
 - Conflict log: `/tmp/opencode/rebase-2efd426-conflicts.md`
 - Common ancestor for all tracked branches: `9b8983d`
@@ -1332,7 +1332,7 @@ run, install and live desktop hand test before approval.
     (`/tmp/opencode/port-2afd863-targeted-trash*.png`). The app closed cleanly
     with a clean log (`/tmp/opencode/port-2afd863-targeted.log`).
 
-- [ ] `937c0bd` drop Qt.quit from the QML tests
+- [x] `937c0bd` drop Qt.quit from the QML tests
   - Fork overlap/touched tests: `tests/Conflict.qml`,
     `tests/DesktopClipboard.qml`, `tests/DeviceMount.qml`,
     `tests/LiveRefresh.qml`, `tests/PreviewPane.qml`, `tests/Search.qml`,
@@ -1349,8 +1349,9 @@ run, install and live desktop hand test before approval.
     production QML or protocol code changed, and the fork's test cleanup and
     silent-exit behavior stay intact. Test-only change: no
     user-visible or security behavior change, so no `CHANGELOG.md` entry.
-  - Prepared on 2026-12-26 and awaiting maintainer approval (not yet
-    committed). Backend Go tests (`-count=1`, `-count=1 -race`, `go vet` with
+  - Approved by the maintainer and committed locally on 2026-12-26 as
+    `ccf0ae4`; nothing was pushed. Backend Go tests (`-count=1`,
+    `-count=1 -race`, `go vet` with
     `$RYOFILES_TEST_LDFLAGS` and `umask 022`), updater Go tests and vet, and
     all 44 Node tests passed. All ten touched suites passed offscreen in
     `lithic/dark` (`/tmp/opencode/port-937c0bd-<test>.log`), and their 80-run
@@ -1391,6 +1392,63 @@ run, install and live desktop hand test before approval.
   - Dry-run against current head: clean; no fork overlap. Watch-out: run this
     after the transfer/permission ports and adapt the new tests to the fork
     harness; verify preservation modes and hard links on the installed app.
+  - Fork-vs-upstream decision: applied the upstream commit with
+    `git cherry-pick --no-commit dad9009`. Test-only change: no production
+    code, protocol or QML behavior changed, and no `CHANGELOG.md` entry. Two
+    fork adaptations were needed. `tests/FilePreservation.qml` now waits for
+    `main.currentPath` to become `root + "/target"` after `main.newTab`, since
+    the fork loads the new tab asynchronously and keeps the old listing
+    visible until the listing reply arrives; the added
+    `tryCompare(main, "currentPath", root + "/target")` replaces no existing
+    assertion. `tests/file-preservation.sh` keeps its optional ACL fixture
+    working on hosts where `setfacl -m u:65534:r--` is refused: it falls back
+    to the current user and removes `acl.txt` when that also fails, so the
+    script still exercises the ACL guard where the host permits it.
+  - Prepared on 2026-12-26 and awaiting maintainer approval (not yet
+    committed). `TestMovePreservesSharedPermissions` (`sticky` and `setgid`
+    EXDEV moves, `/tmp/opencode/port-dad9009-gofocused.log`) and
+    `tests/file-preservation.sh`
+    (`/tmp/opencode/port-dad9009-file-preservation.log`) passed. Backend Go
+    tests (`-count=1`, `-count=1 -race`, `go vet` with
+    `$RYOFILES_TEST_LDFLAGS` and `umask 022`;
+    `/tmp/opencode/port-dad9009-{go,go-race,vet}.log`), updater Go tests and
+    vet (`/tmp/opencode/port-dad9009-updater{,-vet}.log`) and all 44 Node
+    tests (`/tmp/opencode/port-dad9009-node.log`) passed. All eight
+    style/mode combinations of `tests/file-preservation.sh` passed
+    (`/tmp/opencode/port-dad9009-matrix.summary`), as did the related
+    offscreen suites `conflict`, `permissions-edit`, `search`, `undo-redo`,
+    `file-gestures` and `names`
+    (`/tmp/opencode/port-dad9009-<test>.log`). Private headless Weston
+    Wayland runs of `FilePreservation.qml` passed in `lithic/dark` and
+    `material/dark` for workspace and installed QML
+    (`/tmp/opencode/port-dad9009-wayland-fp-{ws,inst}-{lithic,material}-dark.log`).
+    `./nix/build-desktop.sh --dry-run` and `./install.sh` completed
+    (`/tmp/opencode/port-dad9009-{desktop-dry,install}.log`); `.nix-ryofiles`
+    still links `/nix/store/0qnqvxh8hdkpnp6f9xm1w0f1rbqgn45w-ryofiles-0.36.1`,
+    packaged QML matches `quickshell/`, and the installed launcher smoke
+    launch passed (`/tmp/opencode/port-dad9009-wayland-installed-smoke.log`).
+    The live desktop check with a disposable fixture and isolated temporary
+    config and cache verified the installed app listing through OCR
+    (`/tmp/opencode/port-dad9009-live-listing.png`,
+    `/tmp/opencode/port-dad9009-live.log`), ran `FilePreservation.qml` on the
+    real display against the installed package QML and backend where it exited
+    on its own with `rc=0` after `FilePreservation passed`
+    (`/tmp/opencode/port-dad9009-live-run-fp.log`), left real
+    `~/.config/ryofiles` and `~/.cache/ryofiles` unchanged, removed the
+    fixture and left no process running. A second live check on the Material
+    light desktop used real pointer and keyboard input in the installed app
+    to verify the skipped non-UTF-8 filename warning, read-only ACL hint in
+    Properties, search result with the unsupported-name warning, conflict
+    Replace moving the old copy to Trash, and disabled Empty Trash toolbar
+    and context-menu actions while an unsupported Trash name exists
+    (`/tmp/opencode/port-dad9009-targeted-*.png`,
+    `/tmp/opencode/port-dad9009-targeted.log`); its app log was clean and real
+    config and cache stayed unchanged. A separate Material light real-display
+    `FilePreservation.qml` run against installed package QML and backend
+    exited with `rc=0` after `FilePreservation passed`
+    (`/tmp/opencode/port-dad9009-live-run-fp-light.log`), left real config and
+    cache unchanged, removed the fixture and left no process running. Nothing
+    was pushed.
 
 ## feature/phone-storage plan
 
