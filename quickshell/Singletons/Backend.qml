@@ -291,6 +291,30 @@ Singleton {
             { callback: callback, onFailure: onFailure });
     }
 
+    // The GIO handlers for one file, default first, and the installed app
+    // catalog for the picker. Both are guarded like opening the file.
+    function openWith(path, callback, onFailure) {
+        backend._send(Protocol.kinds.openWith, { path: path },
+            { callback: callback, onFailure: onFailure });
+    }
+
+    function openWithApps(callback, onFailure) {
+        backend._send(Protocol.kinds.openWithApps, {},
+            { callback: callback, onFailure: onFailure });
+    }
+
+    function setOpenWithDefault(path, desktopId, contentType, callback, onFailure) {
+        backend._send(Protocol.kinds.setOpenWithDefault,
+            { path: path, desktopId: desktopId, expectedContentType: contentType },
+            { callback: callback, onFailure: onFailure });
+    }
+
+    function clearOpenWithDefault(path, contentType, callback, onFailure) {
+        backend._send(Protocol.kinds.clearOpenWithDefault,
+            { path: path, expectedContentType: contentType },
+            { callback: callback, onFailure: onFailure });
+    }
+
     // The merged Trash view. The backend enumerates every trash location,
     // so items trashed from other mounted disks appear too, and the reply
     // carries the trash location sentinel as its path.

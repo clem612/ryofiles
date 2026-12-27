@@ -3694,6 +3694,9 @@ DesignScope {
         });
         // Only a real directory can be pinned; Trash item paths are virtual.
         fileMenu.isFolder = !!entry && entry.kind === "dir" && path.charAt(0) === "/";
+        fileMenu.canOpenWith = !!entry && !window.atTrash && contextPaths.length === 1
+            && (!window.activeTabUnavailable || there)
+            && entry.kind !== "dir" && entry.linkKind !== "dir";
         fileMenu.isArchive = !!entry && entry.kind === "archive";
         fileMenu.differs = !!entry && !there && !window.showsResults && Git.markOf(repository.marks, entry.name) !== "";
         fileMenu.alreadyPlaced = fileMenu.isFolder && rail.hasPlace(path);
@@ -3723,7 +3726,11 @@ DesignScope {
             window._follow();
         });
     }
-    function openInApp(path) { window.runOperation("open", { path: path }, I18n.tr("Opened %1").arg(Files.basename(path))); }
+    function openInApp(path, desktopId = "") {
+        const fields = { path: path };
+        if (desktopId) fields.desktopId = desktopId;
+        window.runOperation("open", fields, I18n.tr("Opened %1").arg(Files.basename(path)));
+    }
     // A picture of the second folder, looked at over the window.
     function lookBeside(path) {
         const entry = besidePane.find(path);
@@ -5973,7 +5980,7 @@ DesignScope {
                 id: fileMenu
                 objectName: "fileMenu"
                 property point invocation
-                readonly property bool offersCreation: items.some(item => item.submenu)
+                readonly property bool offersCreation: items.some(item => item.submenuKey === "create")
                 width: offersCreation ? createMenu.outerWidth : implicitWidth
                 height: parent ? Math.min(implicitHeight, parent.height) : implicitHeight
                 x: offersCreation ? createMenu.positionHost(invocation.x)
@@ -5989,10 +5996,23 @@ DesignScope {
                 z: 10
                 onAction: (name, path) => window.startOperation(name, path)
                 onReleased: window.atBeside ? besidePane.forceActiveFocus() : fileListPane.forceActiveFocus()
-                submenu: CreateNewMenu {
+                submenus: ({ create: createMenu, openWith: openWithMenu })
+                CreateNewMenu {
                     id: createMenu
                     host: fileMenu
                     onChosen: (command, extension) => window.startOperation(command, fileMenu.filePath, extension)
+                }
+                OpenWithMenu {
+                    id: openWithMenu
+                    host: fileMenu
+                    onChosen: desktopId => {
+                        fileMenu.visible = false;
+                        window.openInApp(fileMenu.filePath, desktopId);
+                    }
+                    onOtherApps: path => {
+                        fileMenu.visible = false;
+                        openWithDialog.openFor(path);
+                    }
                 }
             }
         }
@@ -6003,7 +6023,7 @@ DesignScope {
         || dialogVisible || findBar.filterPopupVisible
     readonly property bool dialogVisible: look.open || transferDialog.visible || createDialog.visible
         || operationDialog.visible || propertiesDialog.visible || aboutDialog.visible
-        || conflictDialog.visible || phoneCopyDialog.visible
+        || conflictDialog.visible || phoneCopyDialog.visible || openWithDialog.visible
     readonly property bool textInputActive: findBar.searchField.activeFocus || textPane.typing || changesPane.typing || renamePane.typing || answer.typing || home.typing || !!(window.recipePane && window.recipePane.typing)
     // the keys of a list in the drawer are not meant for the files beside it
     readonly property bool drawerHasKeys: archivePane.activeFocus || changesPane.activeFocus || shelfPane.activeFocus || spacePane.activeFocus || answer.hasKeys || home.hasKeys || keepResults.activeFocus || findBar.workHasKeys
@@ -6253,7 +6273,7 @@ DesignScope {
         autoRepeat: false
         enabled: !viewMenu.visible && !fileDetails.columnsOpen
             && !dropMenu.visible && !dialogVisible && !createMenu.visible
-            && !findBar.filterPopupVisible
+            && !openWithMenu.visible && !findBar.filterPopupVisible
         onActivated: {
             // a drawn plan is what Escape says no to
             if (window.job && window.planView.state === "planned") {
@@ -6458,6 +6478,11 @@ DesignScope {
                 window.partialRefresh = window.creationRefresh.id;
             }
         }
+    }
+
+    OpenWithDialog {
+        id: openWithDialog
+        onChosen: (path, desktopId) => window.openInApp(path, desktopId)
     }
 
     OperationDialog {

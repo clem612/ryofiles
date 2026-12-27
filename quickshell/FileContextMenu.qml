@@ -15,13 +15,15 @@ FocusScope {
 
     property string filePath: ""
     property int focusedIndex: -1
+    property bool focusOnShow: true
     property bool canPaste: false
     property bool canCreate: false
     property bool canUndo: false
     property bool canRedo: false
     property string undoLabel: I18n.tr("Undo")
     property string redoLabel: I18n.tr("Redo")
-    property Item submenu: null
+    // Submenus by the key their row names. A menu can hold more than one.
+    property var submenus: ({})
     property int selectionCount: 0
     property bool atTrash: false
     property bool phoneStorage: false
@@ -36,6 +38,8 @@ FocusScope {
     property bool alreadyPlaced: false
     // Blank space can pin the open folder unless it is Trash or already pinned.
     property bool canPinCurrent: false
+    // One file can be handed to a chosen app. Folders and Trash cannot.
+    property bool canOpenWith: false
 
     // A search hit can be shown in the folder that holds it.
     property bool inSearch: false
@@ -43,10 +47,57 @@ FocusScope {
     signal action(string name, string path)
     // The menu closed while it still had the keyboard, so someone must take it.
     signal released()
+    signal panelShown()
+    signal panelHidden()
+
+    function submenuFor(entry) {
+        if (!entry || !entry.submenu || !entry.submenuKey) return null;
+        const menu = submenus[entry.submenuKey];
+        return menu || null;
+    }
+
+    function visibleSubmenu() {
+        for (const key of Object.keys(submenus)) {
+            const menu = submenus[key];
+            if (menu && menu.visible) return menu;
+        }
+        return null;
+    }
+
+    function hideSubmenus() {
+        for (const key of Object.keys(submenus)) {
+            const menu = submenus[key];
+            if (menu) menu.visible = false;
+        }
+    }
+
+    // Qt can replay a stationary pointer as the child disappears. Keep
+    // Escape effective until the pointer actually moves. A click or a key
+    // can still reopen the submenu at the same position.
+    HoverHandler { id: pointer }
+    readonly property point pointerPosition: pointer.point.scenePosition
+    property bool dismissedByKey: false
+    onPointerPositionChanged: dismissedByKey = false
+
+    function hoverSubmenu(row, position) {
+        if (dismissedByKey && position.x === pointerPosition.x && position.y === pointerPosition.y) return;
+        dismissedByKey = false;
+        const target = submenuFor(row.modelData);
+        if (target) {
+            for (const key of Object.keys(submenus)) {
+                const menu = submenus[key];
+                if (menu && menu !== target && menu.visible) menu.visible = false;
+            }
+            target.hoverRow(row);
+        } else {
+            const open = visibleSubmenu();
+            if (open) open.hoverRow(row);
+        }
+    }
 
     function buildItems() {
         var list = [];
-        const create = { label: I18n.tr("Create New"), action: "createNew", submenu: true };
+        const create = { label: I18n.tr("Create New"), action: "createNew", submenu: true, submenuKey: "create" };
         if (!fileMenu.filePath) {
             if (fileMenu.canCreate) {
                 list.push(create);
@@ -119,6 +170,8 @@ FocusScope {
             list.push({ divider: true });
         }
         list.push({ label: I18n.tr("Open"), action: "open" });
+        if (fileMenu.canOpenWith && !fileMenu.atTrash)
+            list.push({ label: I18n.tr("Open with"), action: "openWith", submenu: true, submenuKey: "openWith" });
         if (fileMenu.isFolder)
             list.push({ label: I18n.tr("Open in New Tab"), action: "openInNewTab" }, { label: I18n.tr("Open Beside"), action: "openBeside" }, { label: I18n.tr("What Fills It"), action: "space" });
         if (fileMenu.isArchive && !fileMenu.atTrash)
@@ -173,7 +226,12 @@ FocusScope {
 
     function containsPress(source, x, y) {
         if (!visible) return false;
-        return contains(mapFromItem(source, x, y)) || (!!submenu && submenu.containsPress(source, x, y));
+        if (contains(mapFromItem(source, x, y))) return true;
+        for (const key of Object.keys(submenus)) {
+            const menu = submenus[key];
+            if (menu && menu.containsPress(source, x, y)) return true;
+        }
+        return false;
     }
 
     function focusRow(index) {
@@ -216,8 +274,10 @@ FocusScope {
             entry.toggle(index);
             return;
         }
-        if (entry?.submenu && submenu) {
-            submenu.openFor(menuRows.itemAt(index), true);
+        const child = submenuFor(entry);
+        if (entry?.submenu && child) {
+            hideSubmenus();
+            child.openFor(menuRows.itemAt(index), true);
             return;
         }
         if (entry && entry.action && !entry.disabled)
@@ -239,8 +299,9 @@ FocusScope {
     Keys.onUpPressed: moveFocus(-1)
     Keys.onDownPressed: moveFocus(1)
     Keys.onPressed: event => {
-        if (submenu && items[focusedIndex]?.submenu
-                && event.key === (submenu.opensLeft ? Qt.Key_Left : Qt.Key_Right)) {
+        const child = submenuFor(items[focusedIndex]);
+        if (child && items[focusedIndex]?.submenu
+                && event.key === (child.opensLeft ? Qt.Key_Left : Qt.Key_Right)) {
             trigger(focusedIndex);
             event.accepted = true;
         } else if (event.key === Qt.Key_Home) {
@@ -256,21 +317,31 @@ FocusScope {
     Keys.onReturnPressed: activateFocused()
     Keys.onEnterPressed: activateFocused()
     Keys.onSpacePressed: activateFocused()
+    Keys.onEscapePressed: event => {
+        // A submenu opened by pointer leaves focus here; Escape closes it first.
+        const open = visibleSubmenu();
+        if (!open) return;
+        open.back();
+        event.accepted = true;
+    }
 
     onVisibleChanged: {
         if (!visible) {
-            if (submenu) submenu.visible = false;
+            hideSubmenus();
+            dismissedByKey = false;
             viewport.contentY = 0;
             // A hidden child scope must not take the next menu's keystrokes.
             focusedIndex = -1;
             const held = activeFocus;
             focus = false;
+            panelHidden();
             if (held) released();
             return;
         }
         focusedIndex = -1;
         resetRows();
-        fileMenu.forceActiveFocus(Qt.OtherFocusReason);
+        panelShown();
+        if (focusOnShow) fileMenu.forceActiveFocus(Qt.OtherFocusReason);
     }
 
     CutRect {
@@ -328,7 +399,8 @@ FocusScope {
                 readonly property bool divider: !!modelData.divider
                 readonly property bool danger: !!modelData.danger
                 readonly property bool disabled: !!modelData.disabled
-                readonly property bool expanded: !!modelData.submenu && !!fileMenu.submenu?.visible
+                readonly property var childMenu: fileMenu.submenuFor(modelData)
+                readonly property bool expanded: !!childMenu && childMenu.visible
                 property bool hovered: false
                 property bool pressed: false
                 property bool keyboardFocus: false
@@ -433,7 +505,7 @@ FocusScope {
                         visible: !!row.modelData.submenu
                         anchors.right: parent.right
                         anchors.verticalCenter: parent.verticalCenter
-                        name: fileMenu.submenu?.opensLeft ? "chevron_left" : "chevron_right"
+                        name: row.childMenu && row.childMenu.opensLeft ? "chevron_left" : "chevron_right"
                         size: Tone.menuIcon
                         ink: Lithic.fg2
                     }
@@ -461,8 +533,9 @@ FocusScope {
                     onContainsMouseChanged: row.hovered = containsMouse
                     // Opening a menu under a stationary cursor must not
                     // dismiss a submenu the keyboard just entered.
-                    onPositionChanged: if (containsMouse && fileMenu.submenu)
-                        fileMenu.submenu.hoverRow(row)
+                    onPositionChanged: mouse => {
+                        if (containsMouse) fileMenu.hoverSubmenu(row, mapToItem(null, mouse.x, mouse.y));
+                    }
                     onPressedChanged: {
                         row.pressed = pressed;
                         if (pressed)

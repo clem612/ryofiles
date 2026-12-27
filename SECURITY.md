@@ -280,6 +280,129 @@ the format stays familiar and auditable.
 
 ## Change log
 
+### 2026-12-27, Open with a chosen installed app
+
+The file context menu can now hand one local file to an installed desktop app
+using protocol 13 on both sides. The picker requests `openWith`, loads
+`openWithApps` on demand and passes the chosen `desktopId` to `open`.
+The lookup and both default changes repeat the guarded-open checks.
+`inspectOpenWithTarget` resolves the path, refuses
+folders, and `inspectOpenTarget` keeps the desktop-entry, symlink, regular-file
+and GIO content-type guards. The handler list merges pinned `gio mime` with
+`LC_ALL=C` and direct bounded reads of XDG desktop entries declaring the MIME
+type or one of its XDG `mime/aliases` names, which finds handlers that GIO
+misses when a profile ships no `mimeinfo.cache` (for example VLC for
+`video/matroska` through `video/x-matroska`). It accepts only validated
+desktop IDs, keeps the configured default first and drops missing, hidden or
+non-desktop entries. `NoDisplay` entries stay valid as the configured default
+handler but other `NoDisplay` handlers are not offered in the menu, matching
+the desktop spec. Duplicate name-and-command handlers appear once.
+
+Launching reuses `openEntryWithApp`. The desktop ID is validated again
+(`.desktop` suffix, bounded length, no separators or controls) and resolved
+only inside the XDG application directories. The chosen desktop file is parsed
+with the bounded parser and must be an `Application` entry with a name and
+`Exec`; `Hidden` entries are refused. The launch is fixed argv
+`gio launch -- <validated desktop file> <guarded file>`. The picker can search the entry's
+command field. GIO processes the installed entry. Ryofiles never constructs
+a shell command from this field, a filename or a desktop ID.
+
+`openWithApps` scans the XDG application directories in precedence order with
+a 10,000-entry walk cap, a 256 KiB per-file cap, a 2,000-app cap, regular-file
+stat checks and `O_NONBLOCK` opens. Entries must be UTF-8, are parsed from
+`[Desktop Entry]` only, strip control characters, bound names, keywords and
+commands, filter `Hidden` and `NoDisplay`, require `Type=Application`, `Name`
+and `Exec`, and deduplicate identical name and command rows. The catalog
+carries only display and search fields. A player category alone never puts
+an application in the handler list. `OpenWithResult` adds `typeLabel` and `canSetDefault`.
+`backend/mime_type_info.go` reads bounded, regular, UTF-8 shared-mime-info XML
+package files (8 MiB per file, 256 files, 128-byte cleaned labels) and falls
+back to the MIME type, while generic and unknown types
+(`application/octet-stream`, `application/x-zerosize`, `application/unknown`,
+`application/x-unknown`) cannot persist a default. `backend/mime_aliases.go`
+reads the bounded XDG alias tables and requires both MIME type and subtype to
+start with a letter or digit, rejecting dot-only fragments. The frontend
+validates `typeLabel` and `canSetDefault` in `protocol.js` and shows names and
+labels as plain text.
+
+The picker lists handlers for the type with the default selected. **Show
+all apps** loads the visible catalog on demand. Each handler's `eligible`
+flag comes from the same type and alias check used when saving. A recommendation
+from GIO can be used once even when the app lacks that declaration. Only
+an explicit true flag can enable the checkbox in either list. The server
+rechecks the desktop entry and never trusts eligibility from the client.
+**Always use** saves the default before launching. A failed save keeps the
+dialog open with its cause and launches nothing. The dialog cannot close
+while saving. Reset appears only for a user override.
+
+`setOpenWithDefault` and `clearOpenWithDefault` require the
+`expectedContentType` shown when the choice was made. The backend determines
+the effective type again, including the empty-file fallback. If it differs or
+the expected type is missing, the request returns `errChanged` before writing.
+Replacing a text file with a PNG while the dialog is open therefore cannot
+redirect the change to the user's image default.
+
+Per-type defaults are changed only for the file's effective MIME type.
+`setOpenWithDefault` validates the chosen desktop ID, refuses generic or
+unknown types with `errUnsupported` and `msgOpenWithDefaultGeneric`, requires
+that the installed, non-`Hidden` application declares that type or one of its
+aliases, and refuses missing or ineligible apps. `clearOpenWithDefault` removes
+only this type's user override. `backend/mimeapps.go` reads
+`$XDG_CONFIG_HOME/mimeapps.list` as a bounded (512 KiB), no-follow regular
+file, refuses symlinks and non-regular files, and writes changes atomically
+through a temporary file with the existing permissions, `fsync` and rename,
+preserving unrelated keys, sections, comments and order. The effective default
+still comes from GIO after the edit; the override flag is informational so the
+UI offers Reset only when the user pinned this type. An ineligible app remains
+selectable for a one-off launch, but its checkbox is disabled with an
+explanation and the backend refuses to save it as default.
+
+`backend/open_with_test.go`, `backend/mimeapps_test.go`,
+`backend/open_app_test.go`, `backend/mime_aliases_test.go`,
+`backend/mime_type_info_test.go` and `backend/desktop_catalog_test.go` cover
+the guards, MIME parsing, labels and generic-type policy, hidden and invalid
+handlers, desktop entry parsing, catalog filtering, atomic per-type writes,
+alias matching, symlink refusal, stale types and the set/reset lifecycle.
+`tests/FileOpenWith.qml` covers handler-only lists, lazy **Show all apps**, the
+single checkbox saving and resetting defaults per type, `.mp4` and `.mkv`
+independence, music-only apps excluded from video handlers, a non-video file
+launching the chosen editor for an image,
+generic and failed-lookup cases, save and launch failures, search, keyboard
+selection and the final `mimeapps.list` bytes. An isolated-config wire probe
+on this host confirmed handler lists, type labels, generic-type refusal and
+set/reset against the real desktop entries without touching the user's
+`mimeapps.list`.
+
+The handler-first menu follows [KIO file item actions](https://github.com/KDE/kio/blob/master/src/widgets/kfileitemactions.cpp).
+[KIO's chooser](https://github.com/KDE/kio/blob/master/src/widgets/kopenwithdialog.cpp)
+and [GNOME Files](https://github.com/GNOME/nautilus/blob/main/src/nautilus-app-chooser.c)
+tie a persistent choice to accepting the dialog. Ryofiles keeps that
+interaction in QML and leaves validation, saving and launching to the Go
+backend. It edits the user's [XDG default entry](https://specifications.freedesktop.org/mime-apps-spec/latest/default.html)
+for the selected type only.
+
+Verification used the package's pinned flags and `umask 022`. The direct host
+check passed 46 targeted Go tests. In `backend/`, `go vet -ldflags
+"$RYOFILES_TEST_LDFLAGS" ./...` passed. The unmodified checkout and this
+change both encountered an ambiguous `data/Documents` in
+`TestStandardFolderBehindALink` when the real `/mnt/data/Documents` was
+visible. The full suites ran with an empty private `/mnt` and the same code
+and assertions. Both `go test -count=1 -ldflags "$RYOFILES_TEST_LDFLAGS" ./...`
+and the same command with `-race` passed 743 top-level tests each with
+two configuration-specific skips and no race reports. The optional PDF
+and no-closure checks
+also passed separately with a test-only Ghostscript runtime closure and
+an empty closure respectively. The updater passed `go test -count=1 ./...`
+and `go vet ./...`. All 44 files passed `node --test quickshell/lib/*.test.mjs`.
+
+`bash tests/file-open-with.sh` and `bash tests/file-creation.sh` passed in
+all eight design and mode combinations. The real Wayland run used the
+installed backend, packaged QML, a test entry point and a temporary XDG
+profile. A test editor received exactly the requested text file through
+GIO. Reset removed the override. The actual user's association file
+matched its initial checksum. A separate installed-backend check refused
+Set and Reset after a text-to-image replacement and preserved both entries.
+
 ### 2026-12-27, PTP and AFC phone transfers copy from the device and refuse writes
 
 PTP/gphoto2 and AFC endpoints now share the phone transfer path with MTP but

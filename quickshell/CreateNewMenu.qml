@@ -17,11 +17,13 @@ FileSubmenu {
     readonly property real outerWidth: Math.min(host.implicitWidth,
         Math.floor((host.parent.width - width) / 2))
     readonly property real sideWidth: width + outerWidth
+    // The host takes outerWidth while this cascade is available. Reading
+    // host.width back during layout can restart the opensLeft binding.
     opensLeft: I18n.rtl ? host.x >= sideWidth
-        : host.x + host.width + sideWidth > host.parent.width
+        : host.x + outerWidth + sideWidth > host.parent.width
 
     function positionHost(preferredX) {
-        const last = host.parent.width - host.width;
+        const last = host.parent.width - outerWidth;
         const x = Math.max(0, Math.min(preferredX, last));
         if (x >= sideWidth || last - x >= sideWidth) return x;
         return x > last / 2 ? sideWidth : last - sideWidth;
@@ -29,10 +31,12 @@ FileSubmenu {
 
     items: [
         { label: I18n.tr("Folder"), action: "createFolder" },
-        { label: I18n.tr("File"), action: "createFile", submenu: true }
+        { label: I18n.tr("File"), action: "createFile", submenu: true, submenuKey: "file" }
     ]
     onAction: command => chosen(command, "")
-    submenu: NewFileMenu {
+    submenus: ({ file: fileTypes })
+    NewFileMenu {
+        id: fileTypes
         host: create
         hostTop: create.hostTop + create.y
         paneHeight: create.paneHeight

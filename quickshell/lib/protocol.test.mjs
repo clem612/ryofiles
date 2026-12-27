@@ -8,7 +8,7 @@ import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
 const { validateTransferDetails } = require("./protocol.js");
-const { apiVersion, validatePingResult, validateJobAskResult, validateJobViewResult, parseLine, validateListResult, validateSearchResult, validateWatchResult, validateStatResult, validateFolderSizeResult, validateStartPathResult, validateCancelResult, validatePauseResult, validateResumeResult, validateThumbnailResult, validateMediaInfoResult, validateReadTextResult, validateArchiveResult, validateSpaceResult, validateCopiesResult, validateAlikeResult, validateGitStatusResult, validateGitDiffResult, validateGitDoneResult, validateGitBranchesResult, validateLookResult, validateEditTextResult, validateSaveTextResult, validateInkTextResult, validatePeekResult, validateShapesResult, validateOverviewResult, validateDevicesResult, validateDevicesReply, validateDeviceActionResult, validatePermissionsResult, validateClipboardStateResult, validateClipboardResult, kinds, validatorFor, requestFits, maxRequestCodeUnits, isStaleListing, trashLocation } = require("./protocol.js");
+const { apiVersion, validatePingResult, validateJobAskResult, validateJobViewResult, parseLine, validateListResult, validateSearchResult, validateWatchResult, validateStatResult, validateFolderSizeResult, validateStartPathResult, validateCancelResult, validatePauseResult, validateResumeResult, validateThumbnailResult, validateMediaInfoResult, validateReadTextResult, validateArchiveResult, validateSpaceResult, validateCopiesResult, validateAlikeResult, validateGitStatusResult, validateGitDiffResult, validateGitDoneResult, validateGitBranchesResult, validateLookResult, validateEditTextResult, validateSaveTextResult, validateInkTextResult, validatePeekResult, validateShapesResult, validateOverviewResult, validateDevicesResult, validateDevicesReply, validateDeviceActionResult, validatePermissionsResult, validateClipboardStateResult, validateClipboardResult, validateOpenWithResult, validateOpenWithAppsResult, kinds, validatorFor, requestFits, maxRequestCodeUnits, isStaleListing, trashLocation } = require("./protocol.js");
 
 function check(name, fn) {
     fn();
@@ -29,7 +29,7 @@ check("a new command raises the number", () => {
         if (kind !== "operation") assert.ok(code.includes('"' + kind + '"'), kind + " is known to the backend");
     const handled = go("handler.go").match(/case ("\w+"(?:, "\w+")*|commandThumbnail)/g).join();
     // Changed on purpose? Raise apiVersion on both sides, then write the new pair here.
-    assert.equal(apiVersion + " " + createHash("sha256").update(handled).digest("hex").slice(0, 12), "10 e6c33805a5ab");
+    assert.equal(apiVersion + " " + createHash("sha256").update(handled).digest("hex").slice(0, 12), "13 602d58acf0ad");
 });
 
 check("validates the ask button's answers and a plan to draw", () => {
@@ -542,7 +542,11 @@ check("every declared reply kind maps to a validator", () => {
         ejectDevice: validateDeviceActionResult,
         setClipboard: validateClipboardStateResult,
         getClipboard: validateClipboardResult,
-        clearClipboard: validateClipboardStateResult
+        clearClipboard: validateClipboardStateResult,
+        openWith: validateOpenWithResult,
+        setOpenWithDefault: validateOpenWithResult,
+        clearOpenWithDefault: validateOpenWithResult,
+        openWithApps: validateOpenWithAppsResult
     };
     for (const kind of Object.keys(validators))
         assert.equal(validatorFor(kinds[kind]), validators[kind]);
@@ -627,6 +631,75 @@ check("validates desktop clipboard replies", () => {
     assert.equal(validateClipboardResult({
         available: true, own: false, hasFiles: true, mode: "bad", paths: ["/tmp/a"]
     }), null);
+});
+
+check("validates open-with handlers and the app catalog", () => {
+    assert.deepEqual(validateOpenWithResult({
+        contentType: "text/plain",
+        typeLabel: "Plain text document",
+        canSetDefault: true,
+        defaultId: "nvim.desktop",
+        defaultOverridden: true,
+        handlers: [{ id: "nvim.desktop", name: "Neovim", default: true, eligible: true },
+            { id: "org.gnome.gedit.desktop", name: "Text Editor" }]
+    }), {
+        contentType: "text/plain",
+        typeLabel: "Plain text document",
+        canSetDefault: true,
+        defaultId: "nvim.desktop",
+        defaultOverridden: true,
+        handlers: [{ id: "nvim.desktop", name: "Neovim", isDefault: true, eligible: true },
+            { id: "org.gnome.gedit.desktop", name: "Text Editor", isDefault: false, eligible: false }]
+    });
+    assert.deepEqual(validateOpenWithResult({
+        contentType: "application/octet-stream",
+        typeLabel: "application/octet-stream",
+        canSetDefault: false,
+        handlers: [{ id: "nvim.desktop", name: "Neovim" }]
+    }), {
+        contentType: "application/octet-stream",
+        typeLabel: "application/octet-stream",
+        canSetDefault: false,
+        defaultId: "",
+        defaultOverridden: false,
+        handlers: [{ id: "nvim.desktop", name: "Neovim", isDefault: false, eligible: false }]
+    });
+    for (const bad of [null, {}, { contentType: "text/plain" },
+        { contentType: "", typeLabel: "x", canSetDefault: true, handlers: [] },
+        { contentType: "text/plain", canSetDefault: true, handlers: [] },
+        { contentType: "text/plain", typeLabel: "", canSetDefault: true, handlers: [] },
+        { contentType: "text/plain", typeLabel: "x\n", canSetDefault: true, handlers: [] },
+        { contentType: "text/plain", typeLabel: "x", handlers: [] },
+        { contentType: "text/plain", typeLabel: "x", canSetDefault: "yes", handlers: [] },
+        { contentType: "text/plain", typeLabel: "x", canSetDefault: true, defaultId: "../x.desktop", handlers: [] },
+        { contentType: "text/plain", typeLabel: "x", canSetDefault: true, defaultId: 4, handlers: [] },
+        { contentType: "text/plain", typeLabel: "x", canSetDefault: true, defaultOverridden: "yes", handlers: [] },
+        { contentType: "text/plain", typeLabel: "x", canSetDefault: true, handlers: [null] },
+        { contentType: "text/plain", typeLabel: "x", canSetDefault: true, handlers: [{ id: "x.desktop", name: "X", eligible: "yes" }] },
+        { contentType: "text/plain", typeLabel: "x", canSetDefault: true, handlers: [{ id: "../x.desktop", name: "X" }] },
+        { contentType: "text/plain", typeLabel: "x", canSetDefault: true, handlers: [{ id: "x.desktop", name: "" }] },
+        { contentType: "text/plain", typeLabel: "x", canSetDefault: true, handlers: [{ id: "x.desktop", name: "X\n" }] }])
+        assert.equal(validateOpenWithResult(bad), null);
+    assert.deepEqual(validateOpenWithAppsResult({
+        apps: [
+            { id: "nvim.desktop", name: "Neovim", genericName: "Editor", keywords: ["vim", ""], command: "nvim %F" },
+            { id: "valen.desktop", name: "Valen", genericName: "", keywords: [], command: "valen %U" },
+            { id: "notes.desktop", name: "Notes" }
+        ]
+    }), {
+        apps: [
+            { id: "nvim.desktop", name: "Neovim", genericName: "Editor", keywords: ["vim"], command: "nvim %F" },
+            { id: "valen.desktop", name: "Valen", genericName: "", keywords: [], command: "valen %U" },
+            { id: "notes.desktop", name: "Notes", genericName: "", keywords: [], command: "" }
+        ]
+    });
+    assert.deepEqual(validateOpenWithAppsResult({ apps: [{ id: "a.desktop", name: "A" }] }),
+        { apps: [{ id: "a.desktop", name: "A", genericName: "", keywords: [], command: "" }] });
+    for (const bad of [null, {}, { apps: null }, { apps: [null] },
+        { apps: [{ id: "/etc/passwd.desktop", name: "X" }] },
+        { apps: [{ id: "a.desktop", name: "" }] },
+        { apps: [{ id: "a.desktop", name: "A\n" }] }])
+        assert.equal(validateOpenWithAppsResult(bad), null);
 });
 
 check("validates permissions update replies", () => {

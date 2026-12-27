@@ -25,6 +25,10 @@ env -i PATH="$PATH" HOME="$scratch/home" LANG=C.UTF-8 \
     LITHIC_DESIGN="${LITHIC_DESIGN:-lithic}" LITHIC_MODE="${LITHIC_MODE:-dark}" \
     timeout 30 "${RYOKU_QS:-qs}" -p "$scratch/quickshell" 2>&1 | tee "$scratch/log"
 grep -q 'Creation passed' "$scratch/log"
+if grep -q 'Binding loop detected' "$scratch/log"; then
+    echo "A menu binding loop occurred during file creation" >&2
+    exit 1
+fi
 [[ $(cat "$docs/taken") == original && ! -e "$scratch/home/outside" ]]
 [[ -d "$docs/projects" && -d "$docs/target/sub" && ! -e "$docs/sub" ]]
 [[ -f "$docs/note.txt" && ! -s "$docs/note.txt" && -f "$docs/.hidden" ]]

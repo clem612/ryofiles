@@ -113,8 +113,21 @@ func handleCommand(ctx context.Context, req Request, h *historyGuard) (any, *API
 	case "jobAgain":
 		return jobAgain(ctx, req.Name)
 	case "open":
-		apiErr := openEntry(ctx, req.Path)
+		var apiErr *APIError
+		if req.DesktopID != "" {
+			apiErr = openEntryWithApp(ctx, req.Path, req.DesktopID)
+		} else {
+			apiErr = openEntry(ctx, req.Path)
+		}
 		return struct{}{}, apiErr
+	case "openWith":
+		return openWithHandlers(ctx, req.Path)
+	case "setOpenWithDefault":
+		return setOpenWithDefault(ctx, req.Path, req.DesktopID, req.ExpectedContentType)
+	case "clearOpenWithDefault":
+		return clearOpenWithDefault(ctx, req.Path, req.ExpectedContentType)
+	case "openWithApps":
+		return listDesktopApps(), nil
 	case commandThumbnail:
 		return thumbnailForContext(ctx, req.Path, req.Size)
 	case "mediaInfo":

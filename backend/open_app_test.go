@@ -32,6 +32,7 @@ func setupOpenFixture(t *testing.T, globs string) (home string) {
 		t.Fatal(err)
 	}
 	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	t.Setenv("XDG_DATA_HOME", root)
 	t.Setenv("XDG_DATA_DIRS", filepath.Join(root, "system"))
 	return home

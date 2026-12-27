@@ -150,6 +150,28 @@ line failed: a documented limit is not a bug.
 - [ ] An existing name keeps the dialog open with the cause and the draft; edit it and retry
 - [ ] Creation is unavailable in Trash
 
+## Open with
+
+- [ ] Right-click one local file and choose Open with; the submenu lists only apps that handle its type, with the default marked, plus **Other Apps...**. Folders, multiple selected files and Trash do not offer Open with
+- [ ] Hover over **Open with**, then use Home, Down and Enter. Hover leaves navigation in the main menu until Enter. Escape closes one level at a time, including under **Create New**
+- [ ] At 480 by 560, the type, app list, checkbox, Cancel and Open fit in the window
+- [ ] Choosing a handler in the submenu opens the file in that app and closes the menu
+- [ ] **Other Apps...** opens a picker whose first list contains only the type's handlers; **Show all apps** loads and shows the full installed catalog
+- [ ] The full catalog is searchable by name, generic name, keywords or command, and hidden or non-menu apps are left out
+- [ ] Arrow keys move the highlighted app, Enter or double-click opens it, and Escape closes the dialog or submenu first
+- [ ] The picker shows the file's type and current default app; the default handler starts checked and locked, while another handler starts unchecked and can be ticked before Open
+- [ ] Ticking **Always use**, then Open, saves only that MIME type in `mimeapps.list` and opens the file; reopening shows it as the default with **Reset to system default**
+- [ ] **Reset to system default** appears only for a type changed in `mimeapps.list`, and resetting restores the system default without changing other types
+- [ ] An app that does not handle the selected file type says so and cannot be made default, but can still be opened once after Show all apps
+- [ ] A desktop recommendation with no matching MIME declaration stays usable once, with **Always use** disabled in both lists
+- [ ] Replace a disposable text file with an image at the same path while the dialog is open. Both saving and resetting the previous type must stop with a clear error and leave both defaults untouched
+- [ ] A generic or unknown type such as `application/octet-stream` cannot set a default, but Show all apps still lets another app open it once
+- [ ] If saving the default fails, the picker stays open with the cause and launches nothing; retrying after the obstacle clears works
+- [ ] Opening a non-video file with another non-video app launches that chosen app, not a video player
+- [ ] For video, music-only apps with no video association appear only under **Show all apps** and cannot become the video default. An app declaring MP3 support appears for an MP3
+- [ ] `.mp4` and `.mkv` keep independent handler lists and defaults, and changing one leaves the other unchanged
+- [ ] A file with no configured handler still offers **Other Apps...**, and a failed open names the cause
+
 ## Copy
 
 - [ ] Copy one file and paste it into another folder
