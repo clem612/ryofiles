@@ -4,7 +4,7 @@ Last updated: 2026-12-27
 
 - Fork target branch: `ryoku-dev/unstable-dev` at `2efd426`
 - Port branch: `rebase/on-ryoku-dev-unstable-dev` in `/home/ryoku/Projects/ryofiles-app-rebase`
-- Port branch state: 33 port commits on top of `2efd426` (latest port tip `ccf0ae4`), plus handoff docs commits
+- Port branch state: all tracked source work ported; latest commit `a5080ef` on top of `2efd426`
 - Backup branch: `backup/rebase-20261226-before-fork-2efd426` (untouched)
 - Conflict log: `/tmp/opencode/rebase-2efd426-conflicts.md`
 - Common ancestor for all tracked branches: `9b8983d`
@@ -164,9 +164,9 @@ Verified live and committed locally at `f1081a2`. The next upstream port remains
 | Source branch | Tip | Unique work to port | State |
 |---|---|---|---|
 | `fix/bug-findings` | `d93dd15` | All 28 commits after the common ancestor are committed on the port branch. The source RF-QA-028 commit is covered by the fork's existing `MainWindow.activateEntry` path and the adapted `1dca2d7` tests. | Complete |
-| `fix/preservation-and-packaging` | `dad9009` | 10 unique commits after shared `e2c27ad`; the shared first 5 commits are in the `fix/bug-findings` Wave A plan | Separate plan below |
-| `feature/phone-storage` | `88c9db6` | RF-QA-025 commit `88c9db6` plus uncommitted RF-QA-029 changes in its worktree | Separate plan below |
-| `feature/experimental-snapshot-helper` | `d2b3e3a` | 1 commit on top of `e62f68c` adding the experimental release helper; neither upstream nor the fork contains it | Separate plan below |
+| `fix/preservation-and-packaging` | `dad9009` | 10 unique commits after shared `e2c27ad`; the shared first 5 commits are in the `fix/bug-findings` Wave A plan | Complete |
+| `feature/phone-storage` | `88c9db6` | RF-QA-025 commit `88c9db6` plus RF-QA-029 changes ported from its worktree | Complete |
+| `feature/experimental-snapshot-helper` | `d2b3e3a` | 1 commit on top of `e62f68c` adding the experimental release helper; neither upstream nor the fork contains it | Complete |
 
 - No tracked branch is an ancestor of `ryoku-dev/unstable-dev`.
 - `fix/transfer-and-release-safety` has 0 unique commits: its tip is
@@ -175,8 +175,8 @@ Verified live and committed locally at `f1081a2`. The next upstream port remains
 - The duplicate backup branches are stashed under hidden refs in
   `refs/stash-backup/` (not deleted), so they do not appear in `git branch`.
   Ignore them for porting; list them with
-  `git for-each-ref refs/stash-backup`. Only the clean active branches above
-  and the uncommitted work tracked below matter.
+  `git for-each-ref refs/stash-backup`. Only the active branches above and
+  the port records below matter.
 - Suggested port order: `fix/preservation-and-packaging`, then
   `feature/phone-storage`, then cherry-pick
   `feature/experimental-snapshot-helper`. The `fix/bug-findings` chain is
@@ -1386,7 +1386,7 @@ run, install and live desktop hand test before approval.
     `~/.cache/ryofiles` stayed unchanged, the fixture was removed and no
     process remained.
 
-- [ ] `dad9009` cover file preservation and shared move modes
+- [x] `dad9009` cover file preservation and shared move modes
   - Adds: `backend/transfer_permissions_test.go`, `tests/FilePreservation.qml`,
     `tests/file-preservation.sh`.
   - Dry-run against current head: clean; no fork overlap. Watch-out: run this
@@ -1404,8 +1404,8 @@ run, install and live desktop hand test before approval.
     working on hosts where `setfacl -m u:65534:r--` is refused: it falls back
     to the current user and removes `acl.txt` when that also fails, so the
     script still exercises the ACL guard where the host permits it.
-  - Prepared on 2026-12-26 and awaiting maintainer approval (not yet
-    committed). `TestMovePreservesSharedPermissions` (`sticky` and `setgid`
+  - Committed locally on 2026-12-26 as `d888e4f`; nothing was pushed.
+    `TestMovePreservesSharedPermissions` (`sticky` and `setgid`
     EXDEV moves, `/tmp/opencode/port-dad9009-gofocused.log`) and
     `tests/file-preservation.sh`
     (`/tmp/opencode/port-dad9009-file-preservation.log`) passed. Backend Go
@@ -1766,8 +1766,8 @@ left untouched.
 
 ## PTP and AFC phone coverage
 
-Prepared in the working tree on `rebase/on-ryoku-dev-unstable-dev` after
-`2c3c365`; no commit or push. This pass implements safe PTP/gphoto2 and AFC
+Committed locally as `a5080ef` on `rebase/on-ryoku-dev-unstable-dev` after
+`2c3c365`; nothing was pushed. This pass implements safe PTP/gphoto2 and AFC
 behavior while leaving device writes refused until a verified no-replace
 publish exists.
 
@@ -1809,8 +1809,8 @@ fixture-only.
 
 Verification: final backend Go tests (`-count=1`, pinned flags, umask 022,
 49.002s), focused `-race` phone/GVFS/delete tests (2.945s), `go vet`, updater
-Go tests and vet, and all 44 Node tests passed. Uncommitted pending maintainer
-hand testing.
+Go tests and vet, and all 44 Node tests passed. Committed locally as `a5080ef`
+after the maintainer approved the live verification; nothing was pushed.
 
 ## feature/experimental-snapshot-helper plan
 
@@ -1848,6 +1848,7 @@ roll back the port commits. Do not run its hand test until it is cherry-picked.
     offline. The archive's `REVISION` matched the selected commit, its
     vendored tree built the app, and the resulting launcher opened the
     disposable test folder on the maintainer's native Wayland desktop.
+  - Committed locally as `aec227b`; nothing was pushed.
 
 ## Conflict pre-check commands
 

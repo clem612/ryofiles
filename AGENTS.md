@@ -104,8 +104,8 @@ did not follow all of them.
 
 ## Current state of the Ryoku fork, 2026-12-27 PTP and AFC coverage
 
-PTP/gphoto2 and AFC support is implemented in the working tree and awaits
-maintainer hand testing; nothing was committed or pushed. `backend/gvfs_devices.go`
+PTP/gphoto2 and AFC support is committed locally as `a5080ef` on
+`rebase/on-ryoku-dev-unstable-dev`; nothing was pushed. `backend/gvfs_devices.go`
 and `backend/gvfs_phone_path.go` now use scheme-aware storage roots: MTP and
 AFC house-arrest (`afc:host=...,port=3`) expose child storage/app rows, while
 gphoto2 and ordinary AFC mounts use the mount root as the storage root.
@@ -142,7 +142,7 @@ Final backend Go tests (`-count=1`, pinned flags, umask 022, 49.002s),
 focused `-race` phone/GVFS/delete tests (2.945s), `go vet`, updater Go tests
 and vet, and all 44 Node tests passed. `CHANGELOG.md`, `SECURITY.md`,
 `REBASE.md`, `docs/known-limitations.md` and `docs/hand-test-v1.0.0.md` are
-updated. Uncommitted pending maintainer hand testing.
+updated. Committed locally as `a5080ef`; nothing was pushed.
 
 ## Current state of the Ryoku fork, 2026-12-27 very large payloads
 

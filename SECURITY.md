@@ -337,6 +337,8 @@ root was refused with no device changes. No iPhone/iPad was available, so
 AFC remains fixture-only and real AFC hardware, write support, metadata
 preservation and atomic moves remain deferred in
 [docs/phone-transfer-plan.md](docs/phone-transfer-plan.md#ptp-and-afc-coverage-2026-12-27).
+Committed locally as `a5080ef` on `rebase/on-ryoku-dev-unstable-dev`; nothing
+was pushed.
 
 ### 2026-12-27, microSD storage uses the same verified phone path
 

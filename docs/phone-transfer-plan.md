@@ -157,14 +157,14 @@ cleanup proceed for a still-private, writable stage. The recommended repair
 includes the endpoint policy, data verification and guarded retirement so
 both transfer directions have predictable results. The large-payload follow-up
 below covers streaming, pause and the verification phase; microSD storage is
-verified against a real card. PTP and AFC now have fixture coverage described
-below, while real PTP/AFC hardware and unplugging during an active transfer
-remain untested.
+verified against a real card. PTP has live verification on a realme phone in
+Picture transfer mode described below, while real AFC hardware and unplugging
+during an active transfer remain untested.
 
 ## Repair implementation
 
-OB-038 and OB-039 are implemented in the working tree and await maintainer
-hand testing. No commit or push was made.
+OB-038 and OB-039 were committed locally as `751ff87` on
+`rebase/on-ryoku-dev-unstable-dev`; nothing was pushed.
 
 - **Endpoint policy and consent.** `backend/phone_transfer.go` recognizes a
   local MTP endpoint from the owner-only GVfs root, mounted storage identity
@@ -346,7 +346,8 @@ restrict moves within one app. Ordinary AFC mounts and gphoto2 mounts use the
 mount itself as the storage root; MTP and AFC house-arrest keep child storage
 roots.
 
-Implemented in the working tree, uncommitted:
+Committed locally as `a5080ef` on `rebase/on-ryoku-dev-unstable-dev`;
+nothing was pushed:
 
 - **Scheme-aware device rows and storage roots.** `backend/gvfs_devices.go`
   creates one device row at the mount root for PTP/gphoto2 and ordinary AFC,
