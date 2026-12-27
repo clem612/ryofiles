@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Keep file-job names unambiguous and recover their plans after a restart.**
+  A name told to a file job now resolves to one place and is refused when two
+  places fit, so a copy, move or rename cannot reach another folder with a
+  similar name. Only `*` makes a pattern. After the backend restarts, the
+  window hears about saved job plans it has not heard of yet and does not lose
+  a folder click made during recovery.
 - **Copy, move and delete items from PTP cameras and AFC iPhones.** PTP/gphoto2
   cameras and AFC iPhones/iPads now show their storage under Devices and can
   copy or move files and folders to the computer with the same byte and folder

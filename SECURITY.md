@@ -3531,6 +3531,46 @@ archive preservation and publishing through a stub. `tests/package-release.sh`
 checks the normal source archive and offline build after sharing the vendoring
 step. An updater test also checks that an `.rN` release is skipped.
 
+## 2026-12-27 Rebase 54 port commits onto fork tip 76a9e0a
+
+The port branch was replayed onto `ryoku-dev/unstable-dev` at `76a9e0a`
+(15 commits after `2efd426`) and committed locally at `98867c6`; nothing
+was pushed. The fork update confines every file-job tool path and told name
+to one resolved place, takes back every place name told to a model, refuses
+ambiguous places and other-account drives, treats only `*` as a wildcard,
+and maps `~` in the middle of longer names (such as `Mail/NAME CV.pdf` told
+as `Mail/~ CV.pdf`) back to the account name only when one place fits. It
+also delivers saved job plans the window has not heard of and keeps a folder
+click made during recovery.
+
+The rebase had one textual conflict in
+`quickshell/Singletons/Backend.qml` at `4e778af`. The fork's `_jobsHeard`
+property and the port's `recovered()` and `restartExhausted()` signals all
+remain. The ported phone and camera storage guard in `jobPlaceWhy` remains
+beside the fork's path and name resolution. All 54 patch IDs match the
+pre-rebase branch; no commit was dropped or changed beyond the conflict
+context. The backup branch
+`backup/rebase-20261227-before-fork-76a9e0a` stays at `c5f4448`.
+
+Verification used the pinned environment and `umask 022`. Backend Go tests
+(`-count=1`, `-count=1 -race`, `go vet`), updater Go tests and vet, and all
+44 Node tests passed. The 376-run offscreen QML matrix completed across 47
+suites and eight style/mode combinations with 370 passes; the six failures
+were pre-existing: the two Adwaita `search` runs also failed on the original
+port, and the other four passed on repeat or on baseline builds. Private
+headless Weston checks passed for restart, exit recovery and navigation,
+and headless Sway focus checks passed on the installed package. Packaging,
+release, archive, launcher, low-space and NixOS transfer-storage checks
+passed; source-tree and one package `live-refresh` runs had pre-existing
+dark-mode timing misses that passed on repeat. The Nix package is
+`/nix/store/m2s1g4j400y3wq8zbfb6xw2n7gh38ymz-ryofiles-0.36.1`, packaged QML
+matches the worktree, mixed-version checks passed in both directions, and
+a visible installed-build live test on native Wayland with an isolated
+profile and disposable fixture passed open, preview, rename, recovery, Undo
+and second-launch selection without touching real user data or settings.
+Pre-existing findings from the probes are recorded as OB-040 through OB-043
+in `OPEN-BUGS.md`; they were not fixed in the rebase.
+
 ## Still open after the 2026-11-29 pass
 
 - inotify watches only the folder currently open (not Trash or subfolders);

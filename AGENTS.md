@@ -102,6 +102,43 @@ did not follow all of them.
   changelog entry, and verify it on a running system before proposing it.
 - Do not push until the maintainer says to.
 
+## Current state of the Ryoku fork, 2026-12-27 Rebase onto fork tip 76a9e0a
+
+All 54 port commits were rebased onto `ryoku-dev/unstable-dev` at `76a9e0a`
+and committed locally on `rebase/on-ryoku-dev-unstable-dev` at `98867c6`;
+nothing was pushed. The fork adds 15 commits after `2efd426`, including
+file-job name confinement, place resolution, old job event delivery and
+restart recovery. The single conflict at `4e778af` in
+`quickshell/Singletons/Backend.qml` kept the fork's `_jobsHeard` property
+and the port's `recovered()` and `restartExhausted()` signals. All 54 patch
+IDs and messages match the pre-rebase branch; no commit was dropped.
+
+Backend Go tests (`-count=1`, `-count=1 -race` with no races, `go vet` with
+`$RYOFILES_TEST_LDFLAGS`), updater Go tests and vet, all 44 Node tests, and
+pinned packaging, release, archive, launcher, low-space and NixOS
+transfer-storage checks passed. The 376-run offscreen QML matrix across 47
+suites and all eight style/mode combinations completed with 370 passes; the
+six failures were pre-existing: the two Adwaita `search` runs also failed on
+the original port, and the other four passed on repeat or on baseline
+builds. Private headless Weston checks passed for restart, exit recovery and
+navigation, and headless Sway focus checks passed on the installed package;
+source-tree and one package `live-refresh` runs had pre-existing dark-mode
+timing misses that passed on repeat. The local Nix package is at
+`/nix/store/m2s1g4j400y3wq8zbfb6xw2n7gh38ymz-ryofiles-0.36.1`, linked from
+`.nix-ryofiles` and `~/.local/bin/ryofiles`, with packaged QML matching the
+worktree. Mixed-version checks passed both ways. A visible installed-build
+test on the maintainer's native Wayland desktop with an isolated profile and
+disposable fixture passed open, preview, rename, recovery, Undo and
+second-launch selection; screenshots and logs are under
+`/tmp/opencode/rebase-76a9e0a.4h7eat/live-pkg3/` and `live-pkg3.log`. The
+test window, fixture and isolated profile were removed and the desktop was
+left on workspace `ws-28`.
+
+Pre-existing findings not fixed in the rebase are recorded as OB-040
+through OB-043 in [OPEN-BUGS.md](OPEN-BUGS.md) and in
+[REBASE.md](REBASE.md). `REBASE.md`, `SECURITY.md`, `CHANGELOG.md` and
+`OPEN-BUGS.md` are updated. Nothing was pushed.
+
 ## Current state of the Ryoku fork, 2026-12-27 PTP and AFC coverage
 
 PTP/gphoto2 and AFC support is committed locally as `a5080ef` on

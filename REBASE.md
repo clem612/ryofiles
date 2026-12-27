@@ -2,13 +2,122 @@
 
 Last updated: 2026-12-27
 
-- Fork target branch: `ryoku-dev/unstable-dev` at `2efd426`
+- Fork target branch: `ryoku-dev/unstable-dev` at `76a9e0a`
 - Port branch: `rebase/on-ryoku-dev-unstable-dev` in `/home/ryoku/Projects/ryofiles-app-rebase`
-- Port branch state: all tracked source work ported; latest commit `a5080ef` on top of `2efd426`
-- Backup branch: `backup/rebase-20261226-before-fork-2efd426` (untouched)
-- Conflict log: `/tmp/opencode/rebase-2efd426-conflicts.md`
+- Port branch state: all 54 port commits rebased and committed locally at `98867c6` on top of `76a9e0a`; this handoff update follows on the same branch
+- Backup branch: `backup/rebase-20261227-before-fork-76a9e0a` at `c5f4448` (untouched); `backup/rebase-20261226-before-fork-2efd426` untouched
+- Conflict log: `/tmp/opencode/rebase-76a9e0a-conflicts.md`
 - Common ancestor for all tracked branches: `9b8983d`
 - Nothing pushed. Commit only after maintainer approval.
+
+## Single-pass rebase onto fork tip 76a9e0a, 2026-12-27
+
+All 54 port commits were replayed onto `ryoku-dev/unstable-dev` at
+`76a9e0ae77313b0066f030d35300ca87e6be2d72` in one pass. The branch is
+`rebase/on-ryoku-dev-unstable-dev` in
+`/home/ryoku/Projects/ryofiles-app-rebase`, and the rebased source commits
+are locally committed at `98867c6`. The backup branch
+`backup/rebase-20261227-before-fork-76a9e0a` was created at `c5f4448` and
+left untouched; `backup/rebase-20261226-before-fork-2efd426` was not changed.
+Nothing was pushed.
+
+The fork update added 15 commits after the previous target `2efd426`:
+`d1c6068` and `6091e94` cover restart click handling and old job event
+delivery, and `8b271b1` through `76a9e0a` add job tool path and name
+confinement, place resolution, drive ownership and wildcard handling. The
+rebased branch contains exactly 54 port commits after `76a9e0a`; none were
+skipped or dropped.
+
+One textual conflict occurred at `4e778af` in
+`quickshell/Singletons/Backend.qml`, beside the `jobChanged` declarations:
+the fork adds `property var _jobsHeard: ({})` and the port adds
+`signal recovered()` and `signal restartExhausted()`. The resolution keeps
+all three declarations; no behavior is dropped. Other overlapping files
+auto-merged. `backend/job.go` keeps the ported phone and camera storage guard
+in `jobPlaceWhy` beside the fork's new path and name resolution.
+`git range-diff` shows all 54 patch IDs in order, matching authors and
+messages; context flags at `4e778af` and `4924e72` reflect the conflict
+resolution and surrounding changes. The tree matches the dry run
+`71739700e3a2f7083c5bb1453a2db07377c66470`. Details are in
+`/tmp/opencode/rebase-76a9e0a-conflicts.md`.
+
+Verification completed with the pinned environment and `umask 022`:
+
+- Backend Go tests (`-count=1`, `-count=1 -race` in 435 s with no race,
+  `go vet` with `$RYOFILES_TEST_LDFLAGS`), updater Go tests and vet, and all
+  44 Node test files passed. Formatting, shell syntax and whitespace checks
+  passed.
+- Offscreen QML matrix: 376 entries across 47 suites and all eight style and
+  mode combinations completed; 370 passed and six failed. The six were
+  `live-refresh` (Lithic dark), `device-gvfs` (Material light and Fluent
+  dark), `file-creation` (Material light) and `search` (Adwaita light and
+  dark). The two Adwaita `search` runs also failed on the original port
+  build, and the other four failed on baseline or passed on repeat; no
+  rebase regression was found. Matrix logs are under
+  `/tmp/opencode/rebase-76a9e0a.4h7eat/`.
+- Private headless Weston checks passed for restart, exit recovery and
+  navigation. Headless Sway keyboard-focus checks passed on the installed
+  package for the focus-sensitive suites; source-tree and one package
+  `live-refresh` runs had pre-existing dark-mode timing misses that passed on
+  repeat. `release.sh`, `archive.sh`, `package-release.sh`, launcher,
+  low-space and `transfer-storage.sh` NixOS branch checks passed with pinned
+  `bsdtar` and tools.
+- Nix package built at
+  `/nix/store/m2s1g4j400y3wq8zbfb6xw2n7gh38ymz-ryofiles-0.36.1`;
+  `.nix-ryofiles` and `~/.local/bin/ryofiles` point to it and
+  `diff -rq quickshell/` matches the packaged QML.
+- Mixed-version frontend and backend checks passed in both directions
+  (new frontend with old backend and old frontend with new backend): each side
+  showed two Undo entries before and after, restored names and bytes, and
+  reported success. Evidence is
+  `/tmp/opencode/rebase-76a9e0a.4h7eat/mixed-result.txt`.
+- Live visible installed-build test passed on the maintainer's native Wayland
+  desktop with the installed package, an isolated temporary config and cache,
+  and a disposable fixture: open folder, preview, rename, recovery after
+  isolated helper restart, Undo and second-launch selection. Screenshots
+  `01-open.png` through `06-second-launch.png` and logs are in
+  `/tmp/opencode/rebase-76a9e0a.4h7eat/live-pkg3/` and `live-pkg3.log`
+  (`STOCK PASS`). The test window closed, the fixture and isolated profile
+  were removed, and the desktop returned to workspace `ws-28`.
+
+## Pre-existing findings observed during the rebase, 2026-12-27
+
+These were reproduced on the rebased candidate and on the original port or
+fork build; they were not fixed in the rebase. The open items are recorded
+as OB-040 through OB-043 in [OPEN-BUGS.md](OPEN-BUGS.md).
+
+- OB-040: With the backend exiting during navigation, opening `/B` lost the
+  previous history entry (`["/B"]`), Back duplicated the destination
+  (`["Documents","/B","/B"]`), and Forward after restart produced
+  `["/B","/B"]`. Evidence: `probe-results.txt`.
+- OB-041: When the backend exited after a rename whose plan preview had not
+  been drawn, the files were renamed and job undo restored them, but the
+  window kept no Undo entry. With the preview drawn, the Undo entry was
+  present. Reproduced on candidate, pre-rebase port and fork. Evidence:
+  `completion.log` and `completion2.log`.
+- OB-042: Writing a file before the pending directory watch is confirmed
+  could miss its `dirChanged` event on candidate and pre-rebase port; waiting
+  for watch confirmation made both pass. Evidence: `watch-summary.log`.
+- OB-043: The automated About harness could pass both assertions and then
+  crash Quickshell at shutdown; one Material dark port run and one candidate
+  run exited 143 or 99, while the other candidate runs passed. Evidence:
+  `real-license/port-material-dark.log` and
+  `licensing-rest/licensing-material-dark.log`.
+
+Environment and fixture notes:
+
+- On this NixOS host, `tests/style-gate.sh` and `tests/open-folder.sh` fail
+  in the same way on the fork and port baselines; `transfer-storage.sh` takes
+  its FHS branch unless forced to the NixOS branch. Candidate NixOS branch
+  runs passed with pinned tools.
+- `tests/licensing.sh` needs `RYOKU_FLOCK` set to the pinned `flock` because
+  `/usr/bin/flock` is absent on NixOS. Candidate basic and real-license runs
+  passed; the shutdown crash above affected one additional Material dark
+  run.
+- Flaky pre-existing suites (`device-gvfs` Material light and Fluent dark,
+  `file-creation` Material light, `search` Adwaita light and dark,
+  `live-refresh` Lithic dark) failed in the 376-run matrix and passed on
+  repeat or on the fork/port baseline; no rebase regression was found.
 
 ## Single-pass rebase onto fork tip 2efd426, 2026-12-26
 
