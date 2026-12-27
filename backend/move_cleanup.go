@@ -72,7 +72,7 @@ func (r *copyRecord) verify(ctx context.Context, src int, srcName string, dst in
 
 // Removal has no ReadDir and no RemoveAll. Only names in the finished copy
 // are candidates, rechecked at each step. An added child blocks rmdir.
-func (r *copyRecord) removeCopied(src int, srcName string, dst int, dstName string, published func() bool) error {
+func (r *copyRecord) removeCopied(ctx context.Context, src int, srcName string, dst int, dstName string, published func() bool) error {
 	r = r.primary()
 	if !r.src.matchesAt(src, srcName) || !r.dst.matchesAt(dst, dstName) || !published() {
 		return unix.ESTALE
@@ -81,7 +81,6 @@ func (r *copyRecord) removeCopied(src int, srcName string, dst int, dstName stri
 		if r.phone != nil {
 			// A phone can report the same timestamp for two same-size
 			// writes. Recheck the MTP endpoint just before unlinking.
-			ctx := context.Background()
 			if err := r.verifyPhoneFile(ctx, src, srcName, dst, dstName, verifyRetiredSource); err != nil {
 				return err
 			}
@@ -108,7 +107,7 @@ func (r *copyRecord) removeCopied(src int, srcName string, dst int, dstName stri
 	}
 	defer unix.Close(out)
 	for _, child := range r.children {
-		if err := child.removeCopied(in, child.name, out, child.name, published); err != nil {
+		if err := child.removeCopied(ctx, in, child.name, out, child.name, published); err != nil {
 			return err
 		}
 	}
@@ -123,9 +122,11 @@ func (r *copyRecord) removeCopied(src int, srcName string, dst int, dstName stri
 // Take the source out of the public namespace before unlinking. A name
 // claimed between validation and rename is checked again *inside* our
 // private directory. Restore any remainder without overwriting a new item.
-func (r *copyRecord) retireSource(src int, d *transferDestination) *APIError {
+func (r *copyRecord) retireSource(ctx context.Context, src int, d *transferDestination) *APIError {
 	partial := apiError(errOperation, msgMoveCopyLeftOriginal)
-	ctx := context.Background()
+	// Publication is behind us: a late stop must not interrupt source cleanup,
+	// but a long phone read-back should still pause and show its phase.
+	ctx = context.WithoutCancel(ctx)
 	if r.phone != nil {
 		partial = apiError(errOperation, msgPhoneMovePartial)
 	}
@@ -171,7 +172,7 @@ func (r *copyRecord) retireSource(src int, d *transferDestination) *APIError {
 	if ok && published() {
 		r.src = renamed
 		if r.verify(ctx, parent, name, d.fd(), d.name, verifyRetiredSource) == nil &&
-			r.removeCopied(parent, name, d.fd(), d.name, published) == nil {
+			r.removeCopied(ctx, parent, name, d.fd(), d.name, published) == nil {
 			return nil
 		}
 	}

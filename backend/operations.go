@@ -11,17 +11,25 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"golang.org/x/sys/unix"
 )
 
 const (
-	maxNameBytes     = 255
-	copyBufferBytes  = 32 * 1024
+	maxNameBytes = 255
+	// One MiB keeps MTP writes fast without buffering a whole file. The
+	// buffer is pooled so many small copies share the same allocation.
+	copyBufferBytes  = 1 << 20
 	readlinkBufBytes = 4096
 	headerProbeBytes = 512
 )
+
+var copyBuffers = sync.Pool{New: func() any {
+	buf := make([]byte, copyBufferBytes)
+	return &buf
+}}
 
 // Conflict choices for copy and move. The empty value keeps the default
 // no-overwrite refusal; replace is only ever chosen explicitly.
@@ -328,7 +336,9 @@ func safeLinkTarget(relative, target string) bool {
 // copyWithContext checks cancellation and a pause between reads so a long file
 // copy can stop at a bounded granularity without wrapping the reader.
 func copyWithContext(ctx context.Context, dst io.Writer, src io.Reader) error {
-	buf := make([]byte, copyBufferBytes)
+	pooled := copyBuffers.Get().(*[]byte)
+	defer copyBuffers.Put(pooled)
+	buf := *pooled
 	far := progressOf(ctx)
 	for {
 		if err := waitWhilePaused(ctx); err != nil {

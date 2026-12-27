@@ -78,8 +78,8 @@ than fixed ad hoc.
   on its original filesystem and cannot share the new file across disks.
 - Names that cannot be represented as UTF-8 are omitted with a warning.
   Empty Trash is unavailable while Trash contains such names.
-- Copy and move have no detailed progress dialog with pause and resume. The
-  bar at the foot shows running work and can stop it.
+- Copy and move have no detailed progress dialog. The bar at the foot shows
+  running work and can pause or stop it.
 - There is no bulk rename, duplicate, open-with chooser or
   session operation history.
 - Undo and Redo live in memory for the current session and are lost when the

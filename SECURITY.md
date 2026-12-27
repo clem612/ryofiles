@@ -280,6 +280,41 @@ the format stays familiar and auditable.
 
 ## Change log
 
+### 2026-12-27, very large phone transfers stream, pause and show verification
+
+Copies now use one pooled 1 MiB buffer per active copy instead of a fresh
+32 KiB buffer per file. Every chunk still checks cancellation and pause, and
+byte totals stay 64-bit through the backend and safe integers in the window,
+including values past 4 GiB. Single regular-file copies set their total from
+the pinned source stamp instead of a background directory walk that would
+touch MTP again; directory copies keep the background measurement.
+
+Phone read-back verification now reports an optional `phase: "verifying"`
+progress event and the job's pause-aware context. Post-publication
+verification and move source retirement use that context: Stop is still
+refused after publication because the `committing` flag blocks cancel, while
+Pause holds the read-back and the work row can say **Verifying**. Source
+cleanup uses `context.WithoutCancel` so a late cancellation cannot interrupt
+it and leave a duplicate; shutdown releases a paused gate so committed
+cleanup can finish. Protocol 10 raises both sides for the optional phase;
+unknown phases are ignored by the window.
+
+`backend/large_payload_test.go` covers 1 MiB streaming, a synthetic count
+past 4 GiB, pausing one large file, known single-file totals, verifying phase
+events, pause during phone publication verification and pause during phone
+move source cleanup. `quickshell/lib/files.test.mjs`,
+`progress.test.mjs` and `protocol.test.mjs` cover GB/TB formatting, progress
+past 4 GiB, phase parsing and protocol 10. Full backend Go tests
+(`-count=1`), focused `-race` tests and `go vet`, all 44 Node test files,
+`tests/pause.sh` and `tests/device-gvfs.sh` passed. The rebuilt package at
+`/nix/store/4gcf1vjqxd6wp6zx4k7l27grnid17plz-ryofiles-0.36.1` matches
+`quickshell/` and passed a live installed-window run on the realme RMX3636
+with disposable 64 MiB files: copy to phone took 14.98 s with Pause during
+Verifying and a phone metadata notice; copy from phone took 6.45 s with Pause
+holding bytes steady; move from phone took 15.43 s with Pause during
+Verifying and an empty source folder. All SHA-256 checks matched and no
+hidden stages remained. Evidence is in `/tmp/opencode/ryofiles-large-qa/`.
+
 ### 2026-12-27, phone transfers share one MTP session
 
 Phone transfers now take the serialized phone gate immediately after path

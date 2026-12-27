@@ -262,6 +262,9 @@ Use a fresh destination name so it is clear which file this move created.
 - [ ] Copying plain files, empty files and nested folders between the computer and phone storage verifies matching names and bytes; moving the same items removes the source only after verification and leaves no hidden staging folder
 - [ ] Copying a selection of 72 files to phone storage completes, shows the file-details notice when metadata was adapted, and leaves no hidden staging folder
 - [ ] A large paste to phone storage is not interrupted by repeated device scans or folder refreshes and finishes much faster than before
+- [ ] Copying a large file to or from phone storage shows byte progress from the start and says **Verifying** while Ryofiles reads it back; Pause during the copy or verification holds still and Go on finishes with matching bytes
+- [ ] Moving a large file off the phone verifies the copy before removing the source, and Pause during the post-publish check holds cleanup until Go on
+- [ ] Very large files show the right size and progress past 4 GiB without wrapping
 - [ ] A phone conflict offers Skip and Keep Both but not Replace; Keep Both preserves the existing phone item
 - [ ] Copying a file with a user attribute or restricted permissions to phone storage asks before Copy File Contents; Cancel keeps the original, and Confirm copies it; Move keeps the original instead
 - [ ] Stopping a phone transfer leaves the source intact and does not publish a partial destination

@@ -78,7 +78,7 @@ func TestHardLinkRechecksAfterOwnUnlink(t *testing.T) {
 	first := &copyRecord{name: "a", src: before, dst: copied}
 	second := &copyRecord{name: "b", src: before, dst: copied, linkedTo: first}
 	published := func() bool { return true }
-	if err := first.removeCopied(src, "a", dst, "a", published); err != nil {
+	if err := first.removeCopied(testCtx, src, "a", dst, "a", published); err != nil {
 		t.Fatal(err)
 	}
 	if first.src.nlink != 1 || !first.src.matchesAt(src, "b") {
@@ -92,7 +92,7 @@ func TestHardLinkRechecksAfterOwnUnlink(t *testing.T) {
 	if err := os.Chtimes(remaining, info.ModTime(), info.ModTime()); err != nil {
 		t.Fatal(err)
 	}
-	if err := second.removeCopied(src, "b", dst, "b", published); !errors.Is(err, unix.ESTALE) {
+	if err := second.removeCopied(testCtx, src, "b", dst, "b", published); !errors.Is(err, unix.ESTALE) {
 		t.Fatalf("external edit went undetected: %v", err)
 	}
 	checkBody(t, remaining, "other")

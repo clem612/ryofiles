@@ -46,6 +46,8 @@ assert.equal(dirname(""), "/");
 assert.equal(formatSize(512), "512 B");
 assert.equal(formatSize(2048), "2.0 KB");
 assert.equal(formatSize(5 * 1024 * 1024), "5.0 MB");
+assert.equal(formatSize(5 * 1024 ** 3), "5.0 GB");
+assert.equal(formatSize(5 * 1024 ** 4), "5.0 TB");
 assert.equal(formatSize(-1), "");
 const date = new Date(2026, 0, 5, 12);
 assert.equal(formatDate(date.getTime() / 1000), "2026-01-05");

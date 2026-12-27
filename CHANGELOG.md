@@ -12,6 +12,14 @@
   and quiet device polling and live folder refreshes while they run. A
   72-file paste to a realme phone finished in 44 seconds instead of 338
   seconds, with the same byte and folder checks.
+- **Copy very large files with steady progress, pause and a clear verification step.**
+  Copies now move data in 1 MiB chunks from a shared buffer, so huge files
+  show progress from the start and single files no longer wait for a second
+  measurement pass. Phone transfers show **Verifying** while Ryofiles reads
+  the copy back to check every byte, and Pause now works during that check
+  and during post-move source cleanup. Stopping still cannot undo a move that
+  has already published its copy. Progress totals and sizes stay honest past
+  4 GiB.
 - **Build numbered snapshots for testers.** Run
   `./scripts/experimental-release.sh` to create a source archive that records
   its exact commit and includes vendored Go modules. Each archive gets its

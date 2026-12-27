@@ -22,6 +22,9 @@ const (
 )
 
 func verifyTransferDigest(ctx context.Context, parent int, name string, stamp fileStamp, expected [sha256.Size]byte) error {
+	outer := progressOf(ctx)
+	outer.setPhase(progressVerifying)
+	defer outer.setPhase("")
 	fd, err := stamp.openAt(parent, name)
 	if err != nil {
 		return err

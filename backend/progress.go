@@ -20,6 +20,7 @@ type progressEvent struct {
 	Request int    `json:"request"`
 	Done    int64  `json:"done"`
 	Total   int64  `json:"total"`
+	Phase   string `json:"phase,omitempty"`
 }
 
 // The bytes one operation has moved, told at most this often. A var for tests.
@@ -27,7 +28,36 @@ var progressPause = 120 * time.Millisecond
 
 type progress struct {
 	total, done, last atomic.Int64
+	phase             atomic.Value
 	tell              func(done, total int64)
+}
+
+// Verifying is told apart from moving bytes because a phone read-back can
+// take as long as the copy itself while the byte count stays at the end.
+const progressVerifying = "verifying"
+
+func (p *progress) currentPhase() string {
+	if p == nil {
+		return ""
+	}
+	if phase, ok := p.phase.Load().(string); ok {
+		return phase
+	}
+	return ""
+}
+
+// setPhase tells the window at once, not only when the next bytes move.
+func (p *progress) setPhase(phase string) {
+	if p == nil {
+		return
+	}
+	p.phase.Store(phase)
+	if p.tell == nil {
+		return
+	}
+	if total := p.total.Load(); total > 0 {
+		p.tell(min(p.done.Load(), total), total)
+	}
 }
 
 type progressKey struct{}

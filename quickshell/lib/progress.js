@@ -14,6 +14,7 @@ function start(tasks, id, kind, label, total, now) {
         total: total || 0,
         failed: false,
         finished: false,
+        phase: "",
         startedAt: now || 0,
         finishedAt: 0,
         // a pause is no time spent: pausedMs is what earlier ones took
@@ -53,6 +54,7 @@ function finish(tasks, id, ok, now) {
         done: ok && task.total > 0 ? task.total : task.done,
         failed: !ok,
         finished: true,
+        phase: "",
         finishedAt: now || 0,
         paused: false,
         pausedMs: task.pausedMs + (task.paused ? Math.max(0, (now || 0) - task.pausedAt) : 0)
@@ -154,9 +156,12 @@ const steadyAfter = 2000;
 const leastLeft = 5;
 
 // Bytes moved of bytes known, told by the requests. known: all requests began.
-function bytes(tasks, id, moved, size, known, now) {
+function bytes(tasks, id, moved, size, known, now, phase) {
     return update(tasks, id, task => {
-        const next = Object.assign({}, task, { moved: Math.max(task.moved, moved), size: Math.max(task.size, size), known: known });
+        const next = Object.assign({}, task, {
+            moved: Math.max(task.moved, moved), size: Math.max(task.size, size), known: known,
+            phase: phase === "verifying" ? "verifying" : ""
+        });
         if (task.paused || task.finished) return Object.assign(next, { sampleAt: now, sampleMoved: next.moved });
         if (!task.sampleAt) return Object.assign(next, { sampleAt: now, sampleMoved: next.moved });
         const span = now - task.sampleAt;

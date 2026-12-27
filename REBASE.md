@@ -1,6 +1,6 @@
 # Rebase and port progress
 
-Last updated: 2026-12-26
+Last updated: 2026-12-27
 
 - Fork target branch: `ryoku-dev/unstable-dev` at `2efd426`
 - Port branch: `rebase/on-ryoku-dev-unstable-dev` in `/home/ryoku/Projects/ryofiles-app-rebase`
@@ -1687,6 +1687,49 @@ native Wayland with the realme RMX3636: all 12/12 cases, matching structure
 and SHA-256 digests, no new hidden stage and both disposable trees removed.
 The 72-file paste took 44.25 seconds instead of 338 seconds; the 72-file
 return copy took 3.04 seconds. Evidence is in `/tmp/opencode/ryofiles-speed-qa/`.
+
+## Very large payload follow-up
+
+Uncommitted on `rebase/on-ryoku-dev-unstable-dev` after `43dec97`; nothing
+pushed. This covers large files and honest progress before moving to microSD,
+PTP/AFC and mid-transfer unplugging.
+
+Changed:
+
+- `backend/operations.go` copies through a pooled 1 MiB buffer, checking
+  pause and cancellation between chunks.
+- `backend/transfer.go` sets a single regular file's total from the source
+  stamp instead of running a second `measure` walk that reaches MTP.
+- `backend/progress.go`, `backend/phone_transfer_verify.go` and
+  `backend/serve.go` emit an optional `phase: "verifying"` progress event
+  during phone read-back checks. `backend/model.go` and
+  `quickshell/lib/protocol.js` raise protocol 9 to 10. Unknown phases are
+  ignored by the window.
+- Post-publication phone verification and `backend/move_cleanup.go` source
+  cleanup use the job's pause-aware context. Cleanup keeps
+  `context.WithoutCancel` so a late stop cannot interrupt a committed move,
+  and `serve.go` releases a pause gate on shutdown so paused cleanup finishes.
+- `quickshell/lib/progress.js`, `protocol.js`, `Backend.qml`,
+  `MainWindow.qml` and `WorkRow.qml` carry the phase into the work row, show
+  **Verifying** (including while paused), hide the copy speed during
+  verification and aggregate phases across active requests.
+- Tests: `backend/large_payload_test.go` covers 1 MiB streaming, a synthetic
+  count past 4 GiB, single-file totals, pausing one large file, verifying
+  phase events, pause during publication verification and pause during move
+  source cleanup. Node tests cover GB/TB formatting, progress past 4 GiB,
+  phase parsing and protocol 10.
+
+Verification: full backend Go tests (`-count=1`, 73.827s), focused `-race`
+tests, `go vet`, all 44 Node test files, `tests/pause.sh` and
+`tests/device-gvfs.sh` passed. The rebuilt package at
+`/nix/store/4gcf1vjqxd6wp6zx4k7l27grnid17plz-ryofiles-0.36.1` matches
+`quickshell/` and passed a visible installed-window run on native Wayland
+with the realme RMX3636 using disposable 64 MiB files: copy to phone 14.98 s
+with Pause during **Verifying**, copy from phone 6.45 s with Pause holding
+bytes steady, move from phone 15.43 s with Pause during **Verifying** and an
+empty source folder. All SHA-256 digests matched, no hidden stages remained
+and the disposable trees were removed. Evidence:
+`/tmp/opencode/ryofiles-large-qa/`.
 
 ## feature/experimental-snapshot-helper plan
 

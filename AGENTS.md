@@ -102,6 +102,39 @@ did not follow all of them.
   changelog entry, and verify it on a running system before proposing it.
 - Do not push until the maintainer says to.
 
+## Current state of the Ryoku fork, 2026-12-27 very large payloads
+
+The large-payload follow-up is prepared locally on
+`rebase/on-ryoku-dev-unstable-dev` after `43dec97`; nothing was pushed.
+`backend/operations.go` copies through a pooled 1 MiB buffer with pause and
+cancellation checks between chunks, and single regular-file copies take their
+total from the source stamp instead of a background `measure` walk that
+reaches MTP. `backend/progress.go`, `backend/phone_transfer_verify.go`,
+`backend/serve.go`, `quickshell/lib/progress.js`, `protocol.js`, `Backend.qml`,
+`MainWindow.qml` and `WorkRow.qml` carry an optional `phase: "verifying"`
+progress event and show **Verifying** while phone read-backs run, hiding copy
+speed. Protocol 9 rose to 10 on both sides; unknown phases are ignored.
+Post-publication verification and move source cleanup use the pause-aware job
+context; cleanup uses `context.WithoutCancel` so a late stop cannot interrupt
+it, and backend shutdown releases a paused gate so committed cleanup finishes.
+`backend/large_payload_test.go` and the Node tests cover streaming, totals
+past 4 GiB, phase parsing and pause during verification and cleanup.
+
+Full backend Go tests (`-count=1`, 73.827s), focused `-race` tests, `go vet`
+and all 44 Node test files passed, along with `tests/pause.sh` and
+`tests/device-gvfs.sh`. The rebuilt package at
+`/nix/store/4gcf1vjqxd6wp6zx4k7l27grnid17plz-ryofiles-0.36.1` matches
+`quickshell/` and passed the visible installed-window run on native Wayland
+with the realme RMX3636 using disposable 64 MiB files: copy to phone (14.98 s,
+Pause during **Verifying**), copy from phone (6.45 s, Pause held bytes) and
+move from phone (15.43 s, Pause during **Verifying**, empty source). All
+SHA-256 digests matched, no hidden stages remained, and both disposable
+trees were removed. Evidence is `/tmp/opencode/ryofiles-large-qa/`.
+`CHANGELOG.md`, `SECURITY.md`, `REBASE.md`, `POLICIES.md`,
+`docs/phone-transfer-plan.md`, `docs/known-limitations.md` and
+`docs/hand-test-v1.0.0.md` are updated. Awaiting maintainer hand testing and
+local commit; next is microSD storage.
+
 ## Current state of the Ryoku fork, 2026-12-27 phone transfer speed
 
 The phone transfer speed follow-up is committed locally on

@@ -196,7 +196,13 @@ func transferEntry(ctx context.Context, path, target string, move, noCrossDevice
 			return "", "", false, apiError(errBadTarget, msgCrossDeviceMove)
 		}
 	}
-	defer measure(ctx, original)()
+	if source.isDir() {
+		defer measure(ctx, original)()
+	} else if source.mode&unix.S_IFMT == unix.S_IFREG {
+		// A regular file's total is already known. Avoid a background stat
+		// (which would reach MTP) just to measure it again.
+		progressOf(ctx).total.Store(source.size)
+	}
 	r := &copyRecord{name: name, src: source, phone: phone}
 	if err := r.stageAndPublish(ctx, src, d, move); err != nil {
 		return "", "", false, err
@@ -293,13 +299,16 @@ func (r *copyRecord) stageAndPublish(ctx context.Context, src int, d *transferDe
 		if !d.stillHere() {
 			return apiError(errBadTarget, msgDestinationChanged)
 		}
-		if err := r.verify(context.Background(), src, r.name, d.fd(), d.name, verifyPublished); err != nil {
+		// Publication is committed: a stop request no longer cancels this
+		// context. The context is still used so a long published read-back
+		// can pause and so closing the window ends a paused job.
+		if err := r.verify(ctx, src, r.name, d.fd(), d.name, verifyPublished); err != nil {
 			return classifyOpError(err)
 		}
 		r.phone.result.PublishedPath = d.path()
 	}
 	if move {
-		return r.retireSource(src, d)
+		return r.retireSource(ctx, src, d)
 	}
 	return nil
 }

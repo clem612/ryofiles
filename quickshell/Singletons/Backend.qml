@@ -883,7 +883,7 @@ Singleton {
             }
             if (reply.event === "progress") {
                 const running = backend._pending[reply.request];
-                if (running && running.onPart) running.onPart(reply.part, reply.done, reply.total);
+                if (running && running.onPart) running.onPart(reply.part, reply.done, reply.total, reply.phase);
                 return;
             }
             if (reply.event === "devicesChanged") {

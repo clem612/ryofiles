@@ -1754,6 +1754,7 @@ DesignScope {
         const running = {};
         // and in bytes: those that run, what the finished ones moved, how many began
         const sizes = {};
+        const phases = {};
         const wholeCount = fieldsList.length;
         let movedBefore = 0;
         let sizedBefore = 0;
@@ -1776,11 +1777,13 @@ DesignScope {
                     delete sizes[id];
                 }
                 delete running[id];
+                delete phases[id];
                 if (tracked) share();
                 callback(ok, code, ...rest);
-            }, (part, done, total) => {
+            }, (part, done, total, phase) => {
                 running[id] = part;
                 sizes[id] = { done: done || 0, total: total || 0 };
+                phases[id] = phase || "";
                 if (tracked) share();
             });
             running[id] = 0;
@@ -1821,7 +1824,9 @@ DesignScope {
                 size += sizes[id].total;
             }
             const parts = Object.values(running).reduce((sum, part) => sum + part, 0);
-            window.tasks = Progress.bytes(Progress.share(window.tasks, taskId, parts), taskId, moved, size, begun >= wholeCount, Date.now());
+            const active = Object.keys(running);
+            const phase = active.length > 0 && active.every(id => phases[id] === "verifying") ? "verifying" : "";
+            window.tasks = Progress.bytes(Progress.share(window.tasks, taskId, parts), taskId, moved, size, begun >= wholeCount, Date.now(), phase);
         }
 
         // Pausing holds what runs and sends nothing new; going on sends what waited.

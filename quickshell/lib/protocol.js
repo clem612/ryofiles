@@ -51,8 +51,10 @@ function parseLine(line) {
         }
         if (value.event === "progress") {
             const whole = number => Number.isSafeInteger(number) && number >= 0;
+            if (value.phase !== undefined && typeof value.phase !== "string") return null;
             return whole(value.request) && whole(value.done) && whole(value.total) && value.total > 0
-                ? { id: 0, ok: true, event: "progress", request: value.request, part: Math.min(1, value.done / value.total), done: Math.min(value.done, value.total), total: value.total } : null;
+                ? { id: 0, ok: true, event: "progress", request: value.request, part: Math.min(1, value.done / value.total), done: Math.min(value.done, value.total), total: value.total,
+                    phase: value.phase === "verifying" ? "verifying" : "" } : null;
         }
         if (value.ok !== false || value.code !== codes.requestTooLarge) return null;
     }
@@ -607,7 +609,7 @@ function validateClipboardResult(result) {
 // 4 MiB byte limit without needing a Web API like TextEncoder in QML.
 var maxRequestCodeUnits = 1000000;
 // The same number as apiVersion in backend/model.go: raise both together.
-var apiVersion = 9;
+var apiVersion = 10;
 // Metadata is asked for in small batches, so visible rows never wait for all.
 var statBatchCodeUnits = 16000;
 var codes = { requestTooLarge: "request_too_large", unknownCommand: "unknown_command", changed: "changed", password: "password", noFolder: "no_folder", phoneCopyMetadata: "phone_copy_metadata" };

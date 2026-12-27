@@ -250,7 +250,7 @@ moment in the app's day, so it gets the strictest rules.
   source; closing the backend ends paused jobs like stopped ones. Unmount,
   eject and updates wait for it like for running work.
 
-Enforcement: `pause_test.go`, `tests/pause.sh`, `movedev_test.go`, `ob029_test.go`, `transfer*_test.go`, `copy_metadata_test.go`, `edit_test.go`, `archive_test.go`, `git_test.go`,
+Enforcement: `pause_test.go`, `large_payload_test.go`, `tests/pause.sh`, `movedev_test.go`, `ob029_test.go`, `transfer*_test.go`, `copy_metadata_test.go`, `edit_test.go`, `archive_test.go`, `git_test.go`,
 `tests/file-gestures.sh`, `tests/transfer-storage.sh`, `selection.test.mjs`, `tests/drag-selection-actions.sh`, `tests/text-editor.sh`, `tests/archive.sh`, `tests/git.sh`, `tests/shelf.sh`, `tests/kept.sh`,
 `tests/beside.sh`, `names_test.go`, `tests/names.sh`, `shrink_test.go`, `tests/recipe.sh`, `space_test.go`, `copies_test.go`, `tests/space.sh`,
 the sandbox isolation test and the race suite.

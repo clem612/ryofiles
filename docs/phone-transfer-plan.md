@@ -155,8 +155,9 @@ show what this device can do through the native transport.
 The smallest safe change is to avoid a redundant permission write and let
 cleanup proceed for a still-private, writable stage. The recommended repair
 includes the endpoint policy, data verification and guarded retirement so
-both transfer directions have predictable results. Large payloads, SD card
-storage, PTP, AFC, and unplugging during an active transfer remain untested.
+both transfer directions have predictable results. The large-payload follow-up
+below covers streaming, pause and the verification phase; microSD storage,
+PTP, AFC, and unplugging during an active transfer remain untested.
 
 ## Repair implementation
 
@@ -260,6 +261,42 @@ and destination structure and SHA-256 digest matched, conflicts and
 contents-only consent behaved the same, no new hidden stage remained and both
 disposable trees were removed. Evidence is in
 `/tmp/opencode/ryofiles-speed-qa/`.
+
+### Large payload follow-up
+
+The next pass covered large streaming copies without transferring a multi-GiB
+file to the phone.
+
+- `backend/operations.go` copies through a pooled 1 MiB buffer and still
+  checks pause and cancellation between chunks.
+- `backend/transfer.go` sets a single regular file's total from the source
+  stamp instead of launching a second `measure` walk that reaches MTP.
+- `backend/phone_transfer_verify.go`, `backend/progress.go` and
+  `backend/serve.go` send the optional `phase: "verifying"` progress event
+  while phone read-backs run. Protocol 10 adds the field on both sides.
+- Post-publication verification and `backend/move_cleanup.go` source cleanup
+  use the job's pause-aware context. Cleanup keeps `context.WithoutCancel` so
+  a late stop cannot interrupt a committed move, and backend shutdown releases
+  a pause gate so paused cleanup can finish.
+- `quickshell/lib/progress.js`, `protocol.js`, `Backend.qml`,
+  `MainWindow.qml` and `WorkRow.qml` carry the phase into the task row, show
+  **Verifying**, keep the paused label honest, and hide the copy speed while
+  a read-back runs. Older replies without the field still work.
+
+Verification: full backend Go tests (`-count=1`), focused `-race` tests,
+`go vet`, all 44 Node tests, `tests/pause.sh` and `tests/device-gvfs.sh`
+passed. `backend/large_payload_test.go` adds a synthetic count past 4 GiB,
+large-chunk streaming, single-file totals, verifying phase events, and pause
+during publication verification and move source cleanup. On the rebuilt
+package `/nix/store/4gcf1vjqxd6wp6zx4k7l27grnid17plz-ryofiles-0.36.1`, a
+visible installed window on native Wayland with the realme RMX3636 passed
+three disposable 64 MiB cases: copy to phone with Pause while **Verifying**
+(14.98 s, phone metadata notice), copy from phone with Pause holding bytes
+steady (6.45 s), and move from phone with Pause while **Verifying** (15.43 s,
+empty source folder). Every SHA-256 matched, no hidden stages remained, and
+the desktop and phone test trees were removed. Evidence:
+`/tmp/opencode/ryofiles-large-qa/` (`live-large.log`,
+`live-large-results.json`, `LargeLive.qml`, `live-large.py`).
 
 Local evidence directories: `/tmp/opencode/ryofiles-transfer-qa.YTsInw/`
 for the original reproduction and `/tmp/opencode/ryofiles-phone-fix.2UEmwT/`

@@ -42,14 +42,19 @@ Rectangle {
             const spent = I18n.tr("%1 s").arg(Progress.elapsed(task, row.nowMs));
             return count ? count + "  ·  " + spent : spent;
         }
-        if (row.held) return count ? I18n.tr("Paused") + "  ·  " + count : I18n.tr("Paused");
+        const stage = task.phase === "verifying" ? I18n.tr("Verifying") : "";
+        if (row.held) return [I18n.tr("Paused"), stage, count].filter(Boolean).join("  ·  ");
         const parts = [];
+        if (stage) parts.push(stage);
         if (count) parts.push(count);
-        const speed = Progress.rate(task, row.nowMs);
-        if (speed > 0) parts.push(I18n.tr("%1/s").arg(Files.formatSize(Math.round(speed))));
-        const left = Progress.left(task, row.nowMs);
-        if (left) parts.push(left.unit === "s" ? I18n.tr("about %1 s left").arg(left.n)
-            : left.unit === "min" ? I18n.tr("about %1 min left").arg(left.n) : I18n.tr("about %1 h left").arg(left.n));
+        // A read-back has its own pace, so the copy speed would be stale here.
+        if (!stage) {
+            const speed = Progress.rate(task, row.nowMs);
+            if (speed > 0) parts.push(I18n.tr("%1/s").arg(Files.formatSize(Math.round(speed))));
+            const left = Progress.left(task, row.nowMs);
+            if (left) parts.push(left.unit === "s" ? I18n.tr("about %1 s left").arg(left.n)
+                : left.unit === "min" ? I18n.tr("about %1 min left").arg(left.n) : I18n.tr("about %1 h left").arg(left.n));
+        }
         return parts.join("  ·  ");
     }
 

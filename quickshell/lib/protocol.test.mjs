@@ -29,7 +29,7 @@ check("a new command raises the number", () => {
         if (kind !== "operation") assert.ok(code.includes('"' + kind + '"'), kind + " is known to the backend");
     const handled = go("handler.go").match(/case ("\w+"(?:, "\w+")*|commandThumbnail)/g).join();
     // Changed on purpose? Raise apiVersion on both sides, then write the new pair here.
-    assert.equal(apiVersion + " " + createHash("sha256").update(handled).digest("hex").slice(0, 12), "9 e6c33805a5ab");
+    assert.equal(apiVersion + " " + createHash("sha256").update(handled).digest("hex").slice(0, 12), "10 e6c33805a5ab");
 });
 
 check("validates the ask button's answers and a plan to draw", () => {
@@ -671,8 +671,17 @@ for (const bad of [null, {}, { groups: [["/a"]] }, { groups: [["/a", "b"]] }]) a
 
 // How far a long operation is.
 const far = line => parseLine(JSON.stringify(Object.assign({ id: 0, event: "progress" }, line)));
-assert.deepEqual(far({ request: 7, done: 3, total: 4 }), { id: 0, ok: true, event: "progress", request: 7, part: 0.75, done: 3, total: 4 });
+assert.deepEqual(far({ request: 7, done: 3, total: 4 }), { id: 0, ok: true, event: "progress", request: 7, part: 0.75, done: 3, total: 4, phase: "" });
 assert.equal(far({ request: 7, done: 9, total: 4 }).part, 1);
+assert.equal(far({ request: 7, done: 4, total: 4, phase: "verifying" }).phase, "verifying");
+assert.equal(far({ request: 7, done: 4, total: 4, phase: "later-phase" }).phase, "");
+assert.equal(far({ request: 7, done: 4, total: 4, phase: 1 }), null);
+const largeDone = 5 * 2 ** 30 + 7, largeTotal = 6 * 2 ** 30 + 9;
+const large = far({ request: 7, done: largeDone, total: largeTotal });
+assert.equal(large.done, largeDone);
+assert.equal(large.total, largeTotal);
+assert.ok(Math.abs(large.part - largeDone / largeTotal) < 1e-12);
+assert.equal(far({ request: 7, done: Number.MAX_SAFE_INTEGER + 1, total: 1 }), null);
 for (const bad of [{ request: 7, done: 3, total: 0 }, { request: -1, done: 3, total: 4 }, { request: 7, done: 0.5, total: 4 }, {}]) assert.equal(far(bad), null);
 
 // A repository: names stay inside it, and every file says how it differs.

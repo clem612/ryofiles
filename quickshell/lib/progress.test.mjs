@@ -12,7 +12,7 @@ const Progress = require("./progress.js");
     assert.equal(tasks.length, 1);
     assert.deepEqual(tasks[0], {
         id: 7, kind: "copy", label: "Copying", done: 0, part: 0, total: 3,
-        failed: false, finished: false, startedAt: 1000, finishedAt: 0,
+        failed: false, finished: false, phase: "", startedAt: 1000, finishedAt: 0,
         paused: false, pausedAt: 0, pausedMs: 0, moved: 0, size: 0, known: false, speed: 0, sampleAt: 0, sampleMoved: 0
     });
 }
@@ -237,6 +237,29 @@ function feed(tasks, from, to, perSecond, known = true, size = 1e9) {
     assert.deepEqual(Progress.pauses(tasks), { count: 2, paused: 0 });
     tasks = Progress.pause(tasks, 2, 10);
     assert.deepEqual(Progress.pauses(tasks), { count: 2, paused: 1 });
+}
+
+{
+    // byte totals above four GiB stay exact and still drive the one-file percent
+    const big = 5 * 2 ** 30 + 12345;
+    let tasks = Progress.start([], 1, "copy", "Copying", 1, 0);
+    tasks = Progress.bytes(tasks, 1, big, big * 2, true, 125);
+    assert.equal(tasks[0].moved, big);
+    assert.equal(tasks[0].size, big * 2);
+    assert.equal(Number.isSafeInteger(tasks[0].moved), true);
+    tasks = Progress.share(tasks, 1, 0.5);
+    assert.equal(Progress.count(tasks[0]), "50%");
+    // verification is told apart from moving bytes and gone when done
+    tasks = Progress.bytes(tasks, 1, big * 2, big * 2, true, 250, "verifying");
+    assert.equal(tasks[0].phase, "verifying");
+    tasks = Progress.pause(tasks, 1, 300);
+    tasks = Progress.resume(tasks, 1, 500);
+    assert.equal(tasks[0].phase, "verifying");
+    tasks = Progress.bytes(tasks, 1, big * 2, big * 2, true, 600, "");
+    assert.equal(tasks[0].phase, "");
+    tasks = Progress.bytes(tasks, 1, big * 2, big * 2, true, 650, "verifying");
+    tasks = Progress.finish(tasks, 1, true, 700);
+    assert.equal(tasks[0].phase, "");
 }
 
 console.log("ok progress");

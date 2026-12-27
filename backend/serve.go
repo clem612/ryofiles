@@ -142,11 +142,16 @@ func (s *server) handlePause(req Request) {
 }
 
 // pauseEnds cancels what is paused when the window is gone, as a stop would.
+// Releasing the gate also lets committed cleanup that ignores cancellation
+// finish instead of waiting forever.
 func (s *server) pauseEnds() {
 	s.active.Range(func(_, value any) bool {
-		if entry, ok := value.(*activeRequest); ok && entry.gate != nil && entry.cancel != nil {
+		if entry, ok := value.(*activeRequest); ok && entry.gate != nil {
 			if paused, _ := entry.gate.state(); paused {
-				entry.cancel()
+				if entry.cancel != nil {
+					entry.cancel()
+				}
+				entry.gate.set(false)
 			}
 		}
 		return true
@@ -325,11 +330,13 @@ func serve(in io.Reader, out io.Writer, handle func(context.Context, Request) (a
 	wrapped := func(ctx context.Context, req Request) (any, *APIError) {
 		switch req.Cmd {
 		case "copy", "move", "extract", "compress", "copies", "jobUndo", "jobAgain":
+			var far *progress
 			ctx = withProgress(ctx, func(done, total int64) {
-				if raw, err := json.Marshal(progressEvent{Event: "progress", Request: req.ID, Done: done, Total: total}); err == nil {
+				if raw, err := json.Marshal(progressEvent{Event: "progress", Request: req.ID, Done: done, Total: total, Phase: far.currentPhase()}); err == nil {
 					writeLine(raw)
 				}
 			})
+			far = progressOf(ctx)
 			return handle(ctx, req)
 		case "watchDir":
 			return watcher.watch(req.Path)
