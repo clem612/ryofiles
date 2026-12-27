@@ -4,11 +4,68 @@ Last updated: 2026-12-27
 
 - Fork target branch: `ryoku-dev/unstable-dev` at `76a9e0a`
 - Port branch: `rebase/on-ryoku-dev-unstable-dev` in `/home/ryoku/Projects/ryofiles-app-rebase`
-- Port branch state: all 54 port commits rebased and committed locally at `98867c6` on top of `76a9e0a`; this handoff update follows on the same branch
-- Backup branch: `backup/rebase-20261227-before-fork-76a9e0a` at `c5f4448` (untouched); `backup/rebase-20261226-before-fork-2efd426` untouched
+- Port branch state: all 54 port commits rebased and committed locally at `98867c6` on top of `76a9e0a`; the handoff docs commit follows on the same branch, and the topic split is recorded below
+- Topic branches: 12 local branches split the 48 code and tooling commits by topic; see `Topic branch split, 2026-12-27` below
+- Worktrees: `/home/ryoku/Projects/ryofiles-app` (`fix/bug-findings` at `d93dd15`), `/home/ryoku/Projects/ryofiles-app-rebase` (`rebase/on-ryoku-dev-unstable-dev`), and `/home/ryoku/Projects/ryofiles-app-phone-storage` (`feature/phone-storage` at `00f476a`)
+- Backup branches: `backup/rebase-20261227-before-fork-76a9e0a` at `c5f4448` (untouched); `backup/rebase-20261226-before-fork-2efd426` untouched; `backup/phone-storage-20261227-pre-split` at `88c9db6` preserves the old phone branch
 - Conflict log: `/tmp/opencode/rebase-76a9e0a-conflicts.md`
 - Common ancestor for all tracked branches: `9b8983d`
 - Nothing pushed. Commit only after maintainer approval.
+
+## Topic branch split, 2026-12-27
+
+The combined port branch `rebase/on-ryoku-dev-unstable-dev` stays intact as
+the integration branch and keeps all 54 port commits (48 code and tooling
+commits plus six docs-only commits) and the complete handoff record, with the
+final handoff docs commit on top. For testing and review, the 48 code and
+tooling commits were copied into topic branches stacked in dependency order.
+The topic commits keep their authors, dates, subjects and bodies; markdown
+handoff changes were stripped from those copies so the topics do not conflict
+over `AGENTS.md`, `CHANGELOG.md`, `REBASE.md`, `SECURITY.md`, `POLICIES.md`,
+`FIXES.md`, `OPEN-BUGS.md` or feature docs. The six docs-only commits remain
+on the integration branch.
+
+Main code stack:
+
+| Branch | Parent | Commits | Head | Topic |
+|---|---|---:|---|---|
+| `fix/search` | `76a9e0a` | 3 | `2947810` | search truncation, zero maximum size, Office files in Documents search |
+| `fix/recovery` | `fix/search` | 1 | `69428c0` | backend exit recovery and restart backoff |
+| `fix/transfers-trash` | `fix/recovery` | 8 | `f0625ed` | transfer staging, hard links, Trash roots, Undo/Redo identity and pruning, Empty Trash, exFAT/FAT Trash |
+| `fix/views-navigation` | `fix/transfers-trash` | 6 | `884cde0` | incomplete folder sizes, navigation history guards, Home sizes, Preview counts, watch reattach and session budget |
+| `fix/devices` | `fix/views-navigation` | 4 | `200a363` | honest device states, eject cleanup, polling revalidation, boot and EFI filtering |
+| `fix/previews-styles` | `fix/devices` | 5 | `f802e5c` | preview replacement, Ctrl+wheel zoom, icon fallback, Home tile visibility and stale UI tests |
+| `fix/selection-files` | `fix/previews-styles` | 3 | `16f63f6` | drag-selected group actions, empty-file desktop handlers, invalid UTF-8 refusal |
+| `fix/security-protocol` | `fix/selection-files` | 3 | `704e6f9` | ACL guard, escaped confirmation paths and shared list/search validation |
+| `fix/regressions` | `fix/security-protocol` | 2 | `1a378d5` | Qt.quit removal from QML tests and file preservation coverage |
+| `feature/phone-storage` | `fix/regressions` | 7 | `00f476a` | MTP phone rows, permanent phone deletion, phone copy/move, streaming transfers, microSD checks and PTP/AFC support |
+
+Build and tooling stack, separate from the main code stack:
+
+| Branch | Parent | Commits | Head | Topic |
+|---|---|---:|---|---|
+| `fix/updater` | `76a9e0a` | 1 | `ba481da` | package-managed updater state |
+| `chore/build-tooling` | `fix/updater` | 5 | `7bdec70` | Ryoku runtime lock, Go toolchain and dependencies, PIE builds, packaging and NixOS desktop build, snapshot helper |
+
+The old pre-rebase phone branch was preserved as
+`backup/phone-storage-20261227-pre-split` at `88c9db6` before the new
+`feature/phone-storage` branch was created. Its uncommitted RF-QA-029 work
+remains in `stash@{0}`. The new phone worktree is
+`/home/ryoku/Projects/ryofiles-app-phone-storage`.
+
+Verification of the split:
+
+- Every topic branch passed backend compile (`go test -count=1 -run '^$'` with
+  `$RYOFILES_TEST_LDFLAGS`), `go vet`, all 44 Node test files and the updater
+  Go tests.
+- `feature/phone-storage` passed the full backend Go suite, `go vet`, all 44
+  Node test files, updater Go tests, and offscreen `tests/device-gvfs.sh` and
+  `tests/device-polling-overlap.sh` QML runs. Logs are under
+  `/tmp/opencode/topic-phone-*.log`.
+- The integration branch retains its earlier full matrix and installed-build
+  verification recorded in the section below. Nothing was rebuilt or
+  reinstalled for the topic split; the existing package still points at the
+  integration worktree.
 
 ## Single-pass rebase onto fork tip 76a9e0a, 2026-12-27
 

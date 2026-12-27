@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Split the port work into topic branches for testing.** Search, recovery,
+  transfers and Trash, views, devices, previews, selection, security, tests,
+  phone storage, updater and build tooling now have separate local branches
+  stacked by dependency, while the combined integration branch keeps the full
+  handoff docs. The phone-storage worktree is
+  `/home/ryoku/Projects/ryofiles-app-phone-storage`.
 - **Keep file-job names unambiguous and recover their plans after a restart.**
   A name told to a file job now resolves to one place and is refused when two
   places fit, so a copy, move or rename cannot reach another folder with a

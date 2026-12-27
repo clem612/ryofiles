@@ -102,6 +102,36 @@ did not follow all of them.
   changelog entry, and verify it on a running system before proposing it.
 - Do not push until the maintainer says to.
 
+## Current state of the Ryoku fork, 2026-12-27 topic branch split
+
+The combined branch `rebase/on-ryoku-dev-unstable-dev` remains intact on the
+integration worktree `/home/ryoku/Projects/ryofiles-app-rebase` with all 54
+port commits (48 code and tooling plus six docs-only) and the full handoff
+docs. The work was also split into topic
+branches for testing: `fix/search`, `fix/recovery`, `fix/transfers-trash`,
+`fix/views-navigation`, `fix/devices`, `fix/previews-styles`,
+`fix/selection-files`, `fix/security-protocol`, `fix/regressions` and
+`feature/phone-storage` form the main dependency stack from `76a9e0a`, while
+`fix/updater` and `chore/build-tooling` form a separate build/tooling stack.
+The topic copies carry the code and tests with markdown handoff changes
+stripped so they do not conflict across topics; the six docs-only commits
+stay on the integration branch.
+
+The new worktree `/home/ryoku/Projects/ryofiles-app-phone-storage` checks out
+`feature/phone-storage` at `00f476a` and contains the seven phone commits on
+top of the other code fixes. The old pre-rebase branch was preserved as
+`backup/phone-storage-20261227-pre-split` at `88c9db6`, and its older
+RF-QA-029 uncommitted work remains in `stash@{0}`. The other worktrees are
+`/home/ryoku/Projects/ryofiles-app` on `fix/bug-findings` at `d93dd15` and
+the integration worktree above.
+
+Every topic branch passed backend compile, `go vet`, the 44 Node test files
+and updater Go tests. `feature/phone-storage` also passed the full backend Go
+suite and offscreen `device-gvfs` and `device-polling-overlap` QML tests. The
+branch table, commit ranges and verification details are in
+[REBASE.md](REBASE.md). Nothing was pushed, and the installed package was not
+changed by the split.
+
 ## Current state of the Ryoku fork, 2026-12-27 Rebase onto fork tip 76a9e0a
 
 All 54 port commits were rebased onto `ryoku-dev/unstable-dev` at `76a9e0a`
