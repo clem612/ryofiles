@@ -122,13 +122,12 @@ seven phone commits on top of the main code fixes. It has no separate
 worktree; all topic branch refs share the repo with
 `/home/ryoku/Projects/ryofiles-app` and can be inspected or checked out
 from there. The combined `feature/ryoku-port` branch already contains the
-work from every topic branch. The old pre-rebase branch was preserved as
-`backup/phone-storage-20261227-pre-split` at `88c9db6`, and its older
-RF-QA-029 uncommitted work remains in `stash@{0}`. The `fix/bug-findings`
-branch at `d93dd15` remains a local branch ref in the same repo; there are
-no other worktrees. The integration branch was renamed from
-`rebase/on-ryoku-dev-unstable-dev`, and the split work was consolidated from
-the former `ryofiles-app-rebase`/`ryofiles-app-port` worktrees into
+work from every topic branch. On 2026-12-27, old source and backup branches,
+the old stash and unreachable commits were removed, so only `feature/ryoku-port`
+and the 12 split topic branches remain. There are no other worktrees. The
+integration branch was renamed from `rebase/on-ryoku-dev-unstable-dev`, and
+the split work was consolidated from the former
+`ryofiles-app-rebase`/`ryofiles-app-port` worktrees into
 `/home/ryoku/Projects/ryofiles-app`.
 
 Every topic branch passed backend compile, `go vet`, the 44 Node test files
