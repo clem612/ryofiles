@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"net/url"
 	"os"
 	"os/exec"
 	"strings"
@@ -42,6 +43,88 @@ var (
 )
 
 var gvfsOutputTooLarge = errors.New("gio volume list too large")
+
+// gvfsMountLabelState caches the friendly names of currently mounted phone
+// volumes reported by `gio mount -li`. The FUSE mount directory name is
+// transport-derived (for PTP it embeds a percent-encoded USB address), so the
+// cached display name keeps the sidebar readable without extra probes.
+var gvfsMountLabelState = struct {
+	mu     sync.Mutex
+	labels map[string]string
+}{labels: make(map[string]string)}
+
+const gvfsMountLabelLimit = 64
+
+// parseGVFSMountLabels reads top-level `Mount(N): Name -> uri` lines from
+// `gio mount -li` and maps each phone mount identity to its display name.
+func parseGVFSMountLabels(output string) map[string]string {
+	labels := make(map[string]string)
+	for _, raw := range strings.Split(output, "\n") {
+		line := strings.TrimSuffix(raw, "\r")
+		if !strings.HasPrefix(line, "Mount(") {
+			continue
+		}
+		_, rest, ok := strings.Cut(line, "): ")
+		if !ok {
+			continue
+		}
+		name, uri, ok := strings.Cut(rest, " -> ")
+		name = strings.TrimSpace(name)
+		if !ok || name == "" || len(name) > 255 || !utf8.ValidString(name) {
+			continue
+		}
+		valid := true
+		for _, r := range name {
+			if r < 0x20 || r == 0x7f {
+				valid = false
+				break
+			}
+		}
+		if !valid {
+			continue
+		}
+		scheme, rest, ok := strings.Cut(uri, "://")
+		if !ok {
+			continue
+		}
+		switch scheme {
+		case "mtp", "gphoto2", "afc":
+		default:
+			continue
+		}
+		host := rest
+		if end := strings.IndexAny(host, "/?#"); end >= 0 {
+			host = host[:end]
+		}
+		if host == "" || host == "." || host == ".." {
+			continue
+		}
+		if decoded, err := url.PathUnescape(host); err == nil {
+			host = decoded
+		}
+		if len(labels) >= gvfsMountLabelLimit {
+			break
+		}
+		labels[scheme+":"+host] = name
+	}
+	return labels
+}
+
+func rememberGVFSMountLabels(labels map[string]string) {
+	next := make(map[string]string, len(labels))
+	for key, value := range labels {
+		next[key] = value
+	}
+	gvfsMountLabelState.mu.Lock()
+	gvfsMountLabelState.labels = next
+	gvfsMountLabelState.mu.Unlock()
+}
+
+func lookupGVFSMountLabel(scheme, host string) string {
+	gvfsMountLabelState.mu.Lock()
+	defer gvfsMountLabelState.mu.Unlock()
+	return gvfsMountLabelState.labels[scheme+":"+host]
+}
 
 var gvfsMountTracker = struct {
 	mu        sync.Mutex
@@ -256,7 +339,9 @@ func realListGVFSPhoneVolumes(ctx context.Context) ([]gvfsPhoneVolume, error) {
 	if stdout.exceeded {
 		return nil, gvfsOutputTooLarge
 	}
-	return parseGVFSPhoneVolumes(stdout.buf.String()), nil
+	output := stdout.buf.String()
+	rememberGVFSMountLabels(parseGVFSMountLabels(output))
+	return parseGVFSPhoneVolumes(output), nil
 }
 
 func realMountGVFSPhoneVolume(ctx context.Context, uri string) error {

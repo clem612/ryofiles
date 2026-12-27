@@ -64,6 +64,11 @@ func transferEntry(ctx context.Context, path, target string, move, noCrossDevice
 		return "", "", false, apiErr
 	}
 	base := gvfsRootDir()
+	sourceScheme, _ := phoneTransferPath(base, clean)
+	targetScheme, _ := phoneTransferPath(base, folder)
+	if apiErr := refusePhoneWrite(targetScheme); apiErr != nil {
+		return "", "", false, apiErr
+	}
 	phoneGateHeld := false
 	acquirePhoneGate := func() *APIError {
 		if phoneGateHeld {
@@ -84,7 +89,7 @@ func transferEntry(ctx context.Context, path, target string, move, noCrossDevice
 	// Take the serialized phone gate before any path lookup or stat reaches
 	// MTP. Otherwise parallel copy requests contend on the single GVfs MTP
 	// session before they even queue here.
-	if mtpTransferPath(base, clean) != "" || mtpTransferPath(base, folder) != "" {
+	if sourceScheme != "" || targetScheme != "" {
 		if err := acquirePhoneGate(); err != nil {
 			return "", "", false, err
 		}
@@ -126,29 +131,40 @@ func transferEntry(ctx context.Context, path, target string, move, noCrossDevice
 	defer unix.Close(src)
 	name := filepath.Base(clean)
 	original := filepath.Join(parent, name)
-	fromPhone, toPhone := mtpTransferPath(base, parent), mtpTransferPath(base, d.parent)
-	if parent == base && mtpTransferPath(base, original) != "" {
+	fromScheme, fromPath := phoneTransferPath(base, parent)
+	toScheme, toPath := phoneTransferPath(base, d.parent)
+	fromPhone, toPhone := fromPath != "", toPath != ""
+	if parent == base {
+		if scheme, _ := phoneTransferPath(base, original); scheme != "" {
+			return "", "", false, apiError(errBadTarget, msgPhoneTransferRoot)
+		}
+	}
+	if fromPhone && gvfsPTPStoreRootAt(base, original) {
 		return "", "", false, apiError(errBadTarget, msgPhoneTransferRoot)
 	}
-	if phone != nil && phone.contentsOnly && (move || toPhone == "") {
+	if apiErr := refusePhoneWrite(toScheme); apiErr != nil {
+		return "", "", false, apiErr
+	}
+	if phone != nil && phone.contentsOnly && (move || !toPhone) {
 		return "", "", false, apiError(errBadTarget, msgPhoneCopyTarget)
 	}
-	if fromPhone != "" || toPhone != "" {
+	if fromPhone || toPhone {
 		if err := acquirePhoneGate(); err != nil {
 			return "", "", false, err
 		}
 		if phone == nil {
 			phone = &phoneTransfer{}
 		}
-		phone.fromPhone, phone.toPhone = fromPhone != "", toPhone != ""
+		phone.fromPhone, phone.toPhone = fromPhone, toPhone
+		phone.fromScheme, phone.toScheme = fromScheme, toScheme
 		phone.sourceParent = parent
 		if phone.fromPhone {
-			if err := verifyMTPParent(base, fromPhone, src); err != nil {
+			if err := verifyPhoneParent(base, fromPath, src); err != nil {
 				return "", "", false, err
 			}
 		}
 		if phone.toPhone {
-			if err := verifyMTPParent(base, toPhone, d.fd()); err != nil {
+			if err := verifyPhoneParent(base, toPath, d.fd()); err != nil {
 				return "", "", false, err
 			}
 			if d.replace != nil {
@@ -207,7 +223,7 @@ func transferEntry(ctx context.Context, path, target string, move, noCrossDevice
 	if err := r.stageAndPublish(ctx, src, d, move); err != nil {
 		return "", "", false, err
 	}
-	if h != nil && (move || toPhone != "") {
+	if h != nil && (move || toPhone) {
 		h.id = ""
 	} else {
 		h.published(d, r.dst)

@@ -26,6 +26,9 @@ func createEntryWithHistory(req Request, h *historyGuard) (string, *APIError) {
 	if pathErr != nil {
 		return "", pathErr
 	}
+	if apiErr := refusePhoneWritePath(dir); apiErr != nil {
+		return "", apiErr
+	}
 	if nameErr := validNewName(name); nameErr != nil {
 		return "", nameErr
 	}

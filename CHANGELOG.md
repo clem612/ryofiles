@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Copy, move and delete items from PTP cameras and AFC iPhones.** PTP/gphoto2
+  cameras and AFC iPhones/iPads now show their storage under Devices and can
+  copy or move files and folders to the computer with the same byte and folder
+  checks as MTP, plus permanent deletion after confirmation. Writing to these
+  devices is refused with a clear message for now, and copies use private
+  local defaults instead of carrying the device's synthetic permissions. PTP
+  copy, move, permanent delete, write refusals and root protection were
+  verified on a realme phone in PTP mode; AFC hardware is still untested.
 - **Copy and move items to phone storage safely.** Transfers to MTP storage
   handle the phone's own permissions and dates, ask before copying only file
   contents when permissions or attributes cannot be preserved, verify every

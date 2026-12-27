@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -39,8 +40,13 @@ func TestGVFSDevicesFromDir(t *testing.T) {
 	internal := filepath.Join(phone, "Internal shared storage")
 	card := filepath.Join(phone, "SD card")
 	camera := filepath.Join(base, "gphoto2:host=Camera")
-	iphone := filepath.Join(base, "afc:host=iPhone", "Internal")
-	makeTestDirs(t, internal, card, camera, iphone,
+	iphone := filepath.Join(base, "afc:host=iPhone")
+	apps := filepath.Join(base, "afc:host=iPad,port=3")
+	documents := filepath.Join(apps, "Documents")
+	otherApp := filepath.Join(apps, "Other App")
+	makeTestDirs(t, internal, card, camera, iphone, documents, otherApp,
+		filepath.Join(camera, "DCIM", "album"),
+		filepath.Join(iphone, "DCIM", "album"),
 		filepath.Join(phone, ".hidden"),
 		filepath.Join(base, "smb:server", "share"))
 	if err := os.WriteFile(filepath.Join(phone, "notes.txt"), []byte("x"), 0o600); err != nil {
@@ -66,8 +72,8 @@ func TestGVFSDevicesFromDir(t *testing.T) {
 	for _, device := range devices {
 		byID[device.Device] = device
 	}
-	if len(devices) != 4 {
-		t.Fatalf("got %d devices, want 4: %+v", len(devices), devices)
+	if len(devices) != 6 {
+		t.Fatalf("got %d devices, want 6: %+v", len(devices), devices)
 	}
 	cases := []struct {
 		id       string
@@ -79,7 +85,9 @@ func TestGVFSDevicesFromDir(t *testing.T) {
 		{"gvfs:mtp:host=Phone1/Internal shared storage", "Internal shared storage", internal, "mtp", true},
 		{"gvfs:mtp:host=Phone1/SD card", "SD card", card, "mtp", true},
 		{"gvfs:gphoto2:host=Camera", "host=Camera", camera, "gphoto2", true},
-		{"gvfs:afc:host=iPhone/Internal", "Internal", iphone, "afc", true},
+		{"gvfs:afc:host=iPhone", "host=iPhone", iphone, "afc", true},
+		{"gvfs:afc:host=iPad,port=3/Documents", "Documents", documents, "afc", false},
+		{"gvfs:afc:host=iPad,port=3/Other App", "Other App", otherApp, "afc", false},
 	}
 	for _, tc := range cases {
 		device, ok := byID[tc.id]
@@ -98,6 +106,26 @@ func TestGVFSDevicesFromDir(t *testing.T) {
 		}
 		if tc.wantSize && device.Size != gvfsCapacity(tc.path) {
 			t.Errorf("device %q size = %q, want %q", tc.id, device.Size, gvfsCapacity(tc.path))
+		}
+	}
+}
+
+func TestGVFSPhoneHasStorageDirs(t *testing.T) {
+	cases := []struct {
+		scheme, mount string
+		want          bool
+	}{
+		{"mtp", "mtp:host=Phone", true},
+		{"gphoto2", "gphoto2:host=Camera", false},
+		{"afc", "afc:host=iPhone", false},
+		{"afc", "afc:host=iPhone,port=2", false},
+		{"afc", "afc:host=iPhone,port=3", true},
+		{"afc", "afc:port=3,host=iPhone", true},
+		{"afc", "afc:host=iPhone,port=30", false},
+	}
+	for _, tc := range cases {
+		if got := gvfsPhoneHasStorageDirs(tc.scheme, tc.mount); got != tc.want {
+			t.Errorf("gvfsPhoneHasStorageDirs(%q, %q) = %v, want %v", tc.scheme, tc.mount, got, tc.want)
 		}
 	}
 }
@@ -323,5 +351,31 @@ func TestDeviceActionsRejectGVFSTargets(t *testing.T) {
 	}
 	if got := readLog(t, logPath); got != "" {
 		t.Fatalf("udisksctl ran for GVfs target: %q", got)
+	}
+}
+
+func TestGVFSMountLabelUsesVolumeDisplayName(t *testing.T) {
+	output := strings.Join([]string{
+		"Mount(0): RMX3636 -> gphoto2://[usb:001,022]/",
+		"  Type: GDaemonMount",
+		"  Mount(1): Nested -> mtp://ignored/",
+		"Mount(2): Pixel 9 -> mtp://Pixel%209/",
+		"Mount(3): Share -> smb://server/share/",
+	}, "\n")
+	labels := parseGVFSMountLabels(output)
+	if len(labels) != 2 {
+		t.Fatalf("labels = %+v", labels)
+	}
+	t.Cleanup(func() { rememberGVFSMountLabels(map[string]string{}) })
+	rememberGVFSMountLabels(labels)
+	if got := gvfsMountLabel("gphoto2:host=%5Busb%3A001%2C022%5D"); got != "RMX3636" {
+		t.Fatalf("gphoto2 label = %q", got)
+	}
+	if got := gvfsMountLabel("mtp:host=Pixel%209"); got != "Pixel 9" {
+		t.Fatalf("mtp label = %q", got)
+	}
+	rememberGVFSMountLabels(map[string]string{})
+	if got := gvfsMountLabel("gphoto2:host=%5Busb%3A001%2C022%5D"); got != "host=[usb:001,022]" {
+		t.Fatalf("decoded fallback label = %q", got)
 	}
 }

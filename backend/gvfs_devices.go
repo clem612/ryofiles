@@ -6,6 +6,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -99,10 +100,50 @@ func gvfsPhoneScheme(mountName string) (string, bool) {
 }
 
 func gvfsMountLabel(mountName string) string {
-	if _, rest, ok := strings.Cut(mountName, ":"); ok && rest != "" {
-		return rest
+	scheme, rest, ok := strings.Cut(mountName, ":")
+	if !ok || rest == "" {
+		return mountName
 	}
-	return mountName
+	for _, item := range strings.Split(rest, ",") {
+		key, value, found := strings.Cut(item, "=")
+		if !found || key != "host" || value == "" {
+			continue
+		}
+		host := value
+		if decoded, err := url.QueryUnescape(value); err == nil {
+			host = decoded
+		}
+		if label := lookupGVFSMountLabel(scheme, host); label != "" {
+			return label
+		}
+		break
+	}
+	if decoded, err := url.QueryUnescape(rest); err == nil {
+		return decoded
+	}
+	return rest
+}
+
+// gvfsPhoneHasStorageDirs reports whether a phone mount exposes separate
+// storage or app roots below the mount. MTP and AFC house-arrest mounts do;
+// PTP cameras and ordinary AFC device mounts are rooted at the mount itself.
+func gvfsPhoneHasStorageDirs(scheme, mountName string) bool {
+	switch scheme {
+	case "mtp":
+		return true
+	case "afc":
+		_, rest, ok := strings.Cut(mountName, ":")
+		if !ok {
+			return false
+		}
+		for _, item := range strings.Split(rest, ",") {
+			key, value, found := strings.Cut(item, "=")
+			if found && key == "port" && value == "3" {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // humanDeviceSize formats a byte count like lsblk's compact sizes.
@@ -166,35 +207,39 @@ func gvfsDevicesFromDir(base string) ([]Device, bool) {
 		if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 			continue
 		}
-		children, err := os.ReadDir(mountPath)
-		if err != nil {
-			complete = false
-			continue
-		}
 		type storage struct {
 			name string
 			path string
 			root bool
 		}
 		var stores []storage
-		for _, child := range children {
-			name := child.Name()
-			if !validGVFSName(name) || strings.HasPrefix(name, ".") {
-				continue
-			}
-			path := filepath.Join(mountPath, name)
-			childInfo, err := os.Lstat(path)
+		if !gvfsPhoneHasStorageDirs(scheme, mountName) {
+			stores = append(stores, storage{name: gvfsMountLabel(mountName), path: mountPath, root: true})
+		} else {
+			children, err := os.ReadDir(mountPath)
 			if err != nil {
 				complete = false
 				continue
 			}
-			if !childInfo.IsDir() || childInfo.Mode()&os.ModeSymlink != 0 {
-				continue
+			for _, child := range children {
+				name := child.Name()
+				if !validGVFSName(name) || strings.HasPrefix(name, ".") {
+					continue
+				}
+				path := filepath.Join(mountPath, name)
+				childInfo, err := os.Lstat(path)
+				if err != nil {
+					complete = false
+					continue
+				}
+				if !childInfo.IsDir() || childInfo.Mode()&os.ModeSymlink != 0 {
+					continue
+				}
+				stores = append(stores, storage{name: name, path: path})
 			}
-			stores = append(stores, storage{name: name, path: path})
-		}
-		if len(stores) == 0 {
-			stores = append(stores, storage{name: gvfsMountLabel(mountName), path: mountPath, root: true})
+			if len(stores) == 0 {
+				stores = append(stores, storage{name: gvfsMountLabel(mountName), path: mountPath, root: true})
+			}
 		}
 		for _, store := range stores {
 			id := gvfsDevicePrefix + mountName

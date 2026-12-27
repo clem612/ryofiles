@@ -129,6 +129,11 @@ func (r *copyRecord) createAt(parent int, name string) (int, error) {
 	perm := r.src.mode & 0o777
 	if r.phone != nil && r.phone.toPhone {
 		perm = 0o600
+	} else if r.phone.syntheticSource() {
+		perm = 0o600
+		if r.src.isDir() {
+			perm = 0o700
+		}
 	}
 	if r.src.isDir() {
 		// For the top directory the private stage itself is the copy.
@@ -208,7 +213,7 @@ func (r *copyRecord) copyData(ctx context.Context, srcParent, dstParent int, dst
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if !toPhone {
+	if !toPhone && !r.phone.syntheticSource() {
 		if err := copyMetadata(src, dst, r.src, r.move); err != nil {
 			return transferMetadataError(err)
 		}

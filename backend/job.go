@@ -572,6 +572,9 @@ func jobPlaceWhy(path string) string {
 	if !utf8.ValidString(path) || strings.ContainsRune(path, utf8.RuneError) || strings.ContainsRune(path, 0) {
 		return "has characters Ryofiles cannot read"
 	}
+	if scheme, _ := phoneTransferPath(gvfsRootDir(), path); scheme != "" {
+		return "is on phone or camera storage"
+	}
 	if jobRoot(path) == "" {
 		return "is outside your home folder and drives"
 	}

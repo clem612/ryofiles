@@ -133,6 +133,19 @@ func (r *copyRecord) retireSource(ctx context.Context, src int, d *transferDesti
 	if !d.stillHere() || (r.phone == nil && r.verify(ctx, src, r.name, d.fd(), d.name, verifyPublished) != nil) {
 		return partial
 	}
+	if r.phone.retireInPlace() {
+		if !r.src.matchesAt(src, r.name) {
+			return partial
+		}
+		published := func() bool {
+			return r.dst.matchesAt(d.fd(), d.name) && d.stillHere()
+		}
+		if r.verify(ctx, src, r.name, d.fd(), d.name, verifyRetiredSource) != nil ||
+			r.removeCopied(ctx, src, r.name, d.fd(), d.name, published) != nil {
+			return partial
+		}
+		return nil
+	}
 	onPhone := r.phone != nil && r.phone.fromPhone
 	parent, name := src, ""
 	var recoveryDir string

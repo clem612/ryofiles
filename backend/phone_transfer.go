@@ -14,11 +14,12 @@ import (
 
 // OB-038: MTP endpoints use their own metadata defaults and reject summarized changes.
 type phoneTransfer struct {
-	fromPhone, toPhone bool
-	contentsOnly       bool
-	sourceParent       string
-	metadataChanged    bool
-	result             transferDetails
+	fromPhone, toPhone   bool
+	fromScheme, toScheme string
+	contentsOnly         bool
+	sourceParent         string
+	metadataChanged      bool
+	result               transferDetails
 }
 
 // A GVfs MTP session processes one device operation at a time. A transfer
@@ -43,23 +44,63 @@ func beginPhoneOperation(ctx context.Context) *APIError {
 
 func endPhoneOperation() { <-phoneOperations }
 
-func mtpTransferPath(base, path string) string {
+func phoneTransferPath(base, path string) (scheme, relative string) {
 	relative, err := filepath.Rel(base, path)
-	mount, _, _ := strings.Cut(relative, "/")
-	if scheme, ok := gvfsPhoneScheme(mount); err != nil || !ok || scheme != "mtp" {
-		return ""
+	if err != nil {
+		return "", ""
 	}
-	return relative
+	mount, _, _ := strings.Cut(relative, string(filepath.Separator))
+	scheme, ok := gvfsPhoneScheme(mount)
+	if !ok {
+		return "", ""
+	}
+	return scheme, relative
+}
+
+// PTP cameras and AFC iPhones/iPads have no verified no-replace publish path
+// yet. Refuse writes instead of using their copy-and-delete rename or
+// unverified AFC rename semantics.
+func refusePhoneWrite(scheme string) *APIError {
+	if scheme == "gphoto2" || scheme == "afc" {
+		return apiError(errUnsupported, msgPhoneWriteUnsupported)
+	}
+	return nil
+}
+
+func refusePhoneWritePath(path string) *APIError {
+	scheme, _ := phoneTransferPath(gvfsRootDir(), path)
+	return refusePhoneWrite(scheme)
+}
+
+// PTP and AFC moves retire the source with guarded in-place deletion instead
+// of a device-side rename, which PTP may implement by copying and deleting.
+func (p *phoneTransfer) retireInPlace() bool {
+	return p != nil && p.fromPhone && (p.fromScheme == "gphoto2" || p.fromScheme == "afc")
+}
+
+// PTP and AFC expose synthetic or transport-dependent permissions. Do not
+// carry those onto local copies; use private local defaults instead.
+func (p *phoneTransfer) syntheticSource() bool {
+	return p != nil && p.fromPhone && (p.fromScheme == "gphoto2" || p.fromScheme == "afc")
 }
 
 // Derive the policy from the pinned operation endpoint. The storage and every
 // directory below it must be on the same owner-only GVfs mount, without a
 // symlink or mount crossing after the GVfs root.
-func verifyMTPParent(base, relative string, parent int) *APIError {
-	_, belowMount, _ := strings.Cut(relative, "/")
-	storage, _, _ := strings.Cut(belowMount, "/")
-	if !validGVFSName(storage) || strings.HasPrefix(storage, ".") {
+func verifyPhoneParent(base, relative string, parent int) *APIError {
+	mountName, belowMount, hasBelow := strings.Cut(relative, string(filepath.Separator))
+	scheme, ok := gvfsPhoneScheme(mountName)
+	if !ok {
 		return apiError(errBadTarget, msgPhoneTransferRoot)
+	}
+	if gvfsPhoneHasStorageDirs(scheme, mountName) {
+		if !hasBelow {
+			return apiError(errBadTarget, msgPhoneTransferRoot)
+		}
+		storage, _, _ := strings.Cut(belowMount, string(filepath.Separator))
+		if !validGVFSName(storage) || strings.HasPrefix(storage, ".") {
+			return apiError(errBadTarget, msgPhoneTransferRoot)
+		}
 	}
 	changed := apiError(errDeviceChanged, msgDeviceChanged)
 	root, err := openDirNoSymlinks(base)
@@ -128,7 +169,7 @@ func (p *phoneTransfer) checkMetadata(src int, source, created fileStamp, move b
 	return nil
 }
 
-// Refresh times after our own MTP edit or rename. All other fields must
+// Refresh times after our own phone edit or rename. All other fields must
 // match, and the caller still verifies the names and bytes.
 func (s fileStamp) mtpTimesAt(fd int, name string) (fileStamp, bool) {
 	actual, err := transferStampAt(fd, name)

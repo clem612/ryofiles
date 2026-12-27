@@ -533,9 +533,15 @@ func (r repository) write(ctx context.Context, input string, args ...string) (st
 
 // ready finds the repository to write in, and stops at programs nobody allowed.
 func gitReady(ctx context.Context, path, mode string) (repository, []string, *APIError) {
+	if apiErr := refusePhoneWritePath(path); apiErr != nil {
+		return repository{}, nil, apiErr
+	}
 	repo, ok := findRepository(path)
 	if !ok {
 		return repo, nil, apiError(errBadPath, msgBadPath)
+	}
+	if apiErr := refusePhoneWritePath(repo.root); apiErr != nil {
+		return repository{}, nil, apiErr
 	}
 	if mode == modeTrust {
 		return repo, nil, nil

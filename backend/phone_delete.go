@@ -39,7 +39,7 @@ func deletePhoneItem(ctx context.Context, path string) *APIError {
 	if rootPath == "" {
 		return apiError(errBadTarget, msgNotPhoneStorage)
 	}
-	if relative == "." {
+	if gvfsPhoneStorageRoot(rootPath, relative) {
 		return apiError(errBadTarget, msgPhoneRoot)
 	}
 	fd, err := openDirNoSymlinks(rootPath)

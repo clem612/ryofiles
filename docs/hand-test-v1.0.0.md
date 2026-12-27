@@ -270,6 +270,12 @@ Use a fresh destination name so it is clear which file this move created.
 - [ ] Stopping a phone transfer leaves the source intact and does not publish a partial destination
 - [ ] Copying, moving and permanently deleting items inside the microSD card storage all work, report the card as its own storage row, and refuse to delete the card root itself
 - [ ] After a folder move off the phone, the local copy matches the phone original's tree and bytes, the phone folder is gone, and no hidden `.ryofiles-move-*` folder remains
+- [ ] A connected PTP camera or AFC iPhone/iPad shows one storage row for its mount root (or its app/storage folders for AFC house-arrest), opens and refreshes, and disconnects cleanly
+- [ ] Copying and moving files and folders from PTP or AFC storage to the computer verifies matching names and bytes; Move removes the device source only after verification, leaves no hidden stage and keeps local files without executable bits
+- [ ] Permanently deleting a PTP or AFC file or folder asks for confirmation and removes it, while the mount or storage root itself is refused
+- [ ] Copying or moving to PTP or AFC storage, creating or renaming there, linking, changing permissions and saving text there are refused with the clear message that writing to cameras and iPhones is not supported yet
+- [x] Real PTP hardware: verified on a realme RMX3636 in PTP mode on 2026-12-27 for device row and label, browse and refresh, copy, move, confirmed permanent delete with private local modes, all write refusals, and mount/store-root delete and transfer protection
+- [ ] Real hardware only: test an ordinary AFC iPhone/iPad and AFC house-arrest app mounts for copy, move, permanent delete, disconnect/reconnect and connection loss during move cleanup
 
 ## Preview pane
 

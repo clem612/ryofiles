@@ -102,6 +102,48 @@ did not follow all of them.
   changelog entry, and verify it on a running system before proposing it.
 - Do not push until the maintainer says to.
 
+## Current state of the Ryoku fork, 2026-12-27 PTP and AFC coverage
+
+PTP/gphoto2 and AFC support is implemented in the working tree and awaits
+maintainer hand testing; nothing was committed or pushed. `backend/gvfs_devices.go`
+and `backend/gvfs_phone_path.go` now use scheme-aware storage roots: MTP and
+AFC house-arrest (`afc:host=...,port=3`) expose child storage/app rows, while
+gphoto2 and ordinary AFC mounts use the mount root as the storage root.
+`backend/phone_transfer.go`, `backend/transfer.go` and
+`backend/move_cleanup.go` reuse verified Copy and Move for sources from
+PTP/AFC, retire those move sources with guarded in-place deletion instead of
+a device-side rename, and skip synthetic source metadata so local copies use
+`0600` files and `0700` folders. All PTP/AFC writes are refused with the
+pinned `msgPhoneWriteUnsupported` message from Copy/Move destinations,
+Create New, rename and renameAll, Link, Set Permissions, text save, archive
+extract/compress, shrink, Trash restore, git mutations and job plans.
+Permanent deletion stays available after confirmation and refuses the mount
+or storage root. PTP synthetic `store_*` roots are protected as storage roots
+too, and `backend/gvfs_volumes.go` caches validated display names from
+`gio mount -li` so a PTP device row shows its device name instead of its
+encoded USB address.
+
+Live PTP verification passed on a realme RMX3636 in Picture transfer mode on
+2026-12-27 with the installed package: one `RMX3636` row at 223.9G across both
+PTP stores, browse and refresh, Copy and Move to the computer with matching
+SHA-256 and private `0600` modes, confirmed permanent delete, and every write
+and mount/store-root refusal left the device unchanged. No iPhone/iPad was
+available, so AFC hardware verification, write support, metadata preservation
+and atomic moves remain deferred in
+[docs/phone-transfer-plan.md](docs/phone-transfer-plan.md#ptp-and-afc-coverage-2026-12-27).
+
+`backend/phone_ptp_afc_test.go` covers scheme-aware path classification,
+gphoto2, ordinary AFC and AFC house-arrest Copy/Move from device, changed
+source retention, mount-root and PTP store-root refusal, all guarded write
+refusals and permanent deletion with root protection.
+`backend/gvfs_devices_test.go` covers device rows, `gvfsPhoneHasStorageDirs`
+and friendly mount labels; `backend/errors_test.go` pins the new message.
+Final backend Go tests (`-count=1`, pinned flags, umask 022, 49.002s),
+focused `-race` phone/GVFS/delete tests (2.945s), `go vet`, updater Go tests
+and vet, and all 44 Node tests passed. `CHANGELOG.md`, `SECURITY.md`,
+`REBASE.md`, `docs/known-limitations.md` and `docs/hand-test-v1.0.0.md` are
+updated. Uncommitted pending maintainer hand testing.
+
 ## Current state of the Ryoku fork, 2026-12-27 very large payloads
 
 The large-payload follow-up is committed locally as `f73d7a9` on
@@ -163,7 +205,8 @@ installed-window run on native Wayland passed four transfer cases and a
 no new hidden stage. Evidence is `/tmp/opencode/ryofiles-sd-qa/`. The only
 hidden phone folder is the pre-existing
 `.ryofiles-copy-6O4DCWDXRRPLLX67YYLF72SN32` from 25 December, left
-untouched. Next is PTP/AFC, then unplugging during an active transfer.
+untouched. The PTP/AFC pass above followed it; next is unplugging during an
+active transfer.
 
 ## Current state of the Ryoku fork, 2026-12-27 phone transfer speed
 

@@ -78,6 +78,9 @@ func openDestinationFolder(target string) (*os.Root, string, *APIError) {
 	if pathErr != nil {
 		return nil, "", pathErr
 	}
+	if apiErr := refusePhoneWritePath(cleanTarget); apiErr != nil {
+		return nil, "", apiErr
+	}
 	info, err := os.Lstat(cleanTarget)
 	if err != nil {
 		return nil, "", apiError(errBadTarget, msgBadFolder)
@@ -93,6 +96,9 @@ func openDestinationFolder(target string) (*os.Root, string, *APIError) {
 	realTarget, err := filepath.EvalSymlinks(cleanTarget)
 	if err != nil {
 		return nil, "", apiError(errBadTarget, msgBadFolder)
+	}
+	if apiErr := refusePhoneWritePath(realTarget); apiErr != nil {
+		return nil, "", apiErr
 	}
 	if !utf8.ValidString(realTarget) {
 		return nil, "", apiError(errBadTarget, msgUnsupportedName)
@@ -267,6 +273,9 @@ func renameEntryWithHistory(path, name string, h *historyGuard) (string, *APIErr
 	clean, pathErr := expandTargetPath(path)
 	if pathErr != nil {
 		return "", pathErr
+	}
+	if apiErr := refusePhoneWritePath(clean); apiErr != nil {
+		return "", apiErr
 	}
 	if nameErr := validNewName(name); nameErr != nil {
 		return "", nameErr

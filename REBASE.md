@@ -1764,6 +1764,54 @@ dialog, with matching SHA-256 and structure snapshots. Evidence:
 pre-existing `.ryofiles-copy-6O4DCWDXRRPLLX67YYLF72SN32` from 25 December,
 left untouched.
 
+## PTP and AFC phone coverage
+
+Prepared in the working tree on `rebase/on-ryoku-dev-unstable-dev` after
+`2c3c365`; no commit or push. This pass implements safe PTP/gphoto2 and AFC
+behavior while leaving device writes refused until a verified no-replace
+publish exists.
+
+Changed:
+
+- `backend/gvfs_devices.go` and `backend/gvfs_phone_path.go` distinguish
+  mount-root transports (gphoto2 and ordinary AFC) from child-storage mounts
+  (MTP and AFC house-arrest `port=3`).
+- `backend/phone_transfer.go`, `backend/transfer.go` and
+  `backend/move_cleanup.go` share the verified phone pipeline for PTP/AFC
+  sources, retire move sources with guarded in-place deletion instead of a
+  device-side rename, and skip synthetic source metadata for local copies.
+- `backend/create.go`, `backend/edit.go`, `backend/git.go`, `backend/job.go`,
+  `backend/link.go`, `backend/names.go`, `backend/operations.go`,
+  `backend/permissions.go` and `backend/errors.go` refuse PTP/AFC writes with
+  the pinned `msgPhoneWriteUnsupported` message. `backend/errors_test.go`
+  pins it.
+- `backend/gvfs_volumes.go` and `backend/gvfs_devices.go` read validated
+  friendly display names from `gio mount -li` for phone mounts, and
+  `backend/gvfs_phone_path.go` protects synthetic PTP `store_*` roots from
+  copy, move and deletion while keeping items inside them usable.
+- Tests: new `backend/phone_ptp_afc_test.go`, `backend/gvfs_devices_test.go`
+  updates for scheme-aware device rows, `gvfsPhoneHasStorageDirs` and mount
+  labels.
+- Docs: `AGENTS.md`, `CHANGELOG.md`, `SECURITY.md`,
+  `docs/known-limitations.md`, `docs/hand-test-v1.0.0.md` and
+  [docs/phone-transfer-plan.md](docs/phone-transfer-plan.md#ptp-and-afc-coverage-2026-12-27),
+  which records the deferred work: PTP/AFC writes, AFC real hardware
+  verification, metadata preservation, atomic moves, PTP/AFC conflict
+  Replace/Trash, capability-dependent deletion and UI follow-up.
+
+Live PTP verification on the realme RMX3636 in Picture transfer mode passed on
+2026-12-27 with the installed package: one `RMX3636` device row at 223.9G
+across `store_00010001` and `store_00020001`, browse and refresh, Copy and
+Move of test images with matching SHA-256 and private `0600` local modes,
+confirmed permanent delete, and every write and mount/store-root refusal left
+the device unchanged. No iPhone/iPad was available, so AFC remains
+fixture-only.
+
+Verification: final backend Go tests (`-count=1`, pinned flags, umask 022,
+49.002s), focused `-race` phone/GVFS/delete tests (2.945s), `go vet`, updater
+Go tests and vet, and all 44 Node tests passed. Uncommitted pending maintainer
+hand testing.
+
 ## feature/experimental-snapshot-helper plan
 
 Branch tip `d2b3e3a`, parent `e62f68c` (the fork tip). It is 1 commit ahead of

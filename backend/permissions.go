@@ -31,6 +31,9 @@ func setPermissionsEntryWithHistory(path string, perm *int, h *historyGuard) (Pe
 	if pathErr != nil {
 		return PermissionsResult{}, pathErr
 	}
+	if apiErr := refusePhoneWritePath(clean); apiErr != nil {
+		return PermissionsResult{}, apiErr
+	}
 	parent := filepath.Dir(clean)
 	base := filepath.Base(clean)
 	if parent == clean || base == "." || base == ".." || base == "/" {

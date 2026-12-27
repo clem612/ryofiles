@@ -42,6 +42,9 @@ func linkEntryWithHistory(path, target string, h *historyGuard) (string, *APIErr
 		return "", apiErr
 	}
 	defer root.Close()
+	if apiErr := refusePhoneWritePath(full); apiErr != nil {
+		return "", apiErr
+	}
 	if info.IsDir() && targetInsideSource(source, filepath.Dir(full)) {
 		return "", apiError(errBadTarget, msgOutsideSource)
 	}

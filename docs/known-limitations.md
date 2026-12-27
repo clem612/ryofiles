@@ -67,6 +67,25 @@ than fixed ad hoc.
   cleanup cannot finish. Phone transfers run one at a time and defer device
   scans and live folder refreshes until they finish.
 
+  PTP/gphoto2 cameras and ordinary AFC iPhones/iPads appear as their mount
+  root, while MTP and AFC house-arrest mounts expose their storage or app
+  folders as separate rows. Copy and Move from PTP or AFC storage to the
+  computer work with the same verification, and permanent deletion asks for
+  confirmation first. Copies from PTP or AFC skip permission and timestamp
+  metadata and use private local defaults (`0600` files and `0700` folders)
+  because the device reports synthetic or transport-dependent permissions.
+  Move from PTP or AFC copies, verifies and then deletes the device source in
+  place instead of renaming it, so an interrupted cleanup can leave a verified
+  copy on the computer and part of the source on the device. Writes to PTP or
+  AFC storage (Copy or Move to the device, creating, renaming, linking,
+  permissions, text saving, archive extraction, shrinking and git changes)
+  are refused with a clear message because no verified no-overwrite publish
+  path exists yet. PTP copy, move, permanent delete, write refusals and root
+  protection were verified on a realme phone in PTP mode on 2026-12-27. AFC
+  hardware verification, PTP/AFC write support and metadata preservation
+  remain deferred; see
+  [docs/phone-transfer-plan.md](phone-transfer-plan.md#ptp-and-afc-coverage-2026-12-27).
+
 ## Files, folders and Trash
 
 - Copy and move conflicts offer Skip, Keep Both (with a chosen or automatic

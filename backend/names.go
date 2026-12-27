@@ -64,6 +64,9 @@ func renameAllWithHistory(paths, names []string, h *historyGuard) ([]string, *AP
 		if pathErr != nil {
 			return nil, pathErr
 		}
+		if apiErr := refusePhoneWritePath(clean); apiErr != nil {
+			return nil, apiErr
+		}
 		if !staysInFolder(names[i]) {
 			return nil, apiError(errBadName, msgBadName)
 		}

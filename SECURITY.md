@@ -280,6 +280,64 @@ the format stays familiar and auditable.
 
 ## Change log
 
+### 2026-12-27, PTP and AFC phone transfers copy from the device and refuse writes
+
+PTP/gphoto2 and AFC endpoints now share the phone transfer path with MTP but
+with transport-aware rules. `backend/gvfs_devices.go` treats MTP and AFC
+house-arrest (`afc:host=...,port=3`) mounts as containers of storage roots,
+while gphoto2 and ordinary AFC mounts expose the mount itself as the storage
+root. `backend/gvfs_phone_path.go` classifies root and nested paths for both
+shapes, so permanent delete keeps refusing the mount or storage root.
+
+Writing to PTP or AFC storage is refused before any mutating call with the
+pinned `unsupported` code and `msgPhoneWriteUnsupported` message. The guard
+covers Copy and Move destinations, Create New, rename and renameAll, Link,
+Set Permissions, text save, archive extract/compress, shrink and Trash
+restore through `openDestinationFolder`, git mutations through `gitReady`,
+and job plans through `jobPlaceWhy`. Trash already refused phone storage.
+Copy and Move from PTP/AFC to local storage verify the bytes and complete tree
+as before. Because GVfs PTP rename is download plus upload plus delete and
+AFC no-replace rename semantics are unproven, a PTP/AFC Move retires its
+source with guarded in-place deletion after publication verification instead
+of a device-side rename. This is explicitly non-atomic and the UI reports a
+partial move if cleanup stops. PTP/AFC sources report synthetic or
+transport-dependent permissions, so local copies skip `copyMetadata` and use
+private `0600` file and `0700` folder defaults.
+
+`backend/gvfs_devices.go` and `backend/gvfs_volumes.go` now read friendly
+phone display names from top-level `Mount(N): Name -> uri` lines of
+`gio mount -li` for `mtp`, `gphoto2` and `afc`, keep a bounded validated
+cache, and fall back to the decoded mount spec, so a PTP row shows the device
+name instead of a percent-encoded USB address. PTP mounts expose synthetic
+`store_*` roots below the mount; `backend/gvfs_phone_path.go` treats those as
+storage roots too, so Copy, Move and permanent deletion refuse the mount and
+`store_*` roots while items inside them still work.
+
+`backend/phone_ptp_afc_test.go` covers mount-root path classification,
+gphoto2/ordinary AFC/AFC house-arrest Copy and Move from device, changed
+source preservation, refusal to copy or move the mount root or PTP store
+root, write refusals for every guarded command, and permanent deletion with
+root protection. `backend/gvfs_devices_test.go` covers scheme-aware device
+rows, `gvfsPhoneHasStorageDirs` and friendly mount labels.
+`backend/errors_test.go` pins the new message. Final backend Go tests
+(`-count=1`, pinned flags, umask 022, 49.002s), focused `-race`
+phone/GVFS/delete tests (2.945s), `go vet`, updater Go tests and vet, and all
+44 Node tests passed.
+
+Live PTP verification, 2026-12-27: a realme RMX3636 switched to Picture
+transfer mode exposed one `gphoto2` device row (`RMX3636`, 223.9G) across
+`store_00010001` and `store_00020001`, and browsing and refresh worked. In
+the installed package, Copy and Move of test images to the computer matched
+SHA-256 with private `0600` modes, confirmed permanent delete removed one
+image, and the phone kept only the copy source with no hidden stage. Copy and
+Move to PTP, Create New file/folder/document, rename, renameAll, Link, Set
+Permissions, text save, compress and git add were refused with
+`msgPhoneWriteUnsupported`, and deleting or moving the mount or `store_*`
+root was refused with no device changes. No iPhone/iPad was available, so
+AFC remains fixture-only and real AFC hardware, write support, metadata
+preservation and atomic moves remain deferred in
+[docs/phone-transfer-plan.md](docs/phone-transfer-plan.md#ptp-and-afc-coverage-2026-12-27).
+
 ### 2026-12-27, microSD storage uses the same verified phone path
 
 A second mounted phone storage root such as `SD card` needs no separate

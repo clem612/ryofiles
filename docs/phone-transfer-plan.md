@@ -157,8 +157,9 @@ cleanup proceed for a still-private, writable stage. The recommended repair
 includes the endpoint policy, data verification and guarded retirement so
 both transfer directions have predictable results. The large-payload follow-up
 below covers streaming, pause and the verification phase; microSD storage is
-verified against a real card, while PTP, AFC and unplugging during an active
-transfer remain untested.
+verified against a real card. PTP and AFC now have fixture coverage described
+below, while real PTP/AFC hardware and unplugging during an active transfer
+remain untested.
 
 ## Repair implementation
 
@@ -330,3 +331,123 @@ for the original reproduction and `/tmp/opencode/ryofiles-phone-fix.2UEmwT/`
 for the repair checks. The original concise results are
 `wire-results.json`, `ui-disk-results.json`, `move-shapes.json`,
 `native-gio-results.json` and `live-ui.log`.
+
+## PTP and AFC coverage, 2026-12-27
+
+This pass adds the safe PTP (`gphoto2:`) and AFC (`afc:`) behavior that fits
+without a verified device-write implementation. GVfs 1.60.3 and GIO 2.88.3
+source checks showed that neither transport supports POSIX `chmod` or xattrs,
+that PTP rename is a download, upload and delete sequence which cannot
+guarantee no-overwrite and does not support non-empty folder or
+cross-directory renames, and that AFC reports synthetic `0700` permissions
+and unproven `afc_rename_path` overwrite/no-replace behavior. AFC house-arrest
+mounts (`afc:host=...,port=3`) expose app folders as storage roots and
+restrict moves within one app. Ordinary AFC mounts and gphoto2 mounts use the
+mount itself as the storage root; MTP and AFC house-arrest keep child storage
+roots.
+
+Implemented in the working tree, uncommitted:
+
+- **Scheme-aware device rows and storage roots.** `backend/gvfs_devices.go`
+  creates one device row at the mount root for PTP/gphoto2 and ordinary AFC,
+  and keeps child storage/app rows for MTP and AFC house-arrest mounts.
+  `backend/gvfs_phone_path.go` classifies root files and nested folders for
+  both shapes while protecting the mount and storage roots from deletion.
+- **Copy and Move from PTP/AFC to local storage.** Copy and Move reuse the
+  existing verified transfer pipeline: staged private publication, complete
+  tree checks, byte verification and guarded source removal. A PTP/AFC Move
+  retires its source with guarded in-place deletion after publication
+  verification (`retireInPlace`) instead of a device-side staging rename, so
+  it never creates a hidden `.ryofiles-move-*` name on the device and never
+  relocates the source first. This is intentionally non-atomic: an
+  interruption during cleanup can leave a verified local copy and part of the
+  source on the device, and a partial result is returned.
+- **Private local defaults for synthetic source metadata.** PTP/AFC copies
+  skip `copyMetadata` and create local files as `0600` and folders as `0700`
+  so AFC's synthetic executable bits and transport-dependent modes do not
+  reach the computer. Timestamps and attributes are not preserved for these
+  sources.
+- **All PTP/AFC writes refused.** The pinned `unsupported` code with
+  `msgPhoneWriteUnsupported` refuses Copy/Move to PTP/AFC storage, Create
+  New, rename and renameAll, Link, Set Permissions, text save, archive
+  extract/compress, shrink, Trash restore, git mutations and job plans.
+  Ordinary Trash already refused phone storage. Permanent delete of files and
+  folders inside PTP/AFC storage remains available after confirmation and
+  refuses the mount or storage root.
+- **Friendly device labels and PTP store-root protection.**
+  `backend/gvfs_volumes.go` and `backend/gvfs_devices.go` read display names
+  from top-level `Mount(N): Name -> uri` lines of `gio mount -li`, validate
+  and cache them with a bounded size, and fall back to the decoded mount
+  spec. PTP mounts expose synthetic `store_*` directories below the mount;
+  `backend/gvfs_phone_path.go` treats those as storage roots so Copy, Move
+  and permanent deletion refuse the mount and `store_*` roots while items
+  inside them still work.
+- **Tests and docs.** `backend/phone_ptp_afc_test.go` covers mount-root path
+  classification, gphoto2, ordinary AFC and AFC house-arrest Copy and Move
+  from device, changed-source preservation, mount-root and PTP store-root
+  refusal, every guarded write refusal, and permanent deletion with root
+  protection. `backend/gvfs_devices_test.go` covers scheme-aware device rows,
+  `gvfsPhoneHasStorageDirs` and friendly mount labels;
+  `backend/errors_test.go` pins the refusal message. Final backend Go tests
+  (`-count=1`, pinned flags, umask 022, 49.002s), focused `-race`
+  phone/GVFS/delete tests (2.945s), `go vet`, updater Go tests and vet, and
+  all 44 Node tests passed.
+
+### Live PTP verification, 2026-12-27
+
+The realme RMX3636 was switched to Picture transfer mode and mounted through
+GVfs as `gphoto2:`. The installed package showed one PTP device row labelled
+`RMX3636` at 223.9G across stores `store_00010001` and `store_00020001`, and
+browsing and Refresh worked. In the live desktop window:
+
+- Copy and Move of disposable test images from PTP storage to the computer
+  matched SHA-256 and private `0600` local modes, and Move removed the phone
+  source only after verification with no hidden stage left.
+- Confirmed permanent delete of one image removed it from the phone, while
+  mount-root and `store_00010001` deletion were refused with no device
+  changes.
+- Copy and Move to PTP, create file/folder/document, rename, renameAll, Link,
+  Set Permissions, text save, compress and git add were refused with
+  `msgPhoneWriteUnsupported` and the phone files stayed unchanged.
+
+No iPhone/iPad was available, so ordinary AFC and AFC house-arrest mounts
+remain fixture-only. Real AFC hardware verification, transport-native write
+support, metadata policy and atomic moves stay deferred below.
+
+### Deferred PTP and AFC work
+
+Keep these items open until implemented and tested on real hardware:
+
+- [ ] **Writes to PTP/AFC storage.** Add Copy/Move to, Create New, rename,
+  renameAll, Link, Set Permissions and text/archive/git writes only after a
+  verified no-replace publish and atomic rename design exists for each
+  transport. PTP rename cannot guarantee no-overwrite and AFC semantics are
+  unproven, so all of these stay refused with `msgPhoneWriteUnsupported` for
+  now.
+- [ ] **AFC hardware verification.** Test an ordinary AFC iPhone/iPad and an
+  AFC house-arrest app mount for device rows, capacity reporting, browsing,
+  Copy and Move from device, permanent delete of files and folders,
+  storage-root protection, disconnect/reconnect, and connection loss during
+  move cleanup. PTP was verified on a realme phone in PTP mode on 2026-12-27
+  (see above); a dedicated PTP camera and real AFC hardware remain untested,
+  and real mounts may expose mount specs or capabilities that differ from the
+  fixtures.
+- [ ] **Metadata and permission preservation for PTP/AFC.** PTP/AFC sources
+  currently use local `0600`/`0700` defaults and skip timestamps and
+  attributes. Decide and test a transport-specific metadata policy and any
+  explicit consent flow before preserving more, and confirm whether PTP also
+  needs the MTP metadata policy.
+- [ ] **Atomic PTP/AFC moves.** Current Move is copy, verify, then guarded
+  in-place delete. Revisit an atomic or recoverable retirement once rename
+  semantics are proven on hardware, or keep documenting the partial-cleanup
+  risk if no safe rename exists.
+- [ ] **Conflict Replace and Trash on PTP/AFC.** Replace remains refused
+  because these mounts have no verified Trash; Skip and Keep Both remain the
+  supported conflict choices. Test capability-dependent permanent deletion
+  and empty-folder removal on real devices.
+- [ ] **UI follow-up when writes are added.** Today the generic refusal notice
+  explains that writing to cameras and iPhones is unsupported. Add explicit
+  write affordances, metadata consent and conflict handling only together
+  with the backend publish path.
+- [ ] **Hand-test coverage.** The PTP/AFC checklist items added to
+  `docs/hand-test-v1.0.0.md` still need real hardware execution.

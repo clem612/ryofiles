@@ -145,6 +145,9 @@ func saveText(path, text, stamp string, force bool) (SaveTextResult, *APIError) 
 	if pathErr != nil {
 		return SaveTextResult{}, pathErr
 	}
+	if apiErr := refusePhoneWritePath(clean); apiErr != nil {
+		return SaveTextResult{}, apiErr
+	}
 	if _, _, _, ok := splitText([]byte(text)); !ok || len(text) > editMaxBytes {
 		return SaveTextResult{}, apiError(errUnsupported, msgTooLargeToSave)
 	}
@@ -155,6 +158,9 @@ func saveText(path, text, stamp string, force bool) (SaveTextResult, *APIError) 
 	}
 	if err != nil {
 		return SaveTextResult{}, classifyOpError(err)
+	}
+	if apiErr := refusePhoneWritePath(target); apiErr != nil {
+		return SaveTextResult{}, apiErr
 	}
 
 	crlf, bom := false, false

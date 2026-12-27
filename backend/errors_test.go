@@ -74,6 +74,7 @@ func TestErrorMessageContract(t *testing.T) {
 		msgExists:                "Something with that name is already there",
 		msgRenamedPartly:         "Something changed while the names did. Look at the folder before you go on",
 		msgBadConflict:           "Choose how to handle the existing item",
+		msgPhoneWriteUnsupported: "Writing to cameras and iPhones is not supported yet. Copy from them instead",
 		msgNoFreeName:            "Could not find a free name",
 		msgACLProtected:          "Use an ACL editor to change these permissions",
 		msgACLUnknown:            "Could not check this item's access control list",

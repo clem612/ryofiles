@@ -20,9 +20,10 @@ import (
 // a FUSE read failed. The caller pins the storage directory and compares it
 // with the returned identity before using it to resolve a target.
 //
-// A normal MTP path names its storage root directly below the mount, so one
-// Lstat resolves it without re-reading and statting every mount child on each
-// delete. Mount-as-root transports such as gphoto2 still scan the mount root.
+// MTP paths name their storage root directly below the mount, so one Lstat
+// resolves it without re-reading and statting every mount child on each
+// delete. Mount-as-root transports such as gphoto2 and ordinary AFC mounts
+// treat the mount itself as the storage root.
 func gvfsPhoneStoragePath(clean string) (string, string, os.FileInfo, *APIError) {
 	base := gvfsRootDir()
 	relativeToBase, err := filepath.Rel(base, clean)
@@ -32,7 +33,8 @@ func gvfsPhoneStoragePath(clean string) (string, string, os.FileInfo, *APIError)
 		return "", "", nil, nil
 	}
 	mountName, rest, hasRest := strings.Cut(relativeToBase, string(os.PathSeparator))
-	if _, ok := gvfsPhoneScheme(mountName); !ok || !validGVFSRoot(base) {
+	scheme, ok := gvfsPhoneScheme(mountName)
+	if !ok || !validGVFSRoot(base) {
 		return "", "", nil, nil
 	}
 	mountPath := filepath.Join(base, mountName)
@@ -48,6 +50,15 @@ func gvfsPhoneStoragePath(clean string) (string, string, os.FileInfo, *APIError)
 	}
 	if !mountInfo.IsDir() || mountInfo.Mode()&os.ModeSymlink != 0 {
 		return "", "", nil, nil
+	}
+	if !gvfsPhoneHasStorageDirs(scheme, mountName) {
+		if !hasRest {
+			return mountPath, ".", mountInfo, nil
+		}
+		if !validPhoneRelative(rest) {
+			return "", "", nil, nil
+		}
+		return mountPath, rest, mountInfo, nil
 	}
 	if !hasRest {
 		return mountPath, ".", mountInfo, nil
@@ -90,6 +101,38 @@ func gvfsPhoneStoragePath(clean string) (string, string, os.FileInfo, *APIError)
 func validPhoneRelative(relative string) bool {
 	return relative != "" && !filepath.IsAbs(relative) && relative != ".." &&
 		!strings.HasPrefix(relative, ".."+string(os.PathSeparator))
+}
+
+// gvfsPhoneStorageRoot reports whether a resolved phone path is a mount or
+// storage root rather than an item inside it. PTP/gphoto2 mounts expose
+// synthetic store_* roots below the mount; Ryofiles treats those as storage
+// roots too, so they cannot be moved or deleted as if they were folders.
+func gvfsPhoneStorageRoot(rootPath, relative string) bool {
+	if relative == "." {
+		return true
+	}
+	scheme, _, ok := strings.Cut(filepath.Base(rootPath), ":")
+	if !ok || scheme != "gphoto2" {
+		return false
+	}
+	return !strings.ContainsRune(relative, os.PathSeparator) &&
+		strings.HasPrefix(relative, "store_")
+}
+
+// gvfsPTPStoreRootAt reports whether path is a synthetic gphoto2 store root
+// directly below one mounted PTP volume.
+func gvfsPTPStoreRootAt(base, path string) bool {
+	relative, err := filepath.Rel(base, path)
+	if err != nil || relative == "." || relative == ".." ||
+		strings.HasPrefix(relative, ".."+string(os.PathSeparator)) {
+		return false
+	}
+	mountName, rest, hasRest := strings.Cut(relative, string(os.PathSeparator))
+	scheme, ok := gvfsPhoneScheme(mountName)
+	if !ok || scheme != "gphoto2" || !hasRest {
+		return false
+	}
+	return gvfsPhoneStorageRoot(filepath.Join(base, mountName), rest)
 }
 
 // gvfsMountHasStorageDirs reports whether a phone mount exposes any real
