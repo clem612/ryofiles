@@ -6,7 +6,7 @@ Last updated: 2026-12-27
 - Port branch: `feature/ryoku-port` in `/home/ryoku/Projects/ryofiles-app-port` (renamed from `rebase/on-ryoku-dev-unstable-dev` and `/home/ryoku/Projects/ryofiles-app-rebase`)
 - Port branch state: all 54 port commits rebased and committed locally at `98867c6` on top of `76a9e0a`; the handoff docs commit follows on the same branch, and the topic split is recorded below
 - Topic branches: 12 local branches split the 48 code and tooling commits by topic; see `Topic branch split, 2026-12-27` below
-- Worktrees: `/home/ryoku/Projects/ryofiles-app` (`fix/bug-findings` at `d93dd15`), `/home/ryoku/Projects/ryofiles-app-port` (`feature/ryoku-port`), and `/home/ryoku/Projects/ryofiles-app-phone-storage` (`feature/phone-storage` at `00f476a`)
+- Worktrees: `/home/ryoku/Projects/ryofiles-app` (`fix/bug-findings` at `d93dd15`) and `/home/ryoku/Projects/ryofiles-app-port` (`feature/ryoku-port`), the single combined split-work worktree
 - Backup branches: `backup/rebase-20261227-before-fork-76a9e0a` at `c5f4448` (untouched); `backup/rebase-20261226-before-fork-2efd426` untouched; `backup/phone-storage-20261227-pre-split` at `88c9db6` preserves the old phone branch
 - Conflict log: `/tmp/opencode/rebase-76a9e0a-conflicts.md`
 - Common ancestor for all tracked branches: `9b8983d`
@@ -50,8 +50,12 @@ Build and tooling stack, separate from the main code stack:
 The old pre-rebase phone branch was preserved as
 `backup/phone-storage-20261227-pre-split` at `88c9db6` before the new
 `feature/phone-storage` branch was created. Its uncommitted RF-QA-029 work
-remains in `stash@{0}`. The new phone worktree is
-`/home/ryoku/Projects/ryofiles-app-phone-storage`.
+remains in `stash@{0}`. `feature/phone-storage` is a local branch ref at
+`00f476a`; it has no separate worktree. All topic branch refs, including
+`feature/phone-storage`, share the repo with
+`/home/ryoku/Projects/ryofiles-app-port` and can be inspected or checked out
+from there. The combined `feature/ryoku-port` branch already contains the
+work from all of them.
 
 Verification of the split:
 
