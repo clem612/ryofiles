@@ -104,8 +104,8 @@ did not follow all of them.
 
 ## Current state of the Ryoku fork, 2026-12-27 topic branch split
 
-The combined branch `rebase/on-ryoku-dev-unstable-dev` remains intact on the
-integration worktree `/home/ryoku/Projects/ryofiles-app-rebase` with all 54
+The combined branch `feature/ryoku-port` remains intact on the
+integration worktree `/home/ryoku/Projects/ryofiles-app-port` with all 54
 port commits (48 code and tooling plus six docs-only) and the full handoff
 docs. The work was also split into topic
 branches for testing: `fix/search`, `fix/recovery`, `fix/transfers-trash`,
@@ -123,7 +123,9 @@ top of the other code fixes. The old pre-rebase branch was preserved as
 `backup/phone-storage-20261227-pre-split` at `88c9db6`, and its older
 RF-QA-029 uncommitted work remains in `stash@{0}`. The other worktrees are
 `/home/ryoku/Projects/ryofiles-app` on `fix/bug-findings` at `d93dd15` and
-the integration worktree above.
+the integration worktree above. The integration branch and worktree were
+renamed from `rebase/on-ryoku-dev-unstable-dev` and
+`/home/ryoku/Projects/ryofiles-app-rebase`.
 
 Every topic branch passed backend compile, `go vet`, the 44 Node test files
 and updater Go tests. `feature/phone-storage` also passed the full backend Go
