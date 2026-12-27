@@ -104,7 +104,7 @@ did not follow all of them.
 
 ## Current state of the Ryoku fork, 2026-12-27 topic branch split
 
-The combined branch `feature/ryoku-port` remains intact on the
+The combined branch `unstable` remains intact on the
 single worktree `/home/ryoku/Projects/ryofiles-app` with all 54
 port commits (48 code and tooling plus six docs-only) and the full handoff
 docs. The work was also split into topic
@@ -121,9 +121,9 @@ stay on the integration branch.
 seven phone commits on top of the main code fixes. It has no separate
 worktree; all topic branch refs share the repo with
 `/home/ryoku/Projects/ryofiles-app` and can be inspected or checked out
-from there. The combined `feature/ryoku-port` branch already contains the
+from there. The combined `unstable` branch already contains the
 work from every topic branch. On 2026-12-27, old source and backup branches,
-the old stash and unreachable commits were removed, so only `feature/ryoku-port`
+the old stash and unreachable commits were removed, so only `unstable`
 and the 12 split topic branches remain. There are no other worktrees. The
 integration branch was renamed from `rebase/on-ryoku-dev-unstable-dev`, and
 the split work was consolidated from the former

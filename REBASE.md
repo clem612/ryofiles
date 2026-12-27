@@ -3,18 +3,18 @@
 Last updated: 2026-12-27
 
 - Fork target branch: `ryoku-dev/unstable-dev` at `76a9e0a`
-- Port branch: `feature/ryoku-port` in `/home/ryoku/Projects/ryofiles-app` (renamed from `rebase/on-ryoku-dev-unstable-dev`, then consolidated into the single worktree)
+- Port branch: `unstable` in `/home/ryoku/Projects/ryofiles-app` (formerly `rebase/on-ryoku-dev-unstable-dev` and `feature/ryoku-port`; the destination branch for upstream `unstable`)
 - Port branch state: all 54 port commits rebased and committed locally at `98867c6` on top of `76a9e0a`; the handoff docs commit follows on the same branch, and the topic split is recorded below
 - Topic branches: 12 local branches split the 48 code and tooling commits by topic; see `Topic branch split, 2026-12-27` below
-- Worktrees: `/home/ryoku/Projects/ryofiles-app` (`feature/ryoku-port`), the single worktree for the combined split work
-- Local branches: only `feature/ryoku-port` and the 12 split topic branches; old source and backup branches, the old stash and unreachable commits were removed on 2026-12-27
+- Worktrees: `/home/ryoku/Projects/ryofiles-app` (`unstable`), the single worktree for the combined split work
+- Local branches: only `unstable` and the 12 split topic branches; old source and backup branches, the old stash and unreachable commits were removed on 2026-12-27
 - Conflict log: `/tmp/opencode/rebase-76a9e0a-conflicts.md`
 - Common ancestor for all tracked branches: `9b8983d`
 - Nothing pushed. Commit only after maintainer approval.
 
 ## Topic branch split, 2026-12-27
 
-The combined port branch `feature/ryoku-port` stays intact as
+The combined port branch `unstable` stays intact as
 the integration branch and keeps all 54 port commits (48 code and tooling
 commits plus six docs-only commits) and the complete handoff record, with the
 final handoff docs commit on top. For testing and review, the 48 code and
@@ -53,7 +53,7 @@ remain. `feature/phone-storage` is a local branch ref at `00f476a`; it has
 no separate worktree. All topic branch refs, including
 `feature/phone-storage`, share the repo with
 `/home/ryoku/Projects/ryofiles-app` and can be inspected or checked out
-from there. The combined `feature/ryoku-port` branch already contains the
+from there. The combined `unstable` branch already contains the
 work from all of them.
 
 Verification of the split:
@@ -74,7 +74,7 @@ Verification of the split:
 
 All 54 port commits were replayed onto `ryoku-dev/unstable-dev` at
 `76a9e0ae77313b0066f030d35300ca87e6be2d72` in one pass. The branch is
-`feature/ryoku-port` in
+`unstable` in
 `/home/ryoku/Projects/ryofiles-app`, and the rebased source commits
 are locally committed at `98867c6`. The backup branch
 `backup/rebase-20261227-before-fork-76a9e0a` was created at `c5f4448` and

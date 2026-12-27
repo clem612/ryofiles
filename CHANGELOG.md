@@ -6,7 +6,7 @@
   transfers and Trash, views, devices, previews, selection, security, tests,
   phone storage, updater and build tooling now have separate local branches
   stacked by dependency, while the combined integration branch keeps the full
-  handoff docs on `feature/ryoku-port` in
+  handoff docs on `unstable` in
   `/home/ryoku/Projects/ryofiles-app`. Old source branches, backup branches,
   the old stash and unreachable commits were removed, leaving only the split
   topic branches and the combined branch in that single worktree.
