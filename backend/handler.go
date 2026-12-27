@@ -63,9 +63,8 @@ func handleCommand(ctx context.Context, req Request, h *historyGuard) (any, *API
 		return renameAllWithHistory(req.Paths, req.Names, h)
 	case "createFile", "createFolder", "createDocument":
 		return createEntryWithHistory(req, h)
-	case "copy":
-		full, _, _, apiErr := transferEntry(ctx, req.Path, req.Target, false, false, req.Conflict, req.Name, h)
-		return full, apiErr
+	case "copy", "move":
+		return handleTransfer(ctx, req, h)
 	case "listArchive":
 		return listArchive(ctx, req.Path)
 	case "extract":
@@ -92,12 +91,6 @@ func handleCommand(ctx context.Context, req Request, h *historyGuard) (any, *API
 		return shrinkPictureWithHistory(ctx, req.Path, req.Longest, req.Quality, h)
 	case "link":
 		return linkEntryWithHistory(req.Path, req.Target, h)
-	case "move":
-		full, source, crossDevice, apiErr := transferEntry(ctx, req.Path, req.Target, true, req.NoCrossDevice, req.Conflict, req.Name, h)
-		if apiErr != nil {
-			return nil, apiErr
-		}
-		return moveResult{path: full, source: source, crossDevice: crossDevice}, nil
 	case "trash":
 		path, apiErr := trashEntryWithHistory(ctx, req.Path, h)
 		return path, apiErr

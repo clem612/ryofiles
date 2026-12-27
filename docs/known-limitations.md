@@ -57,7 +57,14 @@ than fixed ad hoc.
   ejected from Ryofiles. Phone storage has no desktop Trash. The file menu
   and Delete key ask before permanently deleting a selection. Deleting a
   folder includes its contents and cannot be undone. Copy or move conflicts
-  that require moving the existing phone item to Trash are refused.
+  that require moving the existing phone item to Trash are refused; Skip and
+  Keep Both remain available. Copies to phone storage use the phone's own
+  permissions and dates and verify the copied files and folders before
+  reporting success. If permissions, executable bits, ACLs or extra
+  attributes cannot be carried, Copy asks before copying file contents only,
+  while Move keeps the original. Moves also verify the full tree before
+  removing a phone source and report any verified hidden recovery name if
+  cleanup cannot finish.
 
 ## Files, folders and Trash
 

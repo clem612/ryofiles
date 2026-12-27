@@ -69,11 +69,27 @@ function parseLine(line) {
         error: typeof value.error === "string" ? value.error : "",
         source: typeof value.source === "string" ? value.source : "",
         crossDevice: value.crossDevice === true,
+        phoneMetadataChanged: value.phoneMetadataChanged === true,
+        phoneDestination: value.phoneDestination === true,
         historyId: typeof value.historyId === "string" ? value.historyId : "",
         historySourceId: typeof value.historySourceId === "string" ? value.historySourceId : "",
         historyIds: Array.isArray(value.historyIds) && value.historyIds.every(id => typeof id === "string")
             ? value.historyIds.slice() : [],
         result: value.result === undefined ? null : value.result
+    };
+}
+
+function validateTransferDetails(result) {
+    if (!result || typeof result !== "object" || Array.isArray(result)) return null;
+    const path = value => typeof value === "string" && value.startsWith("/")
+        && !value.includes("\0") && value.slice(1).split("/").every(part => part && part !== "." && part !== "..");
+    if (result.publishedPath !== undefined && !path(result.publishedPath)
+        || result.recoveryPath !== undefined && !path(result.recoveryPath)) return null;
+    return {
+        publishedPath: result.publishedPath || "",
+        recoveryPath: result.recoveryPath || "",
+        destinationChanged: result.destinationChanged === true,
+        cleanupIncomplete: result.cleanupIncomplete === true
     };
 }
 
@@ -591,10 +607,10 @@ function validateClipboardResult(result) {
 // 4 MiB byte limit without needing a Web API like TextEncoder in QML.
 var maxRequestCodeUnits = 1000000;
 // The same number as apiVersion in backend/model.go: raise both together.
-var apiVersion = 8;
+var apiVersion = 9;
 // Metadata is asked for in small batches, so visible rows never wait for all.
 var statBatchCodeUnits = 16000;
-var codes = { requestTooLarge: "request_too_large", unknownCommand: "unknown_command", changed: "changed", password: "password", noFolder: "no_folder" };
+var codes = { requestTooLarge: "request_too_large", unknownCommand: "unknown_command", changed: "changed", password: "password", noFolder: "no_folder", phoneCopyMetadata: "phone_copy_metadata" };
 
 function requestFits(line) {
     return typeof line === "string" && line.length <= maxRequestCodeUnits;
@@ -709,6 +725,7 @@ function validatorFor(kind) {
 if (typeof module !== "undefined" && module.exports) {
     module.exports = {
         parseLine: parseLine,
+        validateTransferDetails: validateTransferDetails,
         apiVersion: apiVersion,
         validatePingResult: validatePingResult,
         validateJobAskResult: validateJobAskResult,

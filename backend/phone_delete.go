@@ -9,14 +9,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sync"
 
 	"golang.org/x/sys/unix"
 )
-
-// Phone storage speaks one MTP session. Serialize permanent deletes so
-// concurrent requests cannot enter removal together.
-var phoneDeleteMu sync.Mutex
 
 // phoneRemoveAll is a variable so tests can prove the deletion lock holds
 // while an item is removed.
@@ -29,14 +24,10 @@ var phoneRemoveAll = func(root *os.Root, relative string) error {
 // explicit permanent-delete confirmation first. The operation is confined to
 // a real storage root with os.Root and never runs a shell.
 func deletePhoneItem(ctx context.Context, path string) *APIError {
-	if err := ctx.Err(); err != nil {
-		return apiError(errCancelled, msgCancelled)
+	if err := beginPhoneOperation(ctx); err != nil {
+		return err
 	}
-	phoneDeleteMu.Lock()
-	defer phoneDeleteMu.Unlock()
-	if err := ctx.Err(); err != nil {
-		return apiError(errCancelled, msgCancelled)
-	}
+	defer endPhoneOperation()
 	clean, pathErr := expandTargetPath(path)
 	if pathErr != nil {
 		return pathErr

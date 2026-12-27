@@ -328,6 +328,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 visible: root.telling
                 text: root.notice
+                textFormat: Text.PlainText
                 typeRole: "detail"
                 inkRole: root.noticeIsError ? "jasper" : "fg"
                 elide: Text.ElideRight

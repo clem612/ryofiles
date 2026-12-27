@@ -5,10 +5,13 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
+	"hash"
 	"io"
 	"os"
 	"path/filepath"
+	"unicode/utf8"
 
 	"golang.org/x/sys/unix"
 )
@@ -21,6 +24,8 @@ type copyRecord struct {
 	children []*copyRecord
 	linkedTo *copyRecord
 	move     bool
+	phone    *phoneTransfer
+	digest   [sha256.Size]byte
 }
 
 func (r *copyRecord) copyAt(ctx context.Context, srcParent, dstParent int, dstName, relative string, links *copyLinks) error {
@@ -30,6 +35,14 @@ func (r *copyRecord) copyAt(ctx context.Context, srcParent, dstParent int, dstNa
 	var err error
 	kind := r.src.mode & unix.S_IFMT
 	var target string
+	if r.phone != nil {
+		if !utf8.ValidString(r.name) {
+			return apiError(errUnsupported, msgUnsupportedName)
+		}
+		if kind == unix.S_IFLNK {
+			return apiError(errUnsupported, msgPhoneCopyLink)
+		}
+	}
 	if kind == unix.S_IFLNK {
 		// The same symlink text may be safe in one directory but escape
 		// the destination at another name of the very same inode.
@@ -42,6 +55,9 @@ func (r *copyRecord) copyAt(ctx context.Context, srcParent, dstParent int, dstNa
 		return apiError(errUnsupported, msgCopySpecial)
 	}
 	if first := links.track(r, relative); first != nil {
+		if r.phone != nil && r.phone.toPhone {
+			return apiError(errUnsupported, msgCopyHardLink)
+		}
 		err = first.link(links.root, r, srcParent, dstParent, dstName)
 	} else if kind == unix.S_IFLNK {
 		err = r.copyLink(dstParent, dstName, target)
@@ -57,7 +73,17 @@ func (r *copyRecord) copyAt(ctx context.Context, srcParent, dstParent int, dstNa
 	if !r.src.matchesAt(srcParent, r.name) {
 		return apiError(errBadSource, msgSourceChanged)
 	}
-	if !r.dst.matchesAt(dstParent, dstName) {
+	var matches bool
+	if r.phone != nil && r.phone.toPhone {
+		observed, ok := r.dst.mtpTimesAt(dstParent, dstName)
+		matches = ok
+		if ok {
+			r.dst = observed
+		}
+	} else {
+		matches = r.dst.matchesAt(dstParent, dstName)
+	}
+	if !matches {
 		return apiError(errBadTarget, msgDestinationChanged)
 	}
 	return nil
@@ -101,6 +127,9 @@ func (r *copyRecord) copyLink(dstParent int, dstName, target string) error {
 
 func (r *copyRecord) createAt(parent int, name string) (int, error) {
 	perm := r.src.mode & 0o777
+	if r.phone != nil && r.phone.toPhone {
+		perm = 0o600
+	}
 	if r.src.isDir() {
 		// For the top directory the private stage itself is the copy.
 		if r.dst.isDir() {
@@ -134,13 +163,21 @@ func (r *copyRecord) copyData(ctx context.Context, srcParent, dstParent int, dst
 	}
 	out := os.NewFile(uintptr(dst), dstName)
 	defer func() {
-		if err := out.Close(); retErr == nil {
-			retErr = err
+		if out != nil {
+			if err := out.Close(); retErr == nil {
+				retErr = err
+			}
 		}
 	}()
 	r.dst, err = stampFD(dst)
 	if err != nil {
 		return err
+	}
+	toPhone := r.phone != nil && r.phone.toPhone
+	if toPhone {
+		if err := r.phone.checkMetadata(src, r.src, r.dst, r.move); err != nil {
+			return transferMetadataError(err)
+		}
 	}
 	if r.src.isDir() {
 		if links == nil {
@@ -152,21 +189,29 @@ func (r *copyRecord) copyData(ctx context.Context, srcParent, dstParent int, dst
 	} else {
 		// Bound a growing source and require the promised byte count.
 		reader := &io.LimitedReader{R: in, N: r.src.size + 1}
-		if err := copyWithContext(ctx, out, reader); err != nil {
+		var data io.Reader = reader
+		var digest hash.Hash
+		if r.phone != nil {
+			digest = sha256.New()
+			data = io.TeeReader(reader, digest)
+		}
+		if err := copyWithContext(ctx, out, data); err != nil {
 			return err
 		}
 		if reader.N != 1 {
 			return apiError(errBadSource, msgSourceChanged)
 		}
+		if digest != nil {
+			digest.Sum(r.digest[:0])
+		}
 	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := copyMetadata(src, dst, r.src, r.move); err != nil {
-		if errors.Is(err, unix.ENOSPC) || errors.Is(err, unix.EDQUOT) {
-			return err
+	if !toPhone {
+		if err := copyMetadata(src, dst, r.src, r.move); err != nil {
+			return transferMetadataError(err)
 		}
-		return apiError(errOperation, msgCopyMetadata)
 	}
 	if err := syncCopy(dst); err != nil {
 		return err
@@ -175,11 +220,34 @@ func (r *copyRecord) copyData(ctx context.Context, srcParent, dstParent int, dst
 	if err != nil {
 		return err
 	}
+	if toPhone && !r.src.isDir() {
+		err := out.Close()
+		out = nil
+		if err != nil {
+			return apiError(errOperation, msgPhoneTransferVerify)
+		}
+		// GVfs closes an MTP edit when the writer closes. The new stamp
+		// must still describe the created object. Verification reopens it.
+		closed, err := transferStampAt(dstParent, dstName)
+		if err != nil || !final.sameObject(closed) || final.mode != closed.mode ||
+			final.uid != closed.uid || final.gid != closed.gid || final.nlink != closed.nlink {
+			return apiError(errBadTarget, msgDestinationChanged)
+		}
+		final = closed
+	}
 	if !r.src.isDir() && final.size != r.src.size {
 		return apiError(errOperation, msgSyncFailed)
 	}
 	r.dst = final
 	return nil
+}
+
+func transferMetadataError(err error) error {
+	var apiErr *APIError
+	if errors.As(err, &apiErr) || errors.Is(err, unix.ENOSPC) || errors.Is(err, unix.EDQUOT) {
+		return err
+	}
+	return apiError(errOperation, msgCopyMetadata)
 }
 
 func (r *copyRecord) copyChildren(ctx context.Context, in *os.File, dst int, relative string, links *copyLinks) error {
@@ -200,7 +268,7 @@ func (r *copyRecord) copyChildren(ctx context.Context, in *os.File, dst int, rel
 			if err != nil {
 				return err
 			}
-			child := &copyRecord{name: name, src: stamp, move: r.move}
+			child := &copyRecord{name: name, src: stamp, move: r.move, phone: r.phone}
 			r.children = append(r.children, child)
 			if err := child.copyAt(ctx, src, dst, name, filepath.Join(relative, name), links); err != nil {
 				return err

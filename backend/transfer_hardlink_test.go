@@ -64,7 +64,7 @@ func TestTransferHardLinks(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if action == "move" && !result.(moveResult).crossDevice {
+			if action == "move" && !result.(transferResult).crossDevice {
 				t.Fatal("expected cross-device move")
 			}
 			first := filepath.Join(dst, a)

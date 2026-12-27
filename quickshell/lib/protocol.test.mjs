@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
+const { validateTransferDetails } = require("./protocol.js");
 const { apiVersion, validatePingResult, validateJobAskResult, validateJobViewResult, parseLine, validateListResult, validateSearchResult, validateWatchResult, validateStatResult, validateFolderSizeResult, validateStartPathResult, validateCancelResult, validatePauseResult, validateResumeResult, validateThumbnailResult, validateMediaInfoResult, validateReadTextResult, validateArchiveResult, validateSpaceResult, validateCopiesResult, validateAlikeResult, validateGitStatusResult, validateGitDiffResult, validateGitDoneResult, validateGitBranchesResult, validateLookResult, validateEditTextResult, validateSaveTextResult, validateInkTextResult, validatePeekResult, validateShapesResult, validateOverviewResult, validateDevicesResult, validateDevicesReply, validateDeviceActionResult, validatePermissionsResult, validateClipboardStateResult, validateClipboardResult, kinds, validatorFor, requestFits, maxRequestCodeUnits, isStaleListing, trashLocation } = require("./protocol.js");
 
 function check(name, fn) {
@@ -18,7 +19,7 @@ const go = name => readFileSync(new URL("../../backend/" + name, import.meta.url
 
 check("the window and the backend carry the same number", () => {
     assert.equal(Number(/const apiVersion = (\d+)/.exec(go("model.go"))[1]), apiVersion);
-    assert.deepEqual(validatePingResult({ pong: true, api: 8 }), { api: 8 });
+    assert.deepEqual(validatePingResult({ pong: true, api: 9 }), { api: 9 });
     assert.deepEqual(validatePingResult({ pong: true }), { api: 1 }, "one from before the number existed");
 });
 
@@ -28,7 +29,7 @@ check("a new command raises the number", () => {
         if (kind !== "operation") assert.ok(code.includes('"' + kind + '"'), kind + " is known to the backend");
     const handled = go("handler.go").match(/case ("\w+"(?:, "\w+")*|commandThumbnail)/g).join();
     // Changed on purpose? Raise apiVersion on both sides, then write the new pair here.
-    assert.equal(apiVersion + " " + createHash("sha256").update(handled).digest("hex").slice(0, 12), "8 37eb6cd8b5f1");
+    assert.equal(apiVersion + " " + createHash("sha256").update(handled).digest("hex").slice(0, 12), "9 e6c33805a5ab");
 });
 
 check("validates the ask button's answers and a plan to draw", () => {
@@ -81,6 +82,20 @@ check("parses a string result from copy or move", () => {
     assert.equal(reply.source, "/home/clem/file.txt");
     assert.equal(reply.crossDevice, true);
     assert.equal(reply.result, "/home/clem/Notes/file.txt");
+    assert.equal(reply.phoneMetadataChanged, false);
+    assert.equal(reply.phoneDestination, false);
+    const phone = parseLine('{"id":4,"ok":true,"phoneMetadataChanged":true,"phoneDestination":true,"result":"/phone/file.txt"}');
+    assert.equal(phone.phoneMetadataChanged, true);
+    assert.equal(phone.phoneDestination, true);
+    assert.equal(phone.result, "/phone/file.txt");
+});
+
+check("validates partial phone transfer details and accepts older replies", () => {
+    const result = { publishedPath: "/local/folder", recoveryPath: "/phone/.ryofiles-move-ABCD", destinationChanged: true };
+    assert.deepEqual(validateTransferDetails(result), { ...result, cleanupIncomplete: false });
+    assert.equal(validateTransferDetails({ ...result, recoveryPath: "/phone/../elsewhere" }), null);
+    assert.equal(validateTransferDetails({ ...result, publishedPath: "relative/file" }), null);
+    assert.equal(validateTransferDetails(parseLine('{"id":5,"ok":false,"error":"Copied, but the original could not be removed","code":"operation_failed"}').result), null);
 });
 
 check("keeps file operation replies usable without history metadata", () => {

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Copy and move items to phone storage safely.** Transfers to MTP storage
+  handle the phone's own permissions and dates, ask before copying only file
+  contents when permissions or attributes cannot be preserved, verify every
+  copied file and folder before removing a move's source, and report a
+  recoverable hidden name if a folder move cannot finish.
 - **Build numbered snapshots for testers.** Run
   `./scripts/experimental-release.sh` to create a source archive that records
   its exact commit and includes vendored Go modules. Each archive gets its

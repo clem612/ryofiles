@@ -44,6 +44,7 @@ type Request struct {
 	Target             string          `json:"target,omitempty"`
 	Conflict           string          `json:"conflict,omitempty"`
 	NoCrossDevice      bool            `json:"noCrossDevice,omitempty"`
+	PhoneContentsOnly  bool            `json:"phoneContentsOnly,omitempty"`
 	Device             string          `json:"device,omitempty"`
 	DeviceExpected     *DeviceIdentity `json:"deviceExpected,omitempty"`
 	Size               int             `json:"size,omitempty"`
@@ -85,23 +86,38 @@ type DeviceIdentity struct {
 // Response is one line out. Result stays raw so a new command never has to
 // change this envelope.
 type Response struct {
-	HistoryID       string          `json:"historyId,omitempty"`
-	HistorySourceID string          `json:"historySourceId,omitempty"`
-	HistoryIDs      []string        `json:"historyIds,omitempty"`
-	ID              int             `json:"id"`
-	OK              bool            `json:"ok"`
-	Error           string          `json:"error,omitempty"`
-	Code            string          `json:"code,omitempty"`
-	Source          string          `json:"source,omitempty"`
-	CrossDevice     bool            `json:"crossDevice,omitempty"`
-	Result          json.RawMessage `json:"result,omitempty"`
+	HistoryID            string          `json:"historyId,omitempty"`
+	HistorySourceID      string          `json:"historySourceId,omitempty"`
+	HistoryIDs           []string        `json:"historyIds,omitempty"`
+	ID                   int             `json:"id"`
+	OK                   bool            `json:"ok"`
+	Error                string          `json:"error,omitempty"`
+	Code                 string          `json:"code,omitempty"`
+	Source               string          `json:"source,omitempty"`
+	CrossDevice          bool            `json:"crossDevice,omitempty"`
+	PhoneMetadataChanged bool            `json:"phoneMetadataChanged,omitempty"`
+	PhoneDestination     bool            `json:"phoneDestination,omitempty"`
+	Result               json.RawMessage `json:"result,omitempty"`
 }
 
-type moveResult struct {
-	path        string
-	source      string
-	crossDevice bool
+type transferResult struct {
+	path                 string
+	source               string
+	crossDevice          bool
+	phoneMetadataChanged bool
+	phoneDestination     bool
 }
+
+// A failed phone transfer can still have published a copy or left a
+// recoverable source. Only verified paths are reported.
+type transferDetails struct {
+	PublishedPath      string `json:"publishedPath,omitempty"`
+	RecoveryPath       string `json:"recoveryPath,omitempty"`
+	DestinationChanged bool   `json:"destinationChanged,omitempty"`
+	CleanupIncomplete  bool   `json:"cleanupIncomplete,omitempty"`
+}
+
+func (transferDetails) keepResultOnError() {}
 
 // APIError is a stable, machine-readable failure with a human message.
 type APIError struct {
@@ -140,30 +156,34 @@ func encodeResponse(resp Response) ([]byte, error) {
 func okResponse(id int, result any) ([]byte, error) {
 	payload := result
 	var source string
-	var crossDevice bool
+	var crossDevice, phoneMetadataChanged, phoneDestination bool
 	var historyID, historySourceID string
 	var historyIDs []string
 	if recorded, ok := result.(historyResult); ok {
 		payload, historyID, historySourceID, historyIDs = recorded.value, recorded.id, recorded.sourceID, recorded.ids
 	}
-	if moved, ok := payload.(moveResult); ok {
-		payload = moved.path
-		source = moved.source
-		crossDevice = moved.crossDevice
+	if transferred, ok := payload.(transferResult); ok {
+		payload = transferred.path
+		source = transferred.source
+		crossDevice = transferred.crossDevice
+		phoneMetadataChanged = transferred.phoneMetadataChanged
+		phoneDestination = transferred.phoneDestination
 	}
 	raw, err := json.Marshal(payload)
 	if err != nil {
 		return nil, fmt.Errorf("marshal result: %w", err)
 	}
 	return encodeResponse(Response{
-		HistoryID:       historyID,
-		HistorySourceID: historySourceID,
-		HistoryIDs:      historyIDs,
-		ID:              id,
-		OK:              true,
-		Source:          source,
-		CrossDevice:     crossDevice,
-		Result:          raw,
+		HistoryID:            historyID,
+		HistorySourceID:      historySourceID,
+		HistoryIDs:           historyIDs,
+		ID:                   id,
+		OK:                   true,
+		Source:               source,
+		CrossDevice:          crossDevice,
+		PhoneMetadataChanged: phoneMetadataChanged,
+		PhoneDestination:     phoneDestination,
+		Result:               raw,
 	})
 }
 

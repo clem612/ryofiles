@@ -11,7 +11,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-func publishAt(parent int, name string, dest int, chosen string) error {
+// Kept as a seam to exercise changes reported by a device during rename.
+var publishAt = func(parent int, name string, dest int, chosen string) error {
 	return unix.Renameat2(parent, name, dest, chosen, unix.RENAME_NOREPLACE)
 }
 

@@ -1588,6 +1588,67 @@ completed `fix/bug-findings` chain and `fix/preservation-and-packaging`.
     `/tmp/opencode/rf029.ZNZzc4/live-phone-confirm.png`. The maintainer approved
     the commit after this run.
 
+## Phone transfer repair (OB-038, OB-039)
+
+Fixed and committed locally on `rebase/on-ryoku-dev-unstable-dev` against
+`aec227b`; nothing pushed. The maintainer approved the commit after the
+installed-window transfer matrix passed. Live MTP transfer testing on the
+installed package found two bugs:
+
+- OB-038: phone copies failed because GVfs MTP rejects `fchmod` and
+  `fsetxattr` with `EOPNOTSUPP`; failed folder cleanup also retried `fchmod`
+  and left hidden `.ryofiles-copy-*` stages. All 72 originals stayed intact.
+- OB-039: moving a folder from the phone copied and verified all bytes, then
+  stopped after the source staging rename because GVfs reported a new root
+  mtime. The originals stayed under a hidden `.ryofiles-move-*` name.
+
+Changed in this worktree:
+
+- New: `backend/phone_transfer.go`, `backend/phone_transfer_verify.go`,
+  `backend/phone_transfer_test.go`, `quickshell/PhoneCopyDialog.qml`,
+  `docs/phone-transfer-plan.md`.
+- Backend: `backend/copy_tree.go`, `backend/errors.go`, `backend/handler.go`,
+  `backend/history.go`, `backend/model.go`, `backend/move_cleanup.go`,
+  `backend/phone_delete.go`, `backend/protocol.go`, `backend/transfer.go`,
+  `backend/transfer_publish.go`, `backend/transfer_stage.go`, plus
+  `backend/conflict_test.go`, `backend/errors_test.go`,
+  `backend/transfer_hardlink_test.go`.
+- QML and JS: `quickshell/ConflictDialog.qml`, `quickshell/FindBar.qml`,
+  `quickshell/MainWindow.qml`, `quickshell/Singletons/Backend.qml`,
+  `quickshell/lib/protocol.js`, `quickshell/lib/protocol.test.mjs`.
+- Docs: `AGENTS.md`, `CHANGELOG.md`, `FIXES.md`, `OPEN-BUGS.md`,
+  `SECURITY.md`, `docs/known-limitations.md`, `docs/hand-test-v1.0.0.md`.
+
+Behavior and safety properties are recorded in
+[docs/phone-transfer-plan.md](docs/phone-transfer-plan.md) and the 2026-12-27
+entry in `SECURITY.md`. Protocol 9 adds `phone_copy_metadata` and structured
+partial transfer details without adding a command; older helpers keep their
+existing behavior and update notice. `BUG_REPORT.md` stays absent.
+
+Verification before the installed-window matrix:
+
+- Backend Go tests (`-count=1`, `-count=1 -race`, `go vet` with
+  `$RYOFILES_TEST_LDFLAGS` and `umask 022`), updater Go tests and vet, and all
+  44 Node test files passed.
+- Backend wire matrix passed 18/18 cases and repeated real-phone stress
+  passed 36/36 cases; no hidden stages remained on success and failures kept
+  all sources.
+- Focused QML checks passed: `device-gvfs`, `conflict`, `undo-redo`, `beside`,
+  `old-backend`, `pause`.
+- The Nix package at
+  `/nix/store/1dgxpf4laybwky29mfhga9x0cflg8sdi-ryofiles-0.36.1` has QML
+  matching the worktree. Its visible-window transfer matrix on native Wayland
+  with the realme RMX3636 passed all 12/12 cases: the 72-file paste and return
+  copy, large file move to phone, nested folder copy and move to phone, group
+  copy and file/nested move from phone, Keep Both, contents-only Cancel and
+  Confirm, and attribute-move refusal. Every source and destination snapshot
+  matched, clipboard and Undo expectations held, no new hidden stage remained,
+  and both disposable trees were removed (`live-installed-results.json`,
+  `live-installed.log`, `live-paste-72-fixed.png`). The 72-file paste showed
+  338 seconds in the work panel; reducing repeated per-file MTP verification
+  round trips is left for the next commit.
+- Evidence directory: `/tmp/opencode/ryofiles-phone-fix.2UEmwT/`.
+
 ## feature/experimental-snapshot-helper plan
 
 Branch tip `d2b3e3a`, parent `e62f68c` (the fork tip). It is 1 commit ahead of

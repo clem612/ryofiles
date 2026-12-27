@@ -917,7 +917,9 @@ Singleton {
             // a tile that waits learns there is no picture
             if (pending && pending.callbacks) for (const callback of pending.callbacks) callback("");
             if (pending && pendingKind === Protocol.kinds.operation) {
-                if (pending.callback) pending.callback(false, reply.code, reply.error, reply.result, false, "");
+                const transfer = pending.cmd === "copy" || pending.cmd === "move";
+                const details = transfer ? Protocol.validateTransferDetails(reply.result) : reply.result;
+                if (pending.callback) pending.callback(false, reply.code, reply.error, details, false, "");
                 return;
             }
             if (pending)

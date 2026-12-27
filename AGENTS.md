@@ -104,6 +104,40 @@ did not follow all of them.
 
 ## Current state of the Ryoku fork, 2026-12-27
 
+Live transfer testing on the installed package found OB-038 (phone
+destination metadata and cleanup failures) and OB-039 (partial folder moves
+off the phone). Both are fixed and committed locally on
+`rebase/on-ryoku-dev-unstable-dev`; the maintainer approved committing after
+the installed-window transfer matrix passed. Nothing was pushed. `backend/phone_transfer.go` applies an MTP endpoint
+policy with phone defaults, explicit contents-only consent, no phone Replace
+or symlinks, and a serialized cancellable phone gate.
+`backend/copy_tree.go`, `backend/transfer.go`, `backend/move_cleanup.go` and
+`backend/phone_transfer_verify.go` verify staged bytes, complete trees and
+identity before publishing and before removing a Move source, clean writable
+private stages without redundant `chmod`, and return validated partial
+recovery details when retirement cannot finish. `quickshell/PhoneCopyDialog.qml`,
+`ConflictDialog.qml`, `MainWindow.qml`, `Backend.qml` and `lib/protocol.js`
+handle consent, limited phone conflicts, honest notices, clipboard retention,
+no phone Undo and protocol 9. `CHANGELOG.md`, `FIXES.md`, `OPEN-BUGS.md`,
+`SECURITY.md`, `docs/phone-transfer-plan.md`, `docs/known-limitations.md` and
+`docs/hand-test-v1.0.0.md` are updated.
+
+Backend Go tests (`-count=1`, `-race`, `go vet`), updater Go tests and vet,
+all 44 Node tests, the 18-case installed-backend wire matrix, 36/36 repeated
+real-phone stress cases and focused QML checks (`device-gvfs`, `conflict`,
+`undo-redo`, `beside`, `old-backend`, `pause`) passed. The rebuilt package at
+`/nix/store/1dgxpf4laybwky29mfhga9x0cflg8sdi-ryofiles-0.36.1` matches the
+worktree QML and passed the visible installed-window matrix on the realme
+RMX3636 (12/12 cases, all source and destination byte checks true, including
+the 72-file paste and return copy, no new hidden stage). The 72-file paste
+took 338 seconds in the work panel; repeated per-file MTP verification round
+trips are the next performance target. Evidence is
+`/tmp/opencode/ryofiles-phone-fix.2UEmwT/live-paste-72-fixed.png`,
+`live-installed-results.json` and `live-installed.log`. See
+[the repair record](docs/phone-transfer-plan.md) and
+[REBASE.md](REBASE.md#phone-transfer-repair-ob-038-ob-039). Nothing was
+pushed.
+
 The `d2b3e3a` port adds `scripts/experimental-release.sh` for numbered tester
 snapshots. The helper labels archives from the chosen commit, reserves a new
 revision without overwriting earlier archives, and shares the normal verified

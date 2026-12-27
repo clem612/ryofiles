@@ -280,6 +280,55 @@ the format stays familiar and auditable.
 
 ## Change log
 
+### 2026-12-27, phone storage transfers follow a verified MTP policy (OB-038, OB-039)
+
+Transfers touching a local GVfs MTP storage no longer apply POSIX metadata
+blindly or retire a move source on a bare rename result. Ordinary filesystems
+keep the strict POSIX path. A phone endpoint is recognized from the owner-only
+GVfs root, the mounted storage identity and the MTP scheme. Phone operations
+are serialized so a queued transfer or delete can still be cancelled.
+
+When copying to MTP storage, Ryofiles stages under an app-owned sibling name,
+uses the phone's projected `0600`/`0700` defaults and dates, skips redundant
+`chmod` and attribute writes that the transport rejects, and reports metadata
+differences once per action. A source needing executable bits, restrictive
+modes, ACLs or extra attributes requires explicit **Copy File Contents**
+confirmation; a Move refuses and keeps the source. Symbolic links are refused.
+Replace is not offered on phone storage because it has no verified Trash; Skip
+and Keep Both remain. The UI offers no Undo entry for phone arrivals and
+keeps the clipboard when a transfer fails.
+[GVfs FUSE mode handling](https://github.com/GNOME/gvfs/blob/1.60.3/client/gvfsfusedaemon.c#L2154-L2172)
+[GIO copy flags](https://docs.gtk.org/gio/flags.FileCopyFlags.html)
+
+Every published file is reopened and verified by byte count and SHA-256 after
+the write and close, with the complete tree checked for names and empty
+directories before a no-replace publish. Before removing any Move source,
+Ryofiles verifies both trees and the pinned object identity. A GVfs MTP root
+timestamp change after the app's own staging rename is accepted only after
+that full independent verification; descendants and bytes are rechecked before
+each unlink. If cleanup cannot finish, Ryofiles tries to restore the public
+name without overwriting a new item, reports a partial result with the
+verified recovery path when one remains, and never claims the source was
+removed. Hidden staging directories are cleaned on success.
+
+Protocol 9 adds the `phone_copy_metadata` reply and structured partial
+transfer results. Older helpers keep their previous refusal and the window
+shows the existing update notice where a new command is unavailable.
+`backend/phone_transfer_test.go` covers endpoint policy, metadata consent,
+damaged stages, writable-stage cleanup, disconnected destinations, changed
+trees and rename-time root updates, refused Replace and links, and cancelled
+waits. `backend/errors_test.go`, `backend/conflict_test.go` and
+`backend/transfer_hardlink_test.go` cover protocol and transfer regressions;
+QML protocol tests cover the new fields and dialog. Installed-build live
+verification with the realme RMX3636 and package
+`1dgxpf4laybwky29mfhga9x0cflg8sdi` passed all 12 visible-window cases, including
+72-file paste and return copy, nested moves both ways, Keep Both, contents-only
+Cancel/Confirm and attribute-move refusal; all source and destination bytes
+matched, no new hidden stages remained, and disposable fixtures were removed.
+The 72-file paste took 338 seconds, so reducing repeated MTP verification round
+trips is a follow-up performance change. Details are in
+[docs/phone-transfer-plan.md](docs/phone-transfer-plan.md).
+
 ### 2026-12-26, asking from the window
 
 The window can ask Oni Helper about what it shows (`jobAsk`, `ask context`) and

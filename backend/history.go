@@ -103,6 +103,9 @@ func handleHistory(ctx context.Context, req Request) (any, *APIError) {
 	}
 	result, err := handleCommand(ctx, req, h)
 	if err != nil {
+		if _, ok := result.(resultOnError); ok {
+			return result, err
+		}
 		return nil, err
 	}
 	return historyResult{result, h.id, h.sourceID, h.ids}, nil

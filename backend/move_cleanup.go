@@ -5,13 +5,16 @@ package main
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 
 	"golang.org/x/sys/unix"
 )
 
+// OB-039: GVfs MTP can update a renamed root's times only after both trees are verified.
 // Validate both complete trees before publishing and again before removing
 // any source entry. A write to an existing child need not change the parent.
-func (r *copyRecord) verify(ctx context.Context, src int, srcName string, dst int, dstName string) error {
+func (r *copyRecord) verify(ctx context.Context, src int, srcName string, dst int, dstName string, phase transferVerification) error {
 	r = r.primary()
 	if err := ctx.Err(); err != nil {
 		return err
@@ -19,24 +22,48 @@ func (r *copyRecord) verify(ctx context.Context, src int, srcName string, dst in
 	if !r.src.matchesAt(src, srcName) {
 		return apiError(errBadSource, msgSourceChanged)
 	}
-	if !r.dst.matchesAt(dst, dstName) {
+	onPhone := r.phone != nil && r.phone.toPhone
+	if onPhone {
+		stamp, ok := r.dst.mtpTimesAt(dst, dstName)
+		if !ok {
+			return apiError(errBadTarget, msgDestinationChanged)
+		}
+		r.dst = stamp
+		if phase == verifyPublished &&
+			(r.src.mode != stamp.mode || r.src.uid != stamp.uid || r.src.gid != stamp.gid || r.src.mtime != stamp.mtime) {
+			r.phone.metadataChanged = true
+		}
+	} else if !r.dst.matchesAt(dst, dstName) {
 		return apiError(errBadTarget, msgDestinationChanged)
 	}
 	if !r.src.isDir() {
+		if r.phone != nil {
+			return r.verifyPhoneFile(ctx, src, srcName, dst, dstName, phase)
+		}
 		return nil
 	}
 	in, err := r.src.openAt(src, srcName)
 	if err != nil {
 		return apiError(errBadSource, msgSourceChanged)
 	}
-	defer unix.Close(in)
+	source := os.NewFile(uintptr(in), srcName)
+	defer source.Close()
 	out, err := r.dst.openAt(dst, dstName)
 	if err != nil {
 		return apiError(errBadTarget, msgDestinationChanged)
 	}
-	defer unix.Close(out)
+	destination := os.NewFile(uintptr(out), dstName)
+	defer destination.Close()
+	if r.phone != nil {
+		if err := r.verifyPhoneChildren(ctx, source, apiError(errBadSource, msgSourceChanged)); err != nil {
+			return err
+		}
+		if err := r.verifyPhoneChildren(ctx, destination, apiError(errBadTarget, msgDestinationChanged)); err != nil {
+			return err
+		}
+	}
 	for _, child := range r.children {
-		if err := child.verify(ctx, in, child.name, out, child.name); err != nil {
+		if err := child.verify(ctx, in, child.name, out, child.name, phase); err != nil {
 			return err
 		}
 	}
@@ -51,6 +78,20 @@ func (r *copyRecord) removeCopied(src int, srcName string, dst int, dstName stri
 		return unix.ESTALE
 	}
 	if !r.src.isDir() {
+		if r.phone != nil {
+			// A phone can report the same timestamp for two same-size
+			// writes. Recheck the MTP endpoint just before unlinking.
+			ctx := context.Background()
+			if err := r.verifyPhoneFile(ctx, src, srcName, dst, dstName, verifyRetiredSource); err != nil {
+				return err
+			}
+			if err := r.verifyPhoneFile(ctx, src, srcName, dst, dstName, verifyPublished); err != nil {
+				return err
+			}
+			if !r.src.matchesAt(src, srcName) || !published() {
+				return unix.ESTALE
+			}
+		}
 		if r.dst.nlink > 1 && r.src.nlink > 1 {
 			return r.unlinkShared(src, srcName)
 		}
@@ -85,28 +126,83 @@ func (r *copyRecord) removeCopied(src int, srcName string, dst int, dstName stri
 func (r *copyRecord) retireSource(src int, d *transferDestination) *APIError {
 	partial := apiError(errOperation, msgMoveCopyLeftOriginal)
 	ctx := context.Background()
-	if !d.stillHere() || r.verify(ctx, src, r.name, d.fd(), d.name) != nil {
+	if r.phone != nil {
+		partial = apiError(errOperation, msgPhoneMovePartial)
+	}
+	if !d.stillHere() || (r.phone == nil && r.verify(ctx, src, r.name, d.fd(), d.name, verifyPublished) != nil) {
 		return partial
 	}
-	stage, err := newTransferStage(src, ".ryofiles-move-")
-	if err != nil {
+	onPhone := r.phone != nil && r.phone.fromPhone
+	parent, name := src, ""
+	var recoveryDir string
+	if r.phone != nil {
+		recoveryDir = r.phone.sourceParent
+	}
+	if onPhone {
+		name = transferStageName(".ryofiles-move-", r.name)
+	} else {
+		stage, err := newTransferStage(src, ".ryofiles-move-")
+		if err != nil {
+			return partial
+		}
+		defer stage.finish()
+		parent, name = stage.fd, r.name
+		recoveryDir = filepath.Join(recoveryDir, stage.name)
+	}
+	if !r.src.matchesAt(src, r.name) {
 		return partial
 	}
-	defer stage.finish()
-	if !r.src.matchesAt(src, r.name) || publishAt(src, r.name, stage.fd, r.name) != nil {
+	if err := publishAt(src, r.name, parent, name); err != nil {
+		if onPhone && r.phoneRecoveryAt(src, name, recoveryDir) {
+			return apiError(errOperation, msgPhoneMoveRecovery)
+		}
 		return partial
 	}
-	published := func() bool { return r.dst.matchesAt(d.fd(), d.name) }
-	renamed, ok := r.src.afterRename(stage.fd, r.name)
-	if ok && d.stillHere() {
+	published := func() bool {
+		return r.dst.matchesAt(d.fd(), d.name) && (r.phone == nil || d.stillHere())
+	}
+	var renamed fileStamp
+	var ok bool
+	if onPhone {
+		renamed, ok = r.src.mtpTimesAt(parent, name)
+	} else {
+		renamed, ok = r.src.afterRename(parent, name)
+	}
+	if ok && published() {
 		r.src = renamed
-		if r.verify(ctx, stage.fd, r.name, d.fd(), d.name) == nil &&
-			r.removeCopied(stage.fd, r.name, d.fd(), d.name, published) == nil {
+		if r.verify(ctx, parent, name, d.fd(), d.name, verifyRetiredSource) == nil &&
+			r.removeCopied(parent, name, d.fd(), d.name, published) == nil {
 			return nil
 		}
 	}
-	if publishAt(stage.fd, r.name, src, r.name) != nil {
+	current, err := transferStampAt(parent, name)
+	if err != nil || !r.src.sameObject(current) || publishAt(parent, name, src, r.name) != nil {
+		if r.phone != nil {
+			r.phoneRecoveryAt(parent, name, recoveryDir)
+		}
+		if onPhone {
+			return apiError(errOperation, msgPhoneMoveRecovery)
+		}
 		return apiError(errOperation, msgMoveRecovery)
 	}
 	return partial
+}
+
+// Include a recovery path only while the pinned stage still names the
+// original inode and the same directory is reachable at the reported path.
+func (r *copyRecord) phoneRecoveryAt(parent int, name, dir string) bool {
+	staged, err := transferStampAt(parent, name)
+	if err != nil || !r.src.sameObject(staged) {
+		return false
+	}
+	fd, err := openDirNoSymlinks(dir)
+	if err != nil {
+		return false
+	}
+	defer unix.Close(fd)
+	if !staged.matchesAt(fd, name) {
+		return false
+	}
+	r.phone.result.RecoveryPath = filepath.Join(dir, name)
+	return true
 }

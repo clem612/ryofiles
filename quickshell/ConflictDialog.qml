@@ -26,6 +26,7 @@ Dialog {
     // how many more wait after this one, and whether they get the same answer
     property int more: 0
     property bool forAll: false
+    property bool canReplace: true
     // what is there now and what comes, as stat tells it
     property var sides: []
     property bool alike: false
@@ -42,7 +43,7 @@ Dialog {
         });
     }
 
-    function openFor(path, folder, transferCommand, suggestion = "", failureText = "", others = 0) {
+    function openFor(path, folder, transferCommand, suggestion = "", failureText = "", others = 0, allowReplace = true) {
         dialog.itemPath = path;
         dialog.destination = folder;
         dialog.command = transferCommand === "move" ? "move" : "copy";
@@ -52,6 +53,7 @@ Dialog {
         dialog.failure = failureText || "";
         dialog.more = others;
         dialog.forAll = false;
+        dialog.canReplace = allowReplace;
         dialog.sides = [];
         dialog.alike = false;
         dialog._ask(path, folder);
@@ -59,7 +61,7 @@ Dialog {
     }
 
     function choose(action, name) {
-        const allowed = ["skip", "keep-both", "replace"];
+        const allowed = dialog.canReplace ? ["skip", "keep-both", "replace"] : ["skip", "keep-both"];
         dialog._pendingAction = allowed.indexOf(action) >= 0 ? action : "skip";
         if (dialog._pendingAction === "keep-both" && name !== undefined)
             field.text = name;
@@ -73,9 +75,8 @@ Dialog {
     closePolicy: Controls.Popup.CloseOnEscape | Controls.Popup.CloseOnPressOutside
     actions: [
         { text: I18n.tr("Skip"), kind: "quiet", closeOnTrigger: false },
-        { text: I18n.tr("Keep Both"), kind: "gold", closeOnTrigger: false },
-        { text: I18n.tr("Replace"), kind: "danger", closeOnTrigger: false }
-    ]
+        { text: I18n.tr("Keep Both"), kind: "gold", closeOnTrigger: false }
+    ].concat(dialog.canReplace ? [{ text: I18n.tr("Replace"), kind: "danger", closeOnTrigger: false }] : [])
     onActionTriggered: index => {
         const choices = ["skip", "keep-both", "replace"];
         if (index >= 0 && index < choices.length)
@@ -188,6 +189,7 @@ Dialog {
         Label {
             objectName: "conflictWords"
             width: parent.width
+            visible: dialog.alike || dialog.canReplace
             text: dialog.alike ? I18n.tr("Both hold the same, byte for byte. You can skip it.")
                 : I18n.tr("Replace puts the one there now in the Trash.")
             typeRole: "body"

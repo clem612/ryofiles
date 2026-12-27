@@ -259,6 +259,12 @@ Use a fresh destination name so it is clear which file this move created.
 - [ ] Right-clicking phone storage offers Open in New Tab, which opens the storage in a new tab
 - [ ] Disconnecting the phone returns an open phone folder Home and marks an inactive phone tab as unavailable after two device scans
 - [ ] Reconnecting the phone shows its storage rows again promptly without restarting Ryofiles
+- [ ] Copying plain files, empty files and nested folders between the computer and phone storage verifies matching names and bytes; moving the same items removes the source only after verification and leaves no hidden staging folder
+- [ ] Copying a selection of 72 files to phone storage completes, shows the file-details notice when metadata was adapted, and leaves no hidden staging folder
+- [ ] A phone conflict offers Skip and Keep Both but not Replace; Keep Both preserves the existing phone item
+- [ ] Copying a file with a user attribute or restricted permissions to phone storage asks before Copy File Contents; Cancel keeps the original, and Confirm copies it; Move keeps the original instead
+- [ ] Stopping a phone transfer leaves the source intact and does not publish a partial destination
+- [ ] After a folder move off the phone, the local copy matches the phone original's tree and bytes, the phone folder is gone, and no hidden `.ryofiles-move-*` folder remains
 
 ## Preview pane
 

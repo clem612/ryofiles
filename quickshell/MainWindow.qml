@@ -1684,17 +1684,26 @@ DesignScope {
         window.pumpConflicts();
     }
 
+    function askPhoneCopy(fields, onChoice) {
+        window._conflictQueue.push({ fields: fields, contentsOnly: true, onChoice: onChoice });
+        window.pumpConflicts();
+    }
+
     function pumpConflicts() {
         Qt.callLater(() => {
             if (window._conflictActive || !window._conflictQueue.length) return;
             const item = window._conflictQueue.shift();
             window._conflictActive = item;
+            if (item.contentsOnly) {
+                phoneCopyDialog.openFor(item.fields.path, item.fields.target);
+                return;
+            }
             const names = item.fields.target === window.currentPath
                 ? window.files.map(file => file.name) : [];
             const suggestion = Conflict.suggestName(Files.basename(item.fields.path), names);
             const initial = item.initialName ? item.initialName : suggestion;
             conflictDialog.openFor(item.fields.path, item.fields.target, item.command,
-                initial, item.failure, item.more);
+                initial, item.failure, item.more, !window.pathsOnPhoneStorage([item.fields.target]));
         });
     }
 
@@ -1713,11 +1722,17 @@ DesignScope {
         const taskId = tracked ? window.startTask(command, window.operationLabel(command), fieldsList.length) : 0;
         const disposed = [];
         const recorded = [];
+        const phoneArrivals = [];
         const conflicts = [];
         let emptyTrashReported = false;
         let completed = 0;
         let skipped = 0;
         let trashPathMissing = false;
+        let phoneMetadataChanged = false;
+        let transferChanged = false;
+        let transferCleanupIncomplete = false;
+        let verifiedCopies = 0;
+        let recoveryPath = "";
         let failedText = "";
         let finished = false;
         let stopped = false;
@@ -1759,6 +1774,34 @@ DesignScope {
             });
             running[id] = 0;
         }
+
+        function sendTransfer(fields, callback) {
+            send(fields, (ok, code, message, result, crossDevice, source, reply) => {
+                if (stopped || ok || command !== "copy" || code !== Protocol.codes.phoneCopyMetadata
+                    || (result && result.cleanupIncomplete)) {
+                    callback(ok, code, message, result, crossDevice, source, reply);
+                    return;
+                }
+                window.askPhoneCopy(fields, (action, name, done) => {
+                    done();
+                    if (action !== "copy" || stopped) {
+                        skipped++;
+                        callback(true, "", "", null, false, "", null, true);
+                        return;
+                    }
+                    send(Object.assign({}, fields, { phoneContentsOnly: true }), callback);
+                });
+            });
+        }
+
+        function noteTransferFailure(result) {
+            if (!result || (command !== "copy" && command !== "move")) return;
+            transferChanged = transferChanged || result.destinationChanged || !!result.recoveryPath;
+            transferCleanupIncomplete = transferCleanupIncomplete || result.cleanupIncomplete;
+            if (result.publishedPath) verifiedCopies++;
+            if (!recoveryPath && result.recoveryPath) recoveryPath = result.recoveryPath;
+        }
+
         function share() {
             let moved = movedBefore;
             let size = sizedBefore;
@@ -1804,6 +1847,7 @@ DesignScope {
 
         function noteSuccess(fields, result, crossDevice, source, reply) {
             completed++;
+            if (reply && reply.phoneMetadataChanged) phoneMetadataChanged = true;
             if (command === "emptyTrash") {
                 applyEmptyTrashResult(result);
                 return;
@@ -1818,6 +1862,10 @@ DesignScope {
             }
             if (command === "deleteTrashItem") {
                 window.operationHistory = History.pruneDeleted(window.operationHistory, [fields.path]);
+                return;
+            }
+            if (reply && reply.phoneDestination && typeof result === "string") {
+                phoneArrivals.push(result);
                 return;
             }
             if (!recordHistory || !History.recordsCommand(command)
@@ -1864,7 +1912,7 @@ DesignScope {
             if (stopped) window.dismissTask(taskId);
             else if (tracked) window.finishTask(taskId, ok);
             let undoAvailable = true;
-            if (recordHistory && completed > 0 && History.recordsCommand(command)) {
+            if (recordHistory && recorded.length > 0 && History.recordsCommand(command)) {
                 const historyKind = command === "restoreTrashItem" ? "restore" : command;
                 undoAvailable = window.rememberOperation(historyKind, recorded);
             }
@@ -1892,20 +1940,31 @@ DesignScope {
             if (ok && !undoAvailable)
                 shown = shown ? I18n.tr("%1. %2").arg(shown).arg(window.historyUnavailable())
                     : window.historyUnavailable();
+            if (phoneMetadataChanged) {
+                const detail = I18n.tr("Some file details could not be preserved on phone storage.");
+                if (ok) shown = I18n.tr("%1. %2").arg(shown).arg(detail);
+                else failed = I18n.tr("%1. %2").arg(failed).arg(detail);
+            }
+            if (!ok && verifiedCopies > 1)
+                failed = I18n.tr("%1. Verified copies were kept for %2 items.").arg(failed).arg(verifiedCopies);
+            if (!ok && recoveryPath)
+                failed = I18n.tr("%1. Recovery location %2").arg(failed).arg(Drop.displayPath(recoveryPath));
+            if (!ok && transferCleanupIncomplete)
+                failed = I18n.tr("%1. A hidden staging folder could not be removed.").arg(failed);
             // Opening a file changes nothing here: the selection and the place stay.
             if (ok && command === "open") {
                 window.setNotice(shown, false);
                 return;
             }
             if (trashPathMissing) window.finishUnmappedTrash(ok, failed);
-            else window.finishOperation(ok, failed, shown, ok && (stopped || skipped > 0 || !undoAvailable));
+            else window.finishOperation(ok, failed, shown, ok && (stopped || skipped > 0 || !undoAvailable || phoneMetadataChanged));
             // What just landed in this folder is what you want to act on next.
             if (ok && !window.searchActive && ["copy", "move", "link", "extract", "compress"].includes(command))
-                window.arrival = { select: recorded.map(item => item.to) };
+                window.arrival = { select: recorded.map(item => item.to).concat(phoneArrivals) };
             // A sibling can succeed even when one item fails. Refresh both
             // the listing and the selection without losing the cause.
-            if (!ok && (completed > 0 || command === "emptyTrash" || command === "deletePhoneItem")) {
-                if (command === "deletePhoneItem") besidePane.load();
+            if (!ok && (completed > 0 || transferChanged || command === "emptyTrash" || command === "deletePhoneItem")) {
+                if (command === "deletePhoneItem" || transferChanged) besidePane.load();
                 if (window.searchActive) window.refreshCurrentView(true);
                 else if (window.atTrash || ["move", "copy", "link", "emptyTrash", "deletePhoneItem"].includes(command))
                     window.partialRefresh = window._requestListing(window.currentPath);
@@ -1944,11 +2003,11 @@ DesignScope {
                     }
                     const retry = Object.assign({}, fields, { conflict: choice });
                     if (choice === "keep-both" && name) retry.name = name;
-                    send(retry,
-                        (ok, code, message, result, crossDevice, source, reply) => {
+                    sendTransfer(retry,
+                        (ok, code, message, result, crossDevice, source, reply, skippedByChoice) => {
                             if (ok) {
                                 advance();
-                                noteSuccess(fields, result, crossDevice, source, reply);
+                                if (!skippedByChoice) noteSuccess(fields, result, crossDevice, source, reply);
                                 done();
                                 next();
                                 return;
@@ -1968,6 +2027,7 @@ DesignScope {
                             }
                             advance();
                             conflictFailed = true;
+                            noteTransferFailure(result);
                             const text = message || I18n.tr("Operation failed");
                             if (!failedText) failedText = text;
                             window.setNotice(text, true);
@@ -1997,7 +2057,7 @@ DesignScope {
 
         // RF-004: one request per file overflowed the 256-slot backend queue.
         stopQueued = Operations.runBatched(fieldsList, Operations.concurrencyFor(command),
-            (fields, callback) => send(fields, (ok, code, message, result, crossDevice, source, reply) => {
+            (fields, callback) => sendTransfer(fields, (ok, code, message, result, crossDevice, source, reply, skippedByChoice) => {
                 if (stopped && code === "cancelled") {
                     callback(true, "", "");
                     return;
@@ -2015,8 +2075,9 @@ DesignScope {
                     return;
                 }
                 if (ok) {
-                    noteSuccess(fields, result, crossDevice, source, reply);
+                    if (!skippedByChoice) noteSuccess(fields, result, crossDevice, source, reply);
                 } else {
+                    noteTransferFailure(result);
                     if (command === "deletePhoneItem" && code === Protocol.codes.unknownCommand)
                         message = I18n.tr("Update the Ryofiles backend to delete phone storage items");
                     // Empty Trash reports paths removed before a partial
@@ -5891,7 +5952,7 @@ DesignScope {
         || dialogVisible || findBar.filterPopupVisible
     readonly property bool dialogVisible: look.open || transferDialog.visible || createDialog.visible
         || operationDialog.visible || propertiesDialog.visible || aboutDialog.visible
-        || conflictDialog.visible
+        || conflictDialog.visible || phoneCopyDialog.visible
     readonly property bool textInputActive: findBar.searchField.activeFocus || textPane.typing || changesPane.typing || renamePane.typing || answer.typing || home.typing || !!(window.recipePane && window.recipePane.typing)
     // the keys of a list in the drawer are not meant for the files beside it
     readonly property bool drawerHasKeys: archivePane.activeFocus || changesPane.activeFocus || shelfPane.activeFocus || spacePane.activeFocus || answer.hasKeys || home.hasKeys || keepResults.activeFocus || findBar.workHasKeys
@@ -6324,6 +6385,11 @@ DesignScope {
     ConflictDialog {
         id: conflictDialog
         onResolved: (action, name, forAll) => window.finishConflict(action, name, forAll)
+    }
+
+    PhoneCopyDialog {
+        id: phoneCopyDialog
+        onResolved: confirmed => window.finishConflict(confirmed ? "copy" : "skip", "", false)
     }
 
     CreateDialog {

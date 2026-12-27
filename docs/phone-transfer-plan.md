@@ -1,0 +1,238 @@
+# Phone transfer findings and repair plan
+
+## Live verification, 2026-12-27
+
+Tested the installed Ryofiles 0.36.1 package
+`z3xsjhvsimbvqj1qbkd95w96zg61m2r9` on native Wayland with the realme RMX3636
+mounted over MTP. The computer side was ext4. The desktop used GVfs 1.60.3
+and GIO 2.88.3. The visible Ryofiles window used the installed QML and
+backend with a separate profile and its internal file clipboard. All writes,
+copies and deletions were confined to uniquely named disposable folders.
+Successful copies were checked against the original directory structure and
+SHA-256 file digests. Failed transfers were checked for published files,
+unchanged source contents and staging folders. Both fixture trees were
+removed after verification.
+
+### Reproduction and results
+
+1. Create separate source and destination folders under the disposable
+   desktop and phone roots. Use plain files first, then a nested folder with
+   Unicode and empty entries.
+2. In Ryofiles, select the source items, Copy or Cut, open the destination
+   and click **Paste here**. Wait for the work panel to finish and check both
+   sides. Repeat in the other direction with fresh items.
+3. Repeat Copy to the phone with 72 small files to match the reported
+   selection size. Run the same backend operations on fresh fixtures under
+   a syscall trace to identify where the transfers stop.
+
+| Operation | Live result |
+|---|---|
+| Computer to phone, Copy | The 72-file paste showed “Cannot preserve the file's permissions or extended attributes.” All 72 originals were byte-for-byte intact and zero files were published. A plain file, an empty file and a mode/attribute fixture also failed in the backend tests. Copying a folder left a hidden `.ryofiles-copy-*` directory on the phone. |
+| Computer to phone, Move | A plain file hit the same permissions error, and its source was intact. Moving a folder failed before publication and left a hidden `.ryofiles-copy-*` directory. The original folder was intact. |
+| Phone to computer, Copy | Passed for a three-item group containing a plain file, an empty file and a nested folder. The local copies matched and the phone originals were intact. |
+| Phone to computer, Move | A plain file moved successfully. The local copy matched and the phone original was gone. Four of eight folder moves completed. The other four produced a verified local copy and retained the complete phone folder in `.ryofiles-move-*`. After the phone listing settled, the original name was absent in those cases. |
+
+The two occupied-name controls returned `exists` and preserved the existing
+destination and source. The 72-file failure left the selection on the
+clipboard for retry. The failed folder move from the phone also left its
+original path on the internal clipboard, even though the folder was then
+under the hidden source staging path.
+
+### Causes
+
+**OB-038. Permission preservation and cleanup fail on the phone.** The
+installed backend called `fchmod` on a staged plain file that already had the
+requested `0600` mode. GVfs returned `EOPNOTSUPP`. A file with a `user.*`
+attribute failed at `fsetxattr` with the same errno. For folders, metadata
+application and the cleanup routine both call `fchmod`. The cleanup call
+returned `EOPNOTSUPP` even on a verified `0700` staging folder, so the cleanup
+notice replaced the first error and the hidden folder remained. On this mount
+the disposable capability probe accepted `mkdir`, `fsync` and a same-parent
+`RENAME_NOREPLACE`. The probe confirmed rejection of `chmod` and user
+extended attributes. [Metadata](../backend/copy_metadata.go#L108)
+[Stage cleanup](../backend/transfer_stage.go#L65)
+[GVfs FUSE mode handling](https://github.com/GNOME/gvfs/blob/1.60.3/client/gvfsfusedaemon.c#L2154-L2172)
+
+**OB-039. Moving a folder off the phone can stop after copying.** Ryofiles
+published and synced the local copy, then successfully renamed the phone
+folder into its private source stage. In two focused failed traces the inode
+stayed the same and the folder's `mtime` and `ctime` advanced by one second.
+`afterRename` allows a `ctime` change and requires `mtime` to match, so the
+guard stopped before deleting children. The immediate rollback returned
+`EEXIST`. A later listing showed the complete source under the hidden stage
+and no public folder at the old name. Both a simple nested folder and a tree
+with empty and Unicode entries reproduced the failure. The reason for the
+transient rollback collision still needs investigation.
+[Identity check](../backend/transfer_stamp.go#L42)
+[Source retirement](../backend/move_cleanup.go#L82)
+
+### Official implementations and transport controls
+
+With the installed GVfs GIO module loaded, GIO copied and moved ordinary
+files both ways using the native MTP URI. All four destination files matched
+and each successful Move removed its disposable source. Both GIO CLI folder
+moves returned “Can’t recursively copy directory.” A GIO writable-attribute
+query for the test storage exposed the `metadata` namespace. These controls
+show what this device can do through the native transport.
+
+- GVfs FUSE translates a POSIX mode update into the GIO `unix::mode`
+  attribute. It implements `RENAME_NOREPLACE` through GIO Move with the
+  overwrite flag cleared. The MTP backend uses `LIBMTP_Move_Object` for a
+  change of parent. Ryofiles needs a post-transfer identity check for this
+  path even when the rename syscall succeeds.
+  [GVfs FUSE rename](https://github.com/GNOME/gvfs/blob/1.60.3/client/gvfsfusedaemon.c#L1558-L1602)
+  [GVfs MTP move](https://github.com/GNOME/gvfs/blob/1.60.3/daemon/gvfsbackendmtp.c#L2933-L2950)
+- GIO documents a limited default metadata set, destination-default
+  permissions and copy/delete fallback for files. Nautilus uses these flags
+  and handles recursive work in its operation job. Ryofiles can use a
+  documented portable metadata policy and keep its own staging and guarded
+  source cleanup in charge of folder transfers.
+  [GIO copy flags](https://docs.gtk.org/gio/flags.FileCopyFlags.html)
+  [GIO Move](https://docs.gtk.org/gio/method.File.move.html)
+  [Nautilus operations](https://github.com/GNOME/nautilus/blob/main/src/nautilus-file-operations.c#L3674-L3700)
+- Dolphin sends Paste to a KIO job. KIO's MTP worker branches on the source
+  and destination schemes and transfers data through the device worker.
+  That supports choosing a transfer policy from a verified storage endpoint
+  in Ryofiles, shared by Paste, drag and drop, and split-view actions.
+  [Dolphin paste](https://github.com/KDE/dolphin/blob/master/src/views/dolphinview.cpp#L2632-L2641)
+  [KDE MTP worker](https://github.com/KDE/kio-extras/blob/master/mtp/kio_mtp.cpp#L577-L659)
+
+## Repair sequence
+
+1. **Fix owned-stage cleanup and report the actual outcome.** Skip redundant
+   `chmod` on a pinned directory whose owner access already suffices. Keep
+   descriptor and identity checks, and remove only recorded entries. Carry the
+   original failure and staging cleanup result separately. Return validated
+   structured results for a copy that published but could not retire its
+   source, including the exact verified recovery path when available. Let
+   the UI show completed, failed and partial items and drop a clipboard path
+   only when its source was removed. Test the older-backend fallback.
+2. **Add a verified MTP transfer policy.** Classify each endpoint in the Go
+   backend using the owner-only GVfs root, mounted storage identity and MTP
+   scheme. Keep strict POSIX preservation on ordinary filesystems. On MTP,
+   use the destination's representable defaults and skip a metadata write
+   when its observed value already satisfies the policy. Report actual
+   metadata differences once per action. Offer Copy File Contents with
+   explicit confirmation if a source restriction, ACL or attribute cannot
+   carry over. Preserve the source if a Move cannot meet the confirmed
+   policy. Keep the rules for symlinks, hard links, special files, executable
+   privileges and existing targets explicit. Start with MTP and qualify
+   other transports individually.
+3. **Make publication an independently verified step.** Stage under a
+   verified, app-owned destination path, serialize work to one phone session,
+   check the final write and close, reopen the staged file and verify its
+   bytes before publishing. Validate the complete tree, including empty
+   directories and names. Require a verified no-replace publication and
+   recheck the published target before any source removal. Offer Skip and
+   Keep Both on phone conflicts. A verified Trash implementation is needed
+   to offer Replace on that storage. Separate transport completion from
+   guarantees about persistence after the phone loses power.
+   [GIO stream close](https://docs.gtk.org/gio/method.OutputStream.close.html)
+   [Linux no-replace semantics](https://man7.org/linux/man-pages/man2/renameat.2.html)
+4. **Retire phone sources with a transport-aware identity check.** Use a
+   pinned directory/object identity after the app's own staging rename.
+   Where tests demonstrate a rename-induced root timestamp change, allow
+   that limited change only after verifying the complete staged source and
+   the published tree. Check descendants and bytes independently and retain
+   new or changed entries. If the mount disconnects, identity becomes
+   ambiguous or the restoration name is occupied, keep the recoverable
+   contents and return the partial result. Pilot a typed local GIO helper
+   only if the mounted path cannot provide the required guarantees. Keep the
+   helper confined to validated local phone endpoints and preserve the Go
+   backend's no-network rule.
+5. **Gate delivery on regression and real-device tests.** Inject unsupported
+   `chmod` and xattrs, write/close errors, root `mtime` changes during rename,
+   changed children, destination replacement, cleanup collisions and
+   cancellation before the commit point. Keep existing local ACL, xattr,
+   hardlink, conflict and Undo tests. On the installed build repeat all four
+   Copy/Move directions with files, empty files, nested folders, the 72-file
+   selection and a verified round trip. Test disconnect/reconnect only with
+   disposable fixtures. Require matching bytes, an honest result, preservation
+   of every source on a pre-publication failure and no hidden staging residue
+   on success. Record actual device and transport coverage and reinstall and
+   smoke-launch each verified fix.
+
+The smallest safe change is to avoid a redundant permission write and let
+cleanup proceed for a still-private, writable stage. The recommended repair
+includes the endpoint policy, data verification and guarded retirement so
+both transfer directions have predictable results. Large payloads, SD card
+storage, PTP, AFC, and unplugging during an active transfer remain untested.
+
+## Repair implementation
+
+OB-038 and OB-039 are implemented in the working tree and await maintainer
+hand testing. No commit or push was made.
+
+- **Endpoint policy and consent.** `backend/phone_transfer.go` recognizes a
+  local MTP endpoint from the owner-only GVfs root, mounted storage identity
+  and `mtp` scheme. Ordinary filesystems keep strict POSIX metadata handling.
+  On MTP, Ryofiles uses the phone's `0600`/`0700` defaults and dates, skips
+  redundant `chmod` and attribute writes the transport rejects, and reports
+  actual metadata differences once per action. Executable bits, restrictive
+  modes, ACLs or extra attributes require explicit confirmation to copy file
+  contents only. Moves refuse instead and keep the original. Symbolic links
+  and Replace on phone storage are refused; Skip and Keep Both remain.
+  `quickshell/PhoneCopyDialog.qml` asks for contents-only consent, while
+  `quickshell/MainWindow.qml` and `quickshell/ConflictDialog.qml` show the
+  limited phone conflict choices. Phone operations share one gate so queued
+  work stays cancellable.
+- **Verified publication and retirement.** `backend/copy_tree.go`,
+  `backend/transfer.go` and `backend/move_cleanup.go` stage phone writes at an
+  app-owned sibling, close and reopen each file to verify byte count and
+  SHA-256, check the complete tree and empty directories, publish without
+  replacement, and compare the published tree again. A Move verifies both
+  trees before removing any source entry; `backend/phone_transfer_verify.go`
+  allows a GVfs root time update after the app's own staging rename only when
+  identity and complete tree bytes still match, and rechecks before each
+  unlink. Cleanup removes writable private stages without redundant `chmod`.
+  If retirement cannot finish, the backend attempts to restore the public
+  name without overwriting a new item and returns structured partial details
+  including a validated hidden recovery path. `quickshell/MainWindow.qml`
+  keeps the notice honest, preserves failed clipboard paths, records no Undo
+  for phone arrivals and reports the partial result. Protocol 9 adds
+  `phone_copy_metadata` and the structured transfer fields; older backends
+  keep their previous refusals.
+
+### Automated and device verification
+
+- Backend Go tests (`-count=1`, `-count=1 -race`, `go vet`) and updater Go
+  tests and vet passed after the fix, including
+  `backend/phone_transfer_test.go` (endpoint policy, metadata consent, damaged
+  stage, writable stage cleanup without `chmod`, disconnected destination,
+  tree changes after source rename, refused Replace and links, cancelled
+  gate wait) and protocol contract tests. All 44 JavaScript test files passed.
+- A wire matrix against the reusable installed package backend passed 18/18
+  cases for Copy, Move, empty files, folders, metadata consent/refusal,
+  conflicts, sources kept on failures and no hidden stages (`wire-retest.jsonl`).
+  A repeated real-phone stress matrix passed 36/36 cases with matching
+  structure and bytes, source cleanup only after verification and no leftover
+  stages (`stress.jsonl`).
+- Focused QML checks passed for phone device rows, conflicts, Undo/Redo,
+  beside view, old-backend fallback and paused work: `device-gvfs`,
+  `conflict`, `undo-redo`, `beside`, `old-backend` and `pause`.
+- The rebuilt Nix package at
+  `/nix/store/1dgxpf4laybwky29mfhga9x0cflg8sdi-ryofiles-0.36.1` has QML
+  matching the worktree and its backend passed the installed wire probes.
+  On native Wayland with the realme RMX3636, the visible installed window
+  passed all 12/12 transfer cases: the 72-file paste to phone, large file move
+  to phone, nested folder copy and move to phone, group copy and file/nested
+  move from phone, 72-file return copy, phone Keep Both, contents-only Cancel
+  and Confirm, and attribute-move refusal. Every source and destination
+  snapshot matched the expected structure and SHA-256 digests; the Keep Both
+  control survived, phone conflicts offered no Replace, phone arrivals
+  recorded no Undo, and the attribute Move kept its source. No new hidden
+  stage remained and the test removed both disposable trees. The work panel
+  showed `Copying 72/72 338 s` during the 72-file paste, about 4.7 seconds per
+  tiny file. That is a performance follow-up: repeated per-file MTP open,
+  readback, stat and directory checks each incur serialized GVfs round trips.
+  Evidence: `live-installed-results.json`, `live-installed.log` and
+  `live-paste-72-fixed.png`.
+- The only hidden folder left on the phone is the pre-existing
+  `.ryofiles-copy-6O4DCWDXRRPLLX67YYLF72SN32` from the 25 December RF-QA-025
+  check, not created by this run.
+
+Local evidence directories: `/tmp/opencode/ryofiles-transfer-qa.YTsInw/`
+for the original reproduction and `/tmp/opencode/ryofiles-phone-fix.2UEmwT/`
+for the repair checks. The original concise results are
+`wire-results.json`, `ui-disk-results.json`, `move-shapes.json`,
+`native-gio-results.json` and `live-ui.log`.

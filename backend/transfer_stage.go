@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"golang.org/x/sys/unix"
 )
@@ -21,7 +22,7 @@ type transferStage struct {
 }
 
 func newTransferStage(parent int, prefix string) (*transferStage, error) {
-	name := prefix + rand.Text()
+	name := transferStageName(prefix, "")
 	if err := unix.Mkdirat(parent, name, 0o700); err != nil {
 		return nil, err
 	}
@@ -37,6 +38,14 @@ func newTransferStage(parent int, prefix string) (*transferStage, error) {
 		return nil, apiError(errOperation, msgStagePrivate)
 	}
 	return s, nil
+}
+
+func transferStageName(prefix, original string) string {
+	name := prefix + rand.Text()
+	if ext := filepath.Ext(original); len(name)+len(ext) <= maxNameBytes {
+		name += ext
+	}
+	return name
 }
 
 // Only remove an empty stage whose public name still matches our descriptor.
@@ -83,8 +92,10 @@ func (node *copyRecord) discard(parent int, name string) error {
 		return err
 	}
 	defer unix.Close(fd)
-	if err := unix.Fchmod(fd, 0o700); err != nil {
-		return err
+	if current.uid != uint32(unix.Geteuid()) || current.mode&0o700 != 0o700 {
+		if err := makeStageWritable(fd, 0o700); err != nil {
+			return err
+		}
 	}
 	for _, child := range node.children {
 		if err := child.discard(fd, child.name); err != nil {
@@ -93,6 +104,8 @@ func (node *copyRecord) discard(parent int, name string) error {
 	}
 	return unix.Unlinkat(parent, name, unix.AT_REMOVEDIR)
 }
+
+var makeStageWritable = unix.Fchmod
 
 // File and directory fsync must fail closed. Kept as a seam to test storage
 // errors at each phase without damaging or filling a real device.

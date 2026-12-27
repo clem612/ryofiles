@@ -413,7 +413,7 @@ func TestHandlerConflictSkipResult(t *testing.T) {
 	if apiErr != nil {
 		t.Fatal(apiErr)
 	}
-	moved, ok := moveValue.(moveResult)
+	moved, ok := moveValue.(transferResult)
 	if !ok || moved.path != "" || moved.source != "" || moved.crossDevice {
 		t.Fatalf("move skip result = %#v", moveValue)
 	}

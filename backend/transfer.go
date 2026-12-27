@@ -11,12 +11,34 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+func handleTransfer(ctx context.Context, req Request, h *historyGuard) (any, *APIError) {
+	move := req.Cmd == "move"
+	phone := phoneTransfer{contentsOnly: req.PhoneContentsOnly}
+	path, source, cross, err := transferEntry(ctx, req.Path, req.Target, move, req.NoCrossDevice, req.Conflict, req.Name, h, &phone)
+	if err != nil {
+		if phone.result != (transferDetails{}) {
+			return phone.result, err
+		}
+		return nil, err
+	}
+	if move || phone.toPhone {
+		if !move {
+			source = ""
+		}
+		return transferResult{
+			path: path, source: source, crossDevice: cross,
+			phoneDestination: phone.toPhone, phoneMetadataChanged: phone.metadataChanged,
+		}, nil
+	}
+	return path, nil
+}
+
 func copyEntry(ctx context.Context, path, target string) (string, *APIError) {
 	return copyEntryWithConflict(ctx, path, target, conflictRefuse, "")
 }
 
 func copyEntryWithConflict(ctx context.Context, path, target, conflict, chosen string) (string, *APIError) {
-	full, _, _, err := transferEntry(ctx, path, target, false, false, conflict, chosen, nil)
+	full, _, _, err := transferEntry(ctx, path, target, false, false, conflict, chosen, nil, nil)
 	return full, err
 }
 
@@ -26,10 +48,10 @@ func moveEntry(ctx context.Context, path, target string) (string, *APIError) {
 }
 
 func moveEntryChecked(ctx context.Context, path, target string, noCrossDevice bool, conflict, chosen string) (string, string, bool, *APIError) {
-	return transferEntry(ctx, path, target, true, noCrossDevice, conflict, chosen, nil)
+	return transferEntry(ctx, path, target, true, noCrossDevice, conflict, chosen, nil, nil)
 }
 
-func transferEntry(ctx context.Context, path, target string, move, noCrossDevice bool, conflict, chosen string, h *historyGuard) (string, string, bool, *APIError) {
+func transferEntry(ctx context.Context, path, target string, move, noCrossDevice bool, conflict, chosen string, h *historyGuard, phone *phoneTransfer) (string, string, bool, *APIError) {
 	if err := validConflict(conflict); err != nil {
 		return "", "", false, err
 	}
@@ -77,6 +99,44 @@ func transferEntry(ctx context.Context, path, target string, move, noCrossDevice
 	}
 	defer unix.Close(src)
 	name := filepath.Base(clean)
+	original := filepath.Join(parent, name)
+	base := gvfsRootDir()
+	fromPhone, toPhone := mtpTransferPath(base, parent), mtpTransferPath(base, d.parent)
+	if parent == base && mtpTransferPath(base, original) != "" {
+		return "", "", false, apiError(errBadTarget, msgPhoneTransferRoot)
+	}
+	if phone != nil && phone.contentsOnly && (move || toPhone == "") {
+		return "", "", false, apiError(errBadTarget, msgPhoneCopyTarget)
+	}
+	if fromPhone != "" || toPhone != "" {
+		if err := beginPhoneOperation(ctx); err != nil {
+			return "", "", false, err
+		}
+		defer endPhoneOperation()
+		if phone == nil {
+			phone = &phoneTransfer{}
+		}
+		phone.fromPhone, phone.toPhone = fromPhone != "", toPhone != ""
+		phone.sourceParent = parent
+		if phone.fromPhone {
+			if err := verifyMTPParent(base, fromPhone, src); err != nil {
+				return "", "", false, err
+			}
+		}
+		if phone.toPhone {
+			if err := verifyMTPParent(base, toPhone, d.fd()); err != nil {
+				return "", "", false, err
+			}
+			if d.replace != nil {
+				return "", "", false, apiError(errTrashUnsupported, msgTrashUnsupported)
+			}
+		}
+		if move && noCrossDevice {
+			return "", "", false, apiError(errBadTarget, msgPhoneMoveConfirm)
+		}
+	} else {
+		phone = nil
+	}
 	source, err := transferStampAt(src, name)
 	if err != nil {
 		return "", "", false, classifyOpError(err)
@@ -100,8 +160,7 @@ func transferEntry(ctx context.Context, path, target string, move, noCrossDevice
 			h.sourceID = h.id
 		}
 	}
-	original := filepath.Join(parent, name)
-	if move {
+	if move && phone == nil {
 		cross, err := d.publish(ctx, src, name, name, source, true)
 		if err != nil {
 			return "", "", false, err
@@ -114,11 +173,11 @@ func transferEntry(ctx context.Context, path, target string, move, noCrossDevice
 		}
 	}
 	defer measure(ctx, original)()
-	r := &copyRecord{name: name, src: source}
+	r := &copyRecord{name: name, src: source, phone: phone}
 	if err := r.stageAndPublish(ctx, src, d, move); err != nil {
 		return "", "", false, err
 	}
-	if move && h != nil {
+	if h != nil && (move || toPhone != "") {
 		h.id = ""
 	} else {
 		h.published(d, r.dst)
@@ -130,16 +189,26 @@ func transferEntry(ctx context.Context, path, target string, move, noCrossDevice
 // write, metadata failure, or pre-publication sync failure can expose a
 // partial tree at the final name or displace an existing destination.
 func (r *copyRecord) stageAndPublish(ctx context.Context, src int, d *transferDestination, move bool) (result *APIError) {
-	stage, err := newTransferStage(d.fd(), ".ryofiles-copy-")
-	if err != nil {
-		return classifyOpError(err)
-	}
-	parent, payload := stage.fd, "item"
-	if r.src.isDir() {
-		// Moving a read-only directory between parents requires write
-		// permission on it to update "..". Keep the same parent throughout.
-		parent, payload = d.fd(), stage.name
-		r.dst = stage.stamp
+	onPhone := r.phone != nil && r.phone.toPhone
+	parent, payload := d.fd(), ""
+	var stage *transferStage
+	switch {
+	case onPhone && !r.src.isDir():
+		// GVfs implements a change of both parent and name with two
+		// distinct MTP operations. Publish at a sibling name instead.
+		payload = transferStageName(".ryofiles-copy-", d.name)
+	default:
+		var err error
+		stage, err = newTransferStage(parent, ".ryofiles-copy-")
+		if err != nil {
+			return classifyOpError(err)
+		}
+		if r.src.isDir() {
+			// A read-only directory can be renamed within its own parent.
+			payload, r.dst = stage.name, stage.stamp
+		} else {
+			parent, payload = stage.fd, "item"
+		}
 	}
 	published := false
 	defer func() {
@@ -147,15 +216,21 @@ func (r *copyRecord) stageAndPublish(ctx context.Context, src int, d *transferDe
 		if !published {
 			cleanupErr = r.discard(parent, payload)
 		}
-		if r.src.isDir() {
-			unix.Close(stage.fd)
-		} else if published {
-			stage.finish()
-		} else if err := stage.close(); err != nil {
-			cleanupErr = err
+		if stage != nil {
+			if r.src.isDir() {
+				unix.Close(stage.fd)
+			} else if published {
+				stage.finish()
+			} else if err := stage.close(); err != nil {
+				cleanupErr = err
+			}
 		}
 		if cleanupErr != nil {
-			result = apiError(errOperation, msgCleanupFailed)
+			if r.phone != nil {
+				r.phone.result.CleanupIncomplete = true
+			} else {
+				result = apiError(errOperation, msgCleanupFailed)
+			}
 		}
 	}()
 	r.move = move
@@ -165,14 +240,23 @@ func (r *copyRecord) stageAndPublish(ctx context.Context, src int, d *transferDe
 	if err := syncCopy(parent); err != nil {
 		return classifyOpError(err)
 	}
-	if err := r.verify(ctx, src, r.name, parent, payload); err != nil {
+	if err := r.verify(ctx, src, r.name, parent, payload, verifyStaged); err != nil {
 		return classifyOpError(err)
 	}
 	if _, err := d.publish(ctx, parent, payload, r.name, r.dst, false); err != nil {
 		return err
 	}
 	published = true
-	landed, ok := r.dst.afterRename(d.fd(), d.name)
+	var landed fileStamp
+	var ok bool
+	if onPhone {
+		landed, ok = r.dst.mtpTimesAt(d.fd(), d.name)
+	} else {
+		landed, ok = r.dst.afterRename(d.fd(), d.name)
+	}
+	if r.phone != nil {
+		r.phone.result.DestinationChanged = true
+	}
 	if !ok {
 		return apiError(errBadTarget, msgDestinationChanged)
 	}
@@ -180,6 +264,15 @@ func (r *copyRecord) stageAndPublish(ctx context.Context, src int, d *transferDe
 	// fsyncing a file alone does not make its new directory entry durable.
 	if syncTransferFD(d.fd()) != nil {
 		return apiError(errOperation, msgSyncPublished)
+	}
+	if r.phone != nil {
+		if !d.stillHere() {
+			return apiError(errBadTarget, msgDestinationChanged)
+		}
+		if err := r.verify(context.Background(), src, r.name, d.fd(), d.name, verifyPublished); err != nil {
+			return classifyOpError(err)
+		}
+		r.phone.result.PublishedPath = d.path()
 	}
 	if move {
 		return r.retireSource(src, d)
