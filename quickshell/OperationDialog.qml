@@ -18,6 +18,16 @@ Dialog {
     property string cancelLabel: I18n.tr("Cancel")
     property bool needsText: true
     property bool busy: false
+    property bool confirmEnabled: true
+    property var paths: []
+    // the field takes a password
+    property bool secret: false
+    property string help: ""
+    // names already used here; typing one keeps the dialog open and says so
+    property var taken: []
+
+    // Enter confirms what one Undo brings back; anything else starts on Cancel.
+    property bool undoable: false
 
     signal confirmed(string text)
     // Closing without confirming (Cancel, Escape or an outside press) tells
@@ -31,33 +41,64 @@ Dialog {
     closePolicy: dialog.busy ? 0 : (Controls.Popup.CloseOnEscape | Controls.Popup.CloseOnPressOutside)
     actions: [
         { text: dialog.cancelLabel, kind: "quiet", enabled: !dialog.busy },
-        { text: dialog.confirmLabel, kind: "gold", enabled: !dialog.busy && (!dialog.needsText || field.text.length > 0), closeOnTrigger: false }
+        { text: dialog.confirmLabel, kind: "gold", enabled: dialog.confirmEnabled
+            && !dialog.busy && (!dialog.needsText || field.text.length > 0), closeOnTrigger: false }
     ]
     onActionTriggered: index => {
         if (index === 1)
             dialog.submit();
     }
 
-    function openFor(prompt, label, initial, confirm, withField, cancel) {
+    function openFor(prompt, label, initial, confirm, withField, cancel, selected, paths = []) {
         dialog.prompt = prompt;
         dialog.fieldLabel = label;
         dialog.initialText = initial || "";
         dialog.confirmLabel = confirm;
         dialog.cancelLabel = cancel || I18n.tr("Cancel");
         dialog.needsText = withField !== false;
+        dialog.paths = paths;
         field.text = dialog.initialText;
+        field.errorText = "";
         dialog.open();
         if (dialog.needsText)
             field.forceActiveFocus();
+        // a rename keeps the extension unless you ask for it
+        if (selected)
+            field.select(0, selected);
     }
 
+    function complain(text) { field.errorText = text; }
+
     function submit() {
+        if (!dialog.confirmEnabled || dialog.busy) return;
+        if (dialog.needsText && field.text !== dialog.initialText && dialog.taken.includes(field.text)) {
+            field.errorText = I18n.tr("Something with that name is already there");
+            field.forceActiveFocus();
+            return;
+        }
+        const text = field.text;
         dialog._submitted = true;
         dialog.close();
-        dialog.confirmed(field.text);
+        dialog.confirmed(text);
+    }
+
+    // Without a field the keyboard starts on a button, and shows which one.
+    onOpened: {
+        if (dialog.needsText) return;
+        let button = dialog.contentItem.Window.activeFocusItem;
+        if (button && dialog.undoable) button = button.nextItemInFocusChain();
+        if (!button) return;
+        button.forceActiveFocus(Qt.TabFocusReason);
+        if (button.focusReason !== undefined) button.focusReason = Qt.TabFocusReason;
     }
 
     onClosed: {
+        dialog.undoable = false;
+        dialog.secret = false;
+        dialog.help = "";
+        dialog.taken = [];
+        dialog.paths = [];
+        field.text = "";
         if (!dialog._submitted)
             dialog.dismissed();
         dialog._submitted = false;
@@ -70,19 +111,29 @@ Dialog {
         Label {
             width: parent.width
             text: dialog.fieldLabel
+            textFormat: Text.PlainText
             typeRole: "body"
             inkRole: "fg2"
             // RF-003: confirmations have no field, so show the label when it has text.
-            visible: dialog.fieldLabel.length > 0
+            // The field shows it itself.
+            visible: dialog.fieldLabel.length > 0 && !dialog.needsText
             wrapMode: Text.Wrap
             elide: Text.ElideNone
+        }
+
+        ConfirmationPaths {
+            model: dialog.paths
+            visible: count > 0
         }
 
         TextField {
             id: field
             width: parent.width
             label: dialog.fieldLabel
+            helpText: dialog.help
+            secret: dialog.secret
             text: dialog.initialText
+            onTextEdited: errorText = ""
             visible: dialog.needsText
             onAccepted: dialog.submit()
         }

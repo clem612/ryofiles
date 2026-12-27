@@ -35,12 +35,13 @@ func emit(value any, fail *failure) {
 	fmt.Println(string(line))
 }
 
-// main is a tiny dispatcher: check and apply do the work, status and ack
-// move the state handshake. apply is meant to be launched detached by the
-// frontend, because a successful swap reloads the very QML that spawned it.
+// main is a tiny dispatcher: check and apply do the work, info reports the
+// local install type, and status and ack move the state handshake. apply is
+// meant to be launched detached by the frontend, because a successful swap
+// reloads the very QML that spawned it.
 func main() {
 	if len(os.Args) != 2 {
-		fmt.Fprintln(os.Stderr, "usage: ryofiles-updater {check|apply|status|ack}")
+		fmt.Fprintln(os.Stderr, "usage: ryofiles-updater {check|apply|info|status|ack}")
 		os.Exit(2)
 	}
 	command := os.Args[1]
@@ -57,6 +58,12 @@ func main() {
 		return
 	}
 	switch command {
+	case "info":
+		result, fail := runInfo()
+		emit(result, fail)
+		if fail != nil {
+			os.Exit(1)
+		}
 	case "check":
 		result, fail := runCheck(context.Background())
 		emit(result, fail)
@@ -70,7 +77,7 @@ func main() {
 			os.Exit(1)
 		}
 	default:
-		fmt.Fprintln(os.Stderr, "usage: ryofiles-updater {check|apply|status|ack}")
+		fmt.Fprintln(os.Stderr, "usage: ryofiles-updater {check|apply|info|status|ack}")
 		os.Exit(2)
 	}
 }

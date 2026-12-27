@@ -6,6 +6,27 @@
 # an unsafe lock path before flock(1) can follow it.
 set -uo pipefail
 
+# Everything after -- is a folder or file to show. The first launch passes it
+# on in the environment; a later one hands it to the running window instead.
+command=()
+while [ "$#" -gt 0 ] && [ "$1" != -- ]; do command+=("$1"); shift; done
+[ "$#" -gt 0 ] && shift
+
+usage="usage: ryofiles [FOLDER or FILE]
+  Opens a folder, or shows a file in its folder. An open window takes it in.
+  -h, --help    this text
+  --ask VERB    file jobs without a window; ryofiles --ask lists the verbs"
+for word in "$@"; do
+	case "$word" in -h | --help) echo "$usage"; exit 0 ;; esac
+done
+for word in "$@"; do
+	# asking for something this does not know must not put a window on the screen
+	if [ "${word#-}" != "$word" ] && [ ! -e "$word" ]; then
+		printf 'ryofiles: unknown option %s\n%s\n' "$word" "$usage" >&2
+		exit 2
+	fi
+done
+
 runtime="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 if [ ! -d "$runtime" ] || [ ! -O "$runtime" ]; then
 	echo "ryofiles: unsafe lock directory" >&2
@@ -18,5 +39,16 @@ if [ -L "$lock" ] || { [ -e "$lock" ] && [ ! -f "$lock" ]; }; then
 	exit 1
 fi
 
+target=""
+[ -n "${1:-}" ] && target="$(realpath -s -- "$1")"
+export RYOFILES_OPEN="$target"
+
 flock_bin="${RYOKU_FLOCK:-/usr/bin/flock}"
-exec "$flock_bin" -n -o "$lock" "$@"
+"$flock_bin" -n -E 75 -o "$lock" "${command[@]}"
+status=$?
+[ "$status" -eq 75 ] || exit "$status"
+
+said="$("${command[0]}" ipc "${command[@]:1}" call files open "$target")" || exit 1
+# its window is closed and it only lets a job end, 5 seconds at most: then a new one
+[ "$said" = leaving ] && exec "$flock_bin" -w 8 -o "$lock" "${command[@]}"
+ryoku wm act window.summon app-id:ryofiles >/dev/null 2>&1 || true

@@ -11,12 +11,29 @@ import (
 )
 
 func TestParseRequest(t *testing.T) {
-	req, err := parseRequest(`{"id":7,"cmd":"listDir","path":"~/Pictures"}`)
+	req, err := parseRequest(`{"id":7,"cmd":"listDir","path":"~/Pictures","ifOwned":true}`)
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
-	if req.ID != 7 || req.Cmd != "listDir" || req.Path != "~/Pictures" {
+	if req.ID != 7 || req.Cmd != "listDir" || req.Path != "~/Pictures" || !req.IfOwned {
 		t.Fatalf("request = %+v", req)
+	}
+}
+
+func TestParseSearchMaxSizePresence(t *testing.T) {
+	legacy, err := parseRequest(`{"id":1,"cmd":"search","path":"/tmp","maxSize":0}`)
+	if err != nil {
+		t.Fatalf("parse legacy: %v", err)
+	}
+	if legacy.MaxSize != 0 || legacy.MaxSizeSet {
+		t.Fatalf("legacy request = %+v", legacy)
+	}
+	explicit, err := parseRequest(`{"id":2,"cmd":"search","path":"/tmp","maxSize":0,"maxSizeSet":true}`)
+	if err != nil {
+		t.Fatalf("parse explicit: %v", err)
+	}
+	if explicit.MaxSize != 0 || !explicit.MaxSizeSet {
+		t.Fatalf("explicit request = %+v", explicit)
 	}
 }
 

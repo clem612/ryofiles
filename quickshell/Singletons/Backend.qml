@@ -5,17 +5,26 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Ryoku.Ui.Singletons
+import "../lib/prefetch.js" as Prefetch
 import "../lib/protocol.js" as Protocol
+import "../lib/history.js" as History
 
 // The one process bridge to the Go backend. Requests go out as one JSON line
 // each; replies come back on stdout and are matched by id.
 Singleton {
     id: backend
 
-    signal listing(id: int, path: string, entries: var)
-    signal dirChanged(string path, var names, bool listing, bool content)
-    signal failed(code: string, message: string, kind: string)
+    signal listing(id: int, path: string, entries: var, unsupportedNames: double)
+    signal dirChanged(string path, var names, bool listing, bool content, bool lost, double watchId, bool beside)
+    signal devicesChanged()
+    signal failed(code: string, message: string, kind: string, id: int)
     signal started()
+    // a file job of this window: planned, running, done, back or gone
+    signal jobChanged(string job, string state)
+    property var _jobsHeard: ({})
+    signal recovered()
+    signal restartExhausted()
 
     property bool _started: false
     readonly property bool ready: _started && process.running
@@ -27,11 +36,25 @@ Singleton {
     // Shared for the whole session, so a tile that is destroyed by scrolling
     // cannot take the decoded thumbnail with it.
     property var thumbnails: ({})
+    // A per-key revision and a reset epoch make each delivered preview URL
+    // distinct. A regenerated PNG can stay at the same cache path, and Qt's
+    // URL image cache would otherwise keep showing the previous pixels.
+    property var _thumbRevisions: ({})
+    property int _thumbSerial: 0
+    property int _thumbEpoch: 0
+    // FilePreview delegates do not observe the thumbnail map, and a live
+    // refresh can keep identical row metadata, so invalidation is announced
+    // explicitly instead of relying on modelData or thumbKey changes.
+    signal thumbnailInvalidated(string path)
+    signal thumbnailsReset()
+    // What a folder's tiles showed when it was last open. They show it again
+    // until the backend has checked each file, and never after it has said no.
+    property var earlier: ({})
     property var _queue: []
     property int _nextId: 1
-    property string _buffer: ""
-    property int _consumed: 0
     property int _restarts: 0
+    property bool _needsRecovery: false
+    property bool restartStopped: false
 
     Timer {
         id: restartTimer
@@ -43,6 +66,36 @@ Singleton {
         }
     }
 
+    // A backend that stays up for five seconds keeps a fresh retry budget.
+    Timer {
+        id: stableTimer
+        interval: 5000
+        repeat: false
+        onTriggered: {
+            if (backend._started) backend._restarts = 0;
+        }
+    }
+
+    // Quickshell ends its processes at once. What was taken out of an archive to
+    // be read, or written down for a question, has to go first, and a job that is
+    // taken back or done again ends whole: then the backend may close by itself.
+    property bool leaves: false
+    readonly property alias quitting: quitTimer.running
+    function quit() {
+        const job = Object.values(backend._pending).some(pending => pending.cmd === "jobUndo" || pending.cmd === "jobAgain");
+        if (!backend.leaves && !job || !process.running) {
+            Qt.quit();
+            return;
+        }
+        quitTimer.interval = job ? 5000 : 500;
+        quitTimer.start();
+        process.stdinEnabled = false;
+    }
+    Timer {
+        id: quitTimer
+        onTriggered: Qt.quit()
+    }
+
     // Any checkout runs the binary beside quickshell; a deployed app finds it
     // on PATH. Both the old Ryoku app dir and a standalone checkout end here.
     readonly property string _binary: Quickshell.shellDir.endsWith("/quickshell")
@@ -52,12 +105,15 @@ Singleton {
     Process {
         id: process
         command: [backend._binary]
+        // one that is started again goes on with the window's plans
+        environment: ({ RYOFILES_WINDOW: backend.windowToken })
         running: true
         stdinEnabled: true
 
-        stdout: StdioCollector {
-            waitForEnd: false
-            onTextChanged: backend._read(this.text)
+        // One reply per line. A collector would keep every reply of the session
+        // and hand all of it over again on each chunk.
+        stdout: SplitParser {
+            onRead: line => backend._dispatch(line)
         }
         stderr: StdioCollector {
             waitForEnd: false
@@ -65,33 +121,53 @@ Singleton {
         }
         onStarted: {
             backend._started = true;
-            backend._restarts = 0;
-            backend._consumed = 0;
-            backend._buffer = "";
+            stableTimer.restart();
             const queued = backend._queue;
             backend._queue = [];
+            backend._checkAge();
             for (const line of queued)
                 process.write(line + "\n");
             backend.started();
+            if (backend._needsRecovery) {
+                backend._needsRecovery = false;
+                backend.recovered();
+            }
         }
         onExited: (exitCode, exitStatus) => {
             backend._started = false;
-            backend._consumed = 0;
-            backend._buffer = "";
+            if (quitTimer.running) {
+                stableTimer.stop();
+                Qt.quit();
+                return;
+            }
+            if (backend._renewing) {
+                backend._renewing = false;
+                stableTimer.stop();
+                backend._queue = Object.values(backend._pending).map(pending => pending.line);
+                restartTimer.interval = 250;
+                restartTimer.start();
+                return;
+            }
             backend._thumbIds = ({});
+            backend._needsRecovery = true;
+            stableTimer.stop();
             const stranded = backend._pending;
             backend._pending = ({});
             for (const key in stranded) {
                 const pending = stranded[key];
-                if (pending.onFailure) pending.onFailure("Backend exited");
+                if (pending.onFailure) pending.onFailure("Backend exited", "backend_exit", null);
                 if (pending.kind === Protocol.kinds.operation && pending.callback)
                     pending.callback(false, "backend_exit", "Backend exited", null, false, "");
-                backend.failed("backend_exit", "Backend exited", pending.kind);
+                backend.failed("backend_exit", "Backend exited", pending.kind, Number(key));
             }
             console.warn("ryofiles backend exited with", exitCode);
             if (backend._restarts < 3) {
                 backend._restarts++;
+                restartTimer.interval = 250 * Math.pow(2, backend._restarts - 1);
                 restartTimer.start();
+            } else {
+                backend.restartStopped = true;
+                backend.restartExhausted();
             }
         }
     }
@@ -110,16 +186,57 @@ Singleton {
                 Qt.callLater(() => pending.callback(false, "request_too_large", "Request too large", null, false, ""));
                 return false;
             }
-            if (pending.onFailure) pending.onFailure("Request too large");
-            backend.failed("request_too_large", "Request too large", kind);
+            if (kind === Protocol.kinds.listDir || kind === Protocol.kinds.listTrash) {
+                // Let the caller register the returned listing id first.
+                Qt.callLater(() => {
+                    if (pending.onFailure) pending.onFailure("Request too large", "request_too_large");
+                    backend.failed("request_too_large", "Request too large", kind, id);
+                });
+            } else {
+                if (pending.onFailure) pending.onFailure("Request too large", "request_too_large");
+                backend.failed("request_too_large", "Request too large", kind, id);
+            }
             return false;
         }
+        backend._pending[id].line = line;
         if (!backend._started) {
+            // Never replay a mutation after a restart. Answer it now so the
+            // caller hears the cause and the disk stays untouched.
+            if (backend._mutationKind(kind)) {
+                Qt.callLater(() => backend._failUnavailable(id, kind));
+                return true;
+            }
             backend._queue.push(line);
             return true;
         }
         process.write(line + "\n");
         return true;
+    }
+
+    function _mutationKind(kind) {
+        return kind === Protocol.kinds.operation
+            || kind === Protocol.kinds.mountDevice
+            || kind === Protocol.kinds.unmountDevice
+            || kind === Protocol.kinds.ejectDevice
+            || kind === Protocol.kinds.setClipboard
+            || kind === Protocol.kinds.clearClipboard
+            || kind === Protocol.kinds.gitAdd
+            || kind === Protocol.kinds.gitDrop
+            || kind === Protocol.kinds.gitCommit
+            || kind === Protocol.kinds.gitUncommit
+            || kind === Protocol.kinds.gitSwitch
+            || kind === Protocol.kinds.gitBranch
+            || kind === Protocol.kinds.saveText;
+    }
+
+    function _failUnavailable(id, kind) {
+        const pending = backend._pending[id];
+        if (!pending) return;
+        delete backend._pending[id];
+        if (pending.onFailure) pending.onFailure("Backend exited", "backend_exit", null);
+        if (kind === Protocol.kinds.operation && pending.callback)
+            pending.callback(false, "backend_exit", "Backend exited", null, false, "");
+        backend.failed("backend_exit", "Backend exited", kind, id);
     }
 
     // One place for the id, the pending entry and the submit, in that order.
@@ -133,9 +250,11 @@ Singleton {
         return id;
     }
 
-    function listDir(path) {
+    // Who asks for itself hears of it alone; other listings go to listing().
+    // dates: every file comes with the time it changed, for an order by it
+    function listDir(path, callback, onFailure, dates) {
         const clean = path || "";
-        return backend._send(Protocol.kinds.listDir, { path: clean }, { path: clean });
+        return backend._send(Protocol.kinds.listDir, dates ? { path: clean, dates: true } : { path: clean }, { path: clean, callback: callback, onFailure: onFailure });
     }
 
     // Whole disks and partitions are the only rows the sidebar can act on;
@@ -144,19 +263,27 @@ Singleton {
         backend._send(Protocol.kinds.devices, {}, { callback: callback, onFailure: onFailure });
     }
 
-    function mountDevice(device, callback, onFailure) {
-        backend._send(Protocol.kinds.mountDevice, { device: device },
-            { callback: callback, onFailure: onFailure });
+    function _sendDeviceAction(kind, device, expected, callback, onFailure) {
+        if (typeof expected === "function") {
+            onFailure = callback;
+            callback = expected;
+            expected = null;
+        }
+        const fields = { device: device };
+        if (expected) fields.deviceExpected = expected;
+        backend._send(kind, fields, { callback: callback, onFailure: onFailure });
     }
 
-    function unmountDevice(device, callback, onFailure) {
-        backend._send(Protocol.kinds.unmountDevice, { device: device },
-            { callback: callback, onFailure: onFailure });
+    function mountDevice(device, expected, callback, onFailure) {
+        backend._sendDeviceAction(Protocol.kinds.mountDevice, device, expected, callback, onFailure);
     }
 
-    function ejectDevice(device, callback, onFailure) {
-        backend._send(Protocol.kinds.ejectDevice, { device: device },
-            { callback: callback, onFailure: onFailure });
+    function unmountDevice(device, expected, callback, onFailure) {
+        backend._sendDeviceAction(Protocol.kinds.unmountDevice, device, expected, callback, onFailure);
+    }
+
+    function ejectDevice(device, expected, callback, onFailure) {
+        backend._sendDeviceAction(Protocol.kinds.ejectDevice, device, expected, callback, onFailure);
     }
 
     function stat(paths, callback, onFailure) {
@@ -186,6 +313,11 @@ Singleton {
             { callback: callback, onFailure: onFailure });
     }
 
+    // The second folder beside it. "" ends that.
+    function watchBeside(path) {
+        backend._send(Protocol.kinds.watchBeside, { path: path }, {});
+    }
+
     function unwatchDir(callback, onFailure) {
         backend._send(Protocol.kinds.unwatchDir, {},
             { callback: callback, onFailure: onFailure });
@@ -207,8 +339,9 @@ Singleton {
 
     // Recursive sizes for folders, batched like stat. The backend walks the
     // tree and honours cancellation, so this never blocks the request queue.
-    function folderSize(paths, callback) {
-        backend._send(Protocol.kinds.folderSize, { paths: paths }, { callback: callback });
+    function folderSize(paths, callback, onFailure) {
+        backend._send(Protocol.kinds.folderSize, { paths: paths },
+            { callback: callback, onFailure: onFailure });
     }
 
     // Preview metadata for one file: dimensions, duration and EXIF text. A
@@ -219,8 +352,173 @@ Singleton {
             { callback: callback, onFailure: onFailure });
     }
 
-    function setClipboard(mode, paths, callback, onFailure) {
-        backend._send(Protocol.kinds.setClipboard, { mode: mode, paths: paths },
+    // The start of a text file, in coloured pieces. lines is the most to answer
+    // with; 0 asks for all the backend is willing to read.
+    // A file that keeps a key or a password answers as "secret", without its
+    // words, unless the reader asked to see them.
+    function readText(path, lines, callback, onFailure, reveal = false) {
+        backend._send(Protocol.kinds.readText, Object.assign({ path: path, size: lines }, reveal ? { mode: "reveal" } : {}),
+            { callback: callback, onFailure: onFailure });
+    }
+
+    // What is in an archive. Answers with the request, to cancel a long one.
+    function listArchive(path, callback, onFailure) {
+        return backend._send(Protocol.kinds.listArchive, { path: path }, { callback: callback, onFailure: onFailure });
+    }
+
+    // One file of an archive, put where it can be read and not changed.
+    function lookInto(path, name, password, callback, onFailure) {
+        backend.leaves = true;
+        return backend._send(Protocol.kinds.lookInto, Object.assign({ path: path, name: name }, password ? { text: password } : {}),
+            { callback: callback, onFailure: onFailure });
+    }
+
+    // What fills a folder, and which files in it are the same. The second one
+    // reads them, so onPart hears how far it is.
+    function space(path, callback, onFailure) {
+        return backend._send(Protocol.kinds.space, { path: path }, { callback: callback, onFailure: onFailure });
+    }
+    function copies(path, callback, onFailure, onPart) {
+        return backend._send(Protocol.kinds.copies, { path: path }, { callback: callback, onFailure: onFailure, onPart: onPart });
+    }
+
+    // Which of these files are the same byte for byte, under any name.
+    function alike(paths, callback, onFailure) {
+        return backend._send(Protocol.kinds.alike, { paths: paths }, { callback: callback, onFailure: onFailure });
+    }
+
+    // A folder's repository, its branches, what changed in one of its files,
+    // and the things that write. Each of those can answer with programs that wait for
+    // the reader's word; trusted says it was given.
+    signal gitChanged()
+    function gitStatus(path, callback, onFailure) {
+        return backend._send(Protocol.kinds.gitStatus, { path: path }, { callback: callback, onFailure: onFailure });
+    }
+    function gitBranches(path, callback, onFailure) {
+        return backend._send(Protocol.kinds.gitBranches, { path: path }, { callback: callback, onFailure: onFailure });
+    }
+    function gitDiff(path, names, fresh, callback, onFailure) {
+        return backend._send(Protocol.kinds.gitDiff, Object.assign({ path: path, paths: names }, fresh ? { mode: "new" } : {}),
+            { callback: callback, onFailure: onFailure });
+    }
+    function gitWrite(kind, path, fields, trusted, callback, onFailure) {
+        return backend._send(Protocol.kinds[kind], Object.assign({ path: path }, fields, trusted ? { mode: "trust" } : {}),
+            { callback: callback, onFailure: onFailure });
+    }
+
+    // A whole file to write in, and the way back to the disk. stamp names the
+    // version that was opened; force writes over another one.
+    function editText(path, callback, onFailure, reveal = false) {
+        backend._send(Protocol.kinds.editText, Object.assign({ path: path }, reveal ? { mode: "reveal" } : {}),
+            { callback: callback, onFailure: onFailure });
+    }
+    function saveText(path, text, stamp, force, callback, onFailure) {
+        backend._send(Protocol.kinds.saveText, Object.assign({ path: path, text: text, stamp: stamp }, force ? { mode: "force" } : {}),
+            { callback: callback, onFailure: onFailure });
+    }
+    // The colours of some lines of a text as it is being written.
+    function inkText(path, text, from, count, callback) {
+        backend._send(Protocol.kinds.inkText, { path: path, text: text, from: from, size: count },
+            { callback: callback, onFailure: () => {} });
+    }
+
+    // What a folder holds, for its icon. A folder that cannot be looked into
+    // keeps a plain one, so a failure is no news.
+    function peekFolder(path, callback) {
+        backend._glance("peek|" + path, callback, done => backend._send(Protocol.kinds.peekFolder,
+            { path: path }, { callback: done, onFailure: () => done(null) }));
+    }
+
+    // The first lines of a text file, for its tile.
+    function firstLines(path, callback) {
+        backend._glance("text|" + path, callback, done => backend.readText(path, 24, done, () => done(null)));
+    }
+
+    // The shapes of pictures, from their headers, kept for the session: a file
+    // that changes only looks a little trimmed until the folder opens again.
+    property var shapes: ({})
+    readonly property int shapesBatch: 256
+    function pictureShapes(paths, callback) {
+        backend._send(Protocol.kinds.shapes, { paths: paths }, {
+            callback: result => {
+                for (const shape of result.shapes) backend.shapes[shape.path] = shape;
+                callback();
+            },
+            onFailure: () => callback()
+        });
+    }
+
+    // What Home says about a folder: its disk, and what lies there unused.
+    function overview(path, callback) {
+        backend._send(Protocol.kinds.overview, { path: path }, { callback: callback, onFailure: () => callback(null) });
+    }
+
+    // One answer for every tile that asks, kept as long as the previews are.
+    property var _glances: ({})
+    function _glance(key, callback, ask) {
+        const known = backend._glances[key];
+        if (known && !known.waiting) return callback(known.answer);
+        if (known) return known.waiting.push(callback);
+        const entry = { waiting: [callback], answer: null };
+        backend._glances[key] = entry;
+        ask(answer => {
+            const waiting = entry.waiting;
+            entry.waiting = null;
+            entry.answer = answer;
+            for (const tell of waiting) tell(answer);
+        });
+    }
+
+    // What looks out of a folder: { peek, prints: [{ path, kind, file }] }. A card
+    // without a file has no picture. The last one stays, so a folder that closes
+    // has its cards at once.
+    // ponytail: one small entry for each folder ever seen; drop the oldest if it matters
+    property var covers: ({})
+    signal covered(string path)
+    // Folders may hold something else by now: every card on screen asks again.
+    signal reopened()
+    function lookAgain() {
+        // a list of the keys: for-in loses its place in an object that is deleted from
+        for (const key of Object.keys(backend._glances)) if (key.startsWith("peek|") && !backend._glances[key].waiting) delete backend._glances[key];
+        backend.reopened();
+    }
+    function cover(path, callback) {
+        backend.peekFolder(path, peek => {
+            if (!peek) return callback(null);
+            const prints = peek.cards.map(card => ({ path: card.path, kind: card.kind, file: "" }));
+            const drawn = prints.filter(print => Prefetch.eligible(print.kind, print.path));
+            let left = drawn.length, dropped = false;
+            const tell = () => {
+                if (dropped) return callback(undefined);
+                backend.covers[path] = { peek: peek, prints: prints };
+                callback(backend.covers[path]);
+                backend.covered(path);
+            };
+            if (!left) return tell();
+            for (const print of drawn) backend.thumbnail(print.path, 128, 1, file => {
+                print.file = file || "";
+                if (file === undefined) dropped = true;
+                if (--left === 0) tell();
+            });
+        });
+    }
+
+    // How many pixels of the screen one of ours covers. Previews are made for
+    // the screen, so they stay sharp on a dense one.
+    property real pixelRatio: 1
+    onPixelRatioChanged: backend.resetThumbnails()
+    // Above previewMost it is a whole window full, and counted in its pixels already.
+    readonly property int previewMost: 1024
+    readonly property int viewMost: 4096
+    function pixels(size) {
+        return size > backend.previewMost ? Math.min(backend.viewMost, size)
+            : Math.min(backend.previewMost, Math.ceil(size * backend.pixelRatio / 32) * 32);
+    }
+
+    function setClipboard(mode, paths, callback, onFailure, ifOwned) {
+        const fields = { mode: mode, paths: paths };
+        if (ifOwned) fields.ifOwned = true;
+        backend._send(Protocol.kinds.setClipboard, fields,
             { callback: callback, onFailure: onFailure });
     }
 
@@ -229,8 +527,9 @@ Singleton {
             { callback: callback, onFailure: onFailure });
     }
 
-    function clearClipboard(callback, onFailure) {
-        backend._send(Protocol.kinds.clearClipboard, {},
+    function clearClipboard(callback, onFailure, ifOwned) {
+        const fields = ifOwned ? { ifOwned: true } : {};
+        backend._send(Protocol.kinds.clearClipboard, fields,
             { callback: callback, onFailure: onFailure });
     }
 
@@ -238,6 +537,44 @@ Singleton {
     // avoids asking twice for the same path and size in one session.
     function thumbnailKey(path, size) {
         return path + "|" + size;
+    }
+
+    function _thumbVersionForKey(key) {
+        return String(backend._thumbEpoch) + "." + String(backend._thumbRevisions[key] || 0);
+    }
+
+    function thumbnailVersion(path, size) {
+        if (!path || size <= 0) return "";
+        return backend._thumbVersionForKey(backend.thumbnailKey(path, size));
+    }
+
+    function _thumbKeyMatchesPath(key, path) {
+        if (typeof key !== "string" || typeof path !== "string" || path === "") return false;
+        const prefix = path + "|";
+        if (!key.startsWith(prefix)) return false;
+        const rest = key.slice(prefix.length);
+        return rest.length > 0 && /^[0-9]+$/.test(rest);
+    }
+
+    function _bumpThumbRevision(key) {
+        backend._thumbSerial++;
+        backend._thumbRevisions[key] = backend._thumbSerial;
+    }
+
+    // Drop one cached preview and cancel its in-flight request, then move the
+    // revision so the next request cannot be served by Qt's old URL entry.
+    function _invalidateThumbKey(key) {
+        backend._bumpThumbRevision(key);
+        delete backend.thumbnails[key];
+        const id = backend._thumbIds[key];
+        if (!id) return;
+        delete backend._thumbIds[key];
+        const pending = backend._pending[id];
+        if (pending) {
+            delete backend._pending[id];
+            backend._send(Protocol.kinds.cancel, { cancelId: id });
+            if (pending.callbacks) backend._dropped(pending.callbacks);
+        }
     }
 
     // A prefetch pass asks these before it queues work, so a row that is
@@ -250,34 +587,53 @@ Singleton {
         return !!backend._thumbIds[backend.thumbnailKey(path, size)];
     }
 
+    // A file under another name is the same picture: it shows until it is asked anew.
+    function carry(from, to) {
+        const prefix = from + "|";
+        for (const made of [backend.earlier, backend.thumbnails]) for (const key in made)
+            if (made[key] && key.startsWith(prefix)) backend.earlier[to + "|" + key.slice(prefix.length)] = made[key];
+    }
+
+    // The largest picture there is of a file, to show until the right one is made.
+    function largest(path) {
+        const prefix = path + "|";
+        let size = 0, file = "";
+        for (const made of [backend.earlier, backend.thumbnails]) for (const key in made) {
+            if (!key.startsWith(prefix) || !made[key]) continue;
+            const has = Number(key.slice(prefix.length));
+            if (has >= size) { size = has; file = made[key]; }
+        }
+        return file;
+    }
+
     // Returns true only when a new request was sent, so a delegate that
     // merely joined a view-driven prefetch does not cancel it later.
     function thumbnail(path, size, priority, callback) {
         const key = backend.thumbnailKey(path, size);
         const cached = backend.thumbnails[key];
         if (cached) {
-            if (callback) callback(cached);
+            if (callback) callback(cached, backend._thumbVersionForKey(key));
             return false;
         }
-        // A visible request may promote a queued prefetch job. Any other
-        // request for a key that is already pending is a duplicate: its
-        // callback joins the entry so every waiter hears the same reply.
         const existingId = backend._thumbIds[key];
-        if (existingId) {
-            const existing = backend._pending[existingId];
-            if (existing && (existing.priority || 0) <= (priority || 0)) {
-                if (callback) {
-                    if (!existing.callbacks) existing.callbacks = [];
-                    existing.callbacks.push(callback);
-                }
-                return false;
-            }
+        const existing = existingId ? backend._pending[existingId] : null;
+        if (existing && (existing.priority || 0) <= (priority || 0)) {
+            if (callback) existing.callbacks.push(callback);
+            return false;
         }
-        const callbacks = callback ? [callback] : [];
+
+        // A visible request can overtake a prefetch for the same thumbnail.
+        // Move its listeners with it, including Home's folder covers. Only
+        // the new owner can complete them or publish the image.
+        const callbacks = existing ? existing.callbacks : [];
+        if (callback) callbacks.push(callback);
         const id = backend._send(Protocol.kinds.thumbnail,
-            { path: path, size: size, priority: priority || 0 },
+            { path: path, size: backend.pixels(size), priority: priority || 0 },
             { path: key, callbacks: callbacks, priority: priority || 0 });
-        if (backend._pending[id]) backend._thumbIds[key] = id;
+        if (backend._pending[id]) {
+            if (existing) existing.callbacks = [];
+            backend._thumbIds[key] = id;
+        }
         return true;
     }
 
@@ -288,60 +644,158 @@ Singleton {
         const id = backend._thumbIds[key];
         if (!id) return;
         delete backend._thumbIds[key];
-        if (backend._pending[id]) {
+        const pending = backend._pending[id];
+        if (pending) {
             delete backend._pending[id];
             backend._send(Protocol.kinds.cancel, { cancelId: id });
+            backend._dropped(pending.callbacks);
         }
     }
 
     // A cached file can be pruned while the app is open. Drop the stale path
     // so the next request goes to the backend and gets a fresh render.
     function forgetThumbnail(path, size) {
-        const key = backend.thumbnailKey(path, size);
-        if (!path || !backend.thumbnails[key]) return;
-        delete backend.thumbnails[key];
+        if (!path || size <= 0) return;
+        backend._invalidateThumbKey(backend.thumbnailKey(path, size));
+        backend.thumbnailInvalidated(path);
     }
 
-    // Drop every cached size for one source path after a manual refresh.
-    function forgetThumbnailsForPath(path) {
+    // Drop every cached size for one source path, and its first lines, after a
+    // manual refresh or a change on the disk.
+    function forgetThumbnailsForPath(path, filesRemoved = false) {
         if (!path) return;
-        const prefix = path + "|";
+        delete backend._glances["text|" + path];
+        const affected = [];
         const next = ({});
+        const old = ({});
         for (const key in backend.thumbnails) {
-            if (!key.startsWith(prefix)) next[key] = backend.thumbnails[key];
+            if (backend._thumbKeyMatchesPath(key, path)) {
+                if (affected.indexOf(key) < 0) affected.push(key);
+                old[key] = backend.thumbnails[key];
+            } else {
+                next[key] = backend.thumbnails[key];
+            }
+        }
+        for (const key in backend._thumbIds) {
+            if (backend._thumbKeyMatchesPath(key, path) && affected.indexOf(key) < 0)
+                affected.push(key);
         }
         backend.thumbnails = next;
+        // Keep a stand-in during a live edit. A successful cache refresh
+        // has already unlinked every size, including older stand-ins.
+        if (filesRemoved) {
+            const kept = ({});
+            for (const key in backend.earlier)
+                if (!backend._thumbKeyMatchesPath(key, path)) kept[key] = backend.earlier[key];
+            backend.earlier = kept;
+        } else if (Object.keys(old).length) {
+            backend.earlier = Object.assign({}, backend.earlier, old);
+        }
+        for (let i = 0; i < affected.length; i++)
+            backend._invalidateThumbKey(affected[i]);
+        backend.thumbnailInvalidated(path);
+    }
+    // Files of the open folder have something else in them: { path: true }, or
+    // nothing for all of them. Who shows one asks again.
+    signal changed(var paths)
+    property var _written: ({})
+    function noteWritten(path) {
+        backend.forgetThumbnailsForPath(path);
+        backend._written[path] = true;
+        written.restart();
+    }
+    Timer {
+        id: written
+        // a file that is still being written is not read over and over
+        interval: 300
+        onTriggered: {
+            const paths = backend._written;
+            backend._written = ({});
+            for (const path in paths) backend.forgetThumbnailsForPath(path);
+            backend.changed(paths);
+        }
+    }
+
+    // undefined: not refused, only dropped. Who is still on screen asks again.
+    function _dropped(waiting) { if (waiting) Qt.callLater(() => { for (const tell of waiting) tell(undefined); }); }
+
+    function _cancelAllThumbRequests() {
+        const waiting = [];
+        let any = false;
+        for (const key of Object.keys(backend._pending)) {
+            const pending = backend._pending[key];
+            if (pending.kind !== Protocol.kinds.thumbnail) continue;
+            if (pending.callbacks) waiting.push(...pending.callbacks);
+            delete backend._pending[key];
+            any = true;
+        }
+        backend._thumbIds = ({});
+        if (!any) return;
+        backend._send(Protocol.kinds.cancel, { cancelKind: "thumbnail" });
+        backend._dropped(waiting);
     }
 
     // Leaving a folder kills decoders that are still running for it. One bulk
     // request replaces one cancel line per tile, and the backend drains its
     // queue as well as cancelling the active jobs.
     function cancelThumbnails() {
-        const ids = [];
-        for (const key in backend._pending) {
-            if (backend._pending[key].kind === Protocol.kinds.thumbnail) ids.push(Number(key));
-        }
-        if (ids.length === 0) return;
-        for (const id of ids) delete backend._pending[id];
-        backend._thumbIds = ({});
-        backend._send(Protocol.kinds.cancel, { cancelKind: "thumbnail" });
+        backend._cancelAllThumbRequests();
     }
 
     // Issue #9: a source edited outside the app must not keep its old preview
     // for the rest of the session. The map keys carry no file state, so
     // leaving a folder drops the resolved entries. Returning re-asks the
     // backend: unchanged files come back from its validated cache without a
-    // decode, and an edited one is served under a new entry name, which also
-    // gets past Qt's per-URL image cache.
-    function resetThumbnails() {
+    // decode, an edited one is served under a new entry name, and the bumped
+    // epoch also gets past Qt's per-URL image cache when a cache entry was
+    // regenerated at the same path.
+    function resetThumbnails(cacheCleared = false) {
+        backend._cancelAllThumbRequests();
+        backend._thumbEpoch++;
+        // Navigation can reuse older images. Clearing the disk cache removes them.
+        if (cacheCleared) {
+            backend.earlier = ({});
+        } else {
+            const old = Object.keys(backend.earlier).length < 4000 ? backend.earlier : {};
+            backend.earlier = Object.assign({}, old, backend.thumbnails);
+        }
         backend.thumbnails = ({});
+        backend._glances = ({});
+        backend.thumbnailsReset();
     }
 
     // A write operation. The callback receives (ok, code, message) so the
-    // caller can close a dialog or show the failure.
-    function operation(cmd, fields, callback) {
+    // caller can close a dialog or show the failure. onPart hears how far a
+    // long one is, from 0 to 1.
+    function operation(cmd, fields, callback, onPart) {
         const request = Object.assign({ cmd: cmd }, fields);
-        backend._send(Protocol.kinds.operation, request, { callback: callback });
+        if (History.recordsCommand(cmd)) request.recordHistory = true;
+        if (cmd === "history") {
+            request.cmd = "history";
+            request.historyCmd = fields.historyCmd;
+        }
+        return backend._send(Protocol.kinds.operation, request, { cmd: cmd, callback: callback, onPart: onPart || null });
+    }
+
+    // Ask a running operation to stop. Unlike cancel, its callback still runs:
+    // the reply says whether it finished first.
+    function stop(id) {
+        if (backend._pending[id])
+            backend._send(Protocol.kinds.cancel, { cancelId: id });
+    }
+
+    // Hold a running operation, or let it go on. An older backend does not know
+    // either: then nothing can be paused, and nobody is told of an error.
+    property bool canPause: true
+    function pause(id, callback) { backend._hold(Protocol.kinds.pause, id, callback); }
+    function resume(id, callback) { backend._hold(Protocol.kinds.resume, id, callback); }
+    function _hold(kind, id, callback) {
+        if (!backend.canPause || !backend._pending[id]) return;
+        backend._send(kind, { cancelId: id }, { callback: result => callback && callback(result.paused === true || result.resumed === true),
+            onFailure: (message, code) => {
+                if (code === Protocol.codes.unknownCommand) backend.canPause = false;
+                if (callback) callback(false);
+            } });
     }
 
     // A deliberate restart after an update swapped the binary. The exit
@@ -350,24 +804,47 @@ Singleton {
     // against the restart budget.
     function restart() {
         backend._restarts = 0;
+        backend.restartStopped = false;
         process.running = false;
     }
 
-    function ping() {
-        backend._send(Protocol.kinds.ping, {});
+    // The user asked to try again after the automatic restart budget ran out.
+    function retryRestart() {
+        if (!backend.restartStopped) return;
+        backend.restartStopped = false;
+        backend._restarts = 0;
+        restartTimer.stop();
+        process.running = false;
+        Qt.callLater(() => process.running = true);
     }
 
-    // StdioCollector keeps the whole stream, so consume only the new slice.
-    function _read(text) {
-        backend._buffer += text.slice(backend._consumed);
-        backend._consumed = text.length;
+    // An update can put new files under a window that is open, whose backend is
+    // then the older one and does not know what it is asked. Start the new one,
+    // once, and ask it everything that waits. Work on files is never cut short
+    // or asked for twice, so while some runs this has to wait.
+    property bool _renewed: false
+    property bool _renewing: false
+    function _renew() {
+        if (backend._renewing) return true;
+        if (backend._renewed || Object.values(backend._pending).some(pending => pending.kind === Protocol.kinds.operation)) return false;
+        console.warn("ryofiles backend is older than the window, starting it again");
+        backend._renewed = true;
+        backend._renewing = true;
+        backend.restart();
+        return true;
+    }
 
-        let newline;
-        while ((newline = backend._buffer.indexOf("\n")) >= 0) {
-            const line = backend._buffer.slice(0, newline);
-            backend._buffer = backend._buffer.slice(newline + 1);
-            backend._dispatch(line);
-        }
+    // Starting it again did not help: the program on the disk is the old one.
+    property bool outdated: false
+    // what `files context` answers in "window", so a plan finds its way back
+    property string windowToken: ""
+    readonly property string outdatedText: I18n.tr("Ryofiles is only partly updated: its helper program is older than this window. Update Ryofiles, or start a source copy with run.sh")
+    function _checkAge() {
+        backend._send(Protocol.kinds.ping, {}, { callback: result => {
+            backend.outdated = result.api < Protocol.apiVersion && !backend._renew();
+            backend.canPause = result.api >= 5;
+            backend.windowToken = result.window || "";
+        } });
     }
 
     // Only the request that still owns the key may clear it.
@@ -379,43 +856,85 @@ Singleton {
     function _dispatch(line) {
         const reply = Protocol.parseLine(line);
         if (!reply) return;
+        // A successful reply proves the running backend is healthy again, so
+        // the restart budget starts fresh. Output drained after an exit must
+        // not clear a stopped state.
+        if (backend._started && reply.id !== 0 && reply.ok) {
+            backend._restarts = 0;
+            backend.restartStopped = false;
+        }
         // Id 0 is a protocol notice or an unsolicited event. Neither has a
         // pending request and must never retire one by id lookup.
         if (reply.id === 0) {
             if (reply.event === "dirChanged") {
-                backend.dirChanged(reply.path, reply.names, reply.listing, reply.content);
+                backend.dirChanged(reply.path, reply.names, reply.listing, reply.content, reply.lost, reply.watchId, reply.beside);
                 return;
             }
-            backend.failed(reply.code, reply.error, "protocol");
+            if (reply.event === "gitChanged") {
+                backend.gitChanged();
+                return;
+            }
+            if (reply.event === "job") {
+                // of the plans from before a restart, those nobody listened to are news
+                if (reply.old && backend._jobsHeard[reply.job]) return;
+                backend._jobsHeard[reply.job] = true;
+                backend.jobChanged(reply.job, reply.state);
+                return;
+            }
+            if (reply.event === "progress") {
+                const running = backend._pending[reply.request];
+                if (running && running.onPart) running.onPart(reply.part, reply.done, reply.total, reply.phase);
+                return;
+            }
+            if (reply.event === "devicesChanged") {
+                backend.devicesChanged();
+                return;
+            }
+            backend.failed(reply.code, reply.error, "protocol", 0);
             return;
         }
 
         const pending = backend._pending[reply.id];
+        const holding = pending && (pending.kind === Protocol.kinds.pause || pending.kind === Protocol.kinds.resume);
+        if (pending && reply.code === Protocol.codes.unknownCommand && !holding) {
+            if (backend._renew()) return;
+            backend.outdated = true;
+            reply.error = backend.outdatedText;
+        }
         const pendingKind = pending ? pending.kind : "unknown";
         delete backend._pending[reply.id];
 
         if (!reply.ok) {
-            if (pending && pending.onFailure) pending.onFailure(reply.error, reply.code);
-            if (pendingKind === Protocol.kinds.cancel) return;
+            let errorResult = null;
+            if (reply.result !== undefined) {
+                const validator = Protocol.validatorFor(pendingKind);
+                if (validator) errorResult = validator(reply.result);
+            }
+            if (pending && pending.onFailure) pending.onFailure(reply.error, reply.code, errorResult);
+            if (holding || pendingKind === Protocol.kinds.cancel || pendingKind === Protocol.kinds.listDir && pending.callback) return;
             if (pendingKind === Protocol.kinds.thumbnail)
                 backend._clearThumbId(pending, reply.id);
+            // a tile that waits learns there is no picture
+            if (pending && pending.callbacks) for (const callback of pending.callbacks) callback("");
             if (pending && pendingKind === Protocol.kinds.operation) {
-                if (pending.callback) pending.callback(false, reply.code, reply.error, null, false, "");
+                const transfer = pending.cmd === "copy" || pending.cmd === "move";
+                const details = transfer ? Protocol.validateTransferDetails(reply.result) : reply.result;
+                if (pending.callback) pending.callback(false, reply.code, reply.error, details, false, "");
                 return;
             }
             if (pending)
-                backend.failed(reply.code || "backend_error", reply.error || "Backend error", pendingKind);
+                backend.failed(reply.code || "backend_error", reply.error || "Backend error", pendingKind, reply.id);
             return;
         }
         if (!pending) return;
 
         if (pendingKind === Protocol.kinds.operation) {
             if (pending.callback)
-                pending.callback(true, "", "", reply.result, reply.crossDevice, reply.source);
+                pending.callback(true, "", "", reply.result, reply.crossDevice, reply.source, reply);
             return;
         }
 
-        if (pendingKind === Protocol.kinds.ping || pendingKind === Protocol.kinds.cancel) {
+        if (pendingKind === Protocol.kinds.cancel) {
             if (pending.callback) pending.callback(reply.ok);
             return;
         }
@@ -424,24 +943,28 @@ Singleton {
         // name in protocol.js and a validator, not a new branch here.
         const validator = Protocol.validatorFor(pendingKind);
         if (!validator) {
-            backend.failed("bad_result", "Unknown reply kind " + pendingKind, pendingKind);
+            backend.failed("bad_result", "Unknown reply kind " + pendingKind, pendingKind, reply.id);
             return;
         }
         const result = validator(reply.result);
         if (!result) {
             if (pending.onFailure) pending.onFailure("Invalid metadata from backend");
-            backend.failed("bad_result", "Invalid " + pendingKind + " from backend", pendingKind);
+            backend.failed("bad_result", "Invalid " + pendingKind + " from backend", pendingKind, reply.id);
             return;
         }
 
         if (pendingKind === Protocol.kinds.thumbnail) {
             // An older prefetch reply may arrive after a visible request has
-            // replaced the key. Only the owner clears the map entry.
+            // replaced the key. Only the owner may publish the result.
+            const owned = backend._thumbIds[pending.path] === reply.id;
             backend._clearThumbId(pending, reply.id);
+            if (!owned) return;
+            backend._bumpThumbRevision(pending.path);
             backend.thumbnails[pending.path] = result.file;
+            const version = backend._thumbVersionForKey(pending.path);
             const callbacks = pending.callbacks;
             if (callbacks) {
-                for (const callback of callbacks) callback(result.file);
+                for (const callback of callbacks) callback(result.file, version);
             }
             return;
         }
@@ -458,7 +981,8 @@ Singleton {
             return;
         }
         if (pendingKind === Protocol.kinds.listDir || pendingKind === Protocol.kinds.listTrash) {
-            backend.listing(reply.id, result.path || pending.path, result.entries);
+            if (pending.callback) pending.callback(result.path || pending.path, result.entries);
+            else backend.listing(reply.id, result.path || pending.path, result.entries, result.unsupportedNames);
             return;
         }
         if (pending.callback) pending.callback(result);

@@ -17,9 +17,9 @@ ShellRoot {
         }
 
         TestCase {
-            when: main.usingBackend && main.files.length >= 4
-            property var searchButton
+            when: main.usingBackend && main.files.length >= 5
             property var searchBar
+            property var answer
             property var searchField
             property var filterButton
             property var closeButton
@@ -41,7 +41,7 @@ ShellRoot {
             }
 
             function relativeNames() {
-                return main.searchResults.map(file => file.displayName);
+                return main.searchResults.map(file => file.relative || file.name);
             }
 
             function waitSearch(count) {
@@ -51,10 +51,17 @@ ShellRoot {
 
             function waitRestored() {
                 tryVerify(() => !main.searchActive && !main.searchPending
-                    && main.filteredFiles.length === 4);
+                    && main.filteredFiles.length === 5);
+            }
+
+            // the filters and the scope lie in the answer the bar grows into
+            function ask() {
+                if (!main.asking) mouseClick(searchField);
+                tryVerify(() => main.asking && answer.settled > 0.99);
             }
 
             function openFilter() {
+                ask();
                 mouseClick(filterButton);
                 tryCompare(filterPopup, "opened", true);
             }
@@ -71,13 +78,13 @@ ShellRoot {
             function commitQuery(text) {
                 searchField.forceActiveFocus();
                 searchField.text = text;
-                keyClick(Qt.Key_Return);
+                keyClick(Qt.Key_Down);
             }
 
             function test_search() {
-                searchButton = findChild(main, "searchButton");
                 searchBar = findChild(main, "searchBar");
                 searchField = findChild(main, "searchField");
+                answer = findChild(main, "answer");
                 filterButton = findChild(main, "searchFilterButton");
                 closeButton = findChild(main, "searchCloseButton");
                 filterPopup = findChild(main, "searchFilterPopup");
@@ -93,27 +100,18 @@ ShellRoot {
                 everywhereButton = scope ? scope.contentItem.children.find(child => child.text === "Everywhere") : null;
                 viewMenu = findChild(main, "viewMenu");
                 viewMenuItems = findChild(main, "viewMenuItems");
-                verify(searchButton && searchBar && searchField && filterButton
+                verify(searchBar && answer && searchField && filterButton
                     && closeButton && filterPopup && contentField && minField && maxField
                     && typePicker && datePicker && sidebar && filePane && hereButton
                     && everywhereButton && viewMenu && viewMenuItems);
                 const root = main.currentPath;
 
-                // 1. The search button replaced the sort button, the sidebar
-                //    has no search field, and its rows start at the top.
+                // 1. The bar rests at the foot of the window, over the files.
                 verify(!main.searchActive);
                 verify(!main.searchBarOpen);
-                verify(!searchBar.visible);
-                compare(filePane.y, 0);
-                verify(sidebar.searchField === undefined);
-                verify(sidebar.searchText === undefined);
-                tryVerify(() => sidebar.rows.some(row => row.path === "~/Documents"));
-                const firstGroup = sidebar.rows.find(row => row.depth === 0);
-                verify(firstGroup.row.mapToItem(sidebar, 0, 0).y < 12,
-                       "sidebar tree should start at the top without a head");
-                const docsRow = sidebar.rows.find(row => row.path === "~/Documents").row;
-                verify(docsRow.mapToItem(sidebar, 0, 0).y < 100,
-                       "sidebar rows should fill the old head space");
+                verify(searchBar.visible);
+                const slim = searchBar.height;
+                verify(slim < 40, "the bar is slim at rest: " + slim);
                 compare(main.everywhereRoot, "/");
                 compare(main.searchRootFor("everywhere"), "/");
                 compare(main.searchRootFor("here"), root);
@@ -126,20 +124,16 @@ ShellRoot {
                 verify(searchIndex >= 0, "missing Search files menu item");
                 viewMenuItems.triggered(searchIndex);
                 tryCompare(viewMenu, "visible", false);
-                tryVerify(() => main.searchBarOpen && searchBar.visible);
+                tryVerify(() => main.searchBarOpen);
                 mouseClick(closeButton);
-                tryVerify(() => !main.searchBarOpen && !searchBar.visible);
+                tryVerify(() => !main.searchBarOpen);
                 waitRestored();
 
-                // 2. The toolbar button opens the bar above the file list pane.
-                mouseClick(searchButton);
-                tryVerify(() => main.searchBarOpen && searchBar.visible);
+                // 2. A click in the bar is all it takes; it grows into its answer.
+                mouseClick(searchField);
+                tryVerify(() => main.searchBarOpen);
                 tryVerify(() => searchField.activeFocus);
-                verify(filePane.y > 0);
-                compare(searchBar.mapToItem(main, 0, 0).x, filePane.mapToItem(main, 0, 0).x);
-                compare(searchBar.width, filePane.width);
-                verify(searchBar.implicitHeight > searchField.height,
-                       "scope row should sit under the search field");
+                tryVerify(() => answer.visible && answer.height > 3 * slim && answer.width > 500);
 
                 // 3. Live search waits for the debounce, then finds matches
                 //    recursively with relative names and updates the status.
@@ -151,19 +145,22 @@ ShellRoot {
                 verify(names().includes("report-deep.md"));
                 verify(relativeNames().includes("sub/report-deep.md"));
                 compare(main.searchRoot, root);
-                compare(main.statusText, "2 results");
+                verify(!main.showsResults, "the sheet keeps its files while the reader types");
+                tryCompare(main.shownFiles, "length", 5);
+                tryVerify(() => findChild(answer, "hit-1") !== null);
 
-                // 4. Enter commits immediately and moves focus to the listing.
+                // 4. Down commits immediately, puts the results on the sheet and
+                //    moves focus to them.
                 commitQuery("notes");
                 waitSearch(1);
                 compare(names()[0], "notes.txt");
                 tryVerify(() => filePane.activeFocus);
+                verify(main.showsResults);
+                compare(main.statusText, "1 result");
 
-                // 5. Clearing the query and committing restores the folder
-                //    listing while the bar stays open.
+                // 5. Clearing the query and committing restores the folder.
                 commitQuery("");
                 waitRestored();
-                verify(main.searchBarOpen && searchBar.visible);
                 compare(main.searchText, "");
 
                 // 6. Filter popup: type, content, size validation and hidden files.
@@ -208,6 +205,28 @@ ShellRoot {
                 waitSearch(1);
                 closeFilter();
 
+                // Explicit zero maximum returns only empty files.
+                commitQuery("");
+                waitRestored();
+                openFilter();
+                maxField.text = "0";
+                filterPopup.applyNow();
+                waitSearch(1);
+                compare(names()[0], "blank.txt");
+                compare(main.searchFilters.maxSize, "0");
+                compare(searchBar.activeFilterCount, 1);
+                compare(searchBar.chips[0].key, "max");
+                verify(searchBar.chips[0].label.indexOf("Max 0") >= 0);
+                minField.text = "1";
+                filterPopup.applyNow();
+                verify(filterPopup.failure.length > 0);
+                compare(main.searchFilters.maxSize, "0");
+                compare(main.searchResults.length, 1);
+                filterPopup.clearFilters();
+                compare(filterPopup.failure, "");
+                waitRestored();
+                closeFilter();
+
                 commitQuery("report-hidden");
                 waitSearch(0);
                 main.toggleHiddenFiles();
@@ -227,9 +246,11 @@ ShellRoot {
                 commitQuery("report");
                 waitSearch(2);
                 verify(!names().includes("report-other.txt"));
+                ask();
                 mouseClick(everywhereButton);
                 tryCompare(main, "searchScope", "everywhere");
                 compare(Config.searchScope, "everywhere");
+                verify(main.asking && searchField.activeFocus, "the answer stays and the reader can type on");
                 waitSearch(3);
                 verify(names().includes("report-other.txt"));
                 verify(relativeNames().includes("Other/report-other.txt"));
@@ -243,27 +264,26 @@ ShellRoot {
 
                 // 8. The close button hides the bar and restores the folder.
                 mouseClick(closeButton);
-                tryVerify(() => !main.searchBarOpen && !searchBar.visible && !main.searchActive);
+                tryVerify(() => !main.searchBarOpen && !main.searchActive);
                 compare(main.searchText, "");
                 compare(main.searchFilters.type, "any");
                 waitRestored();
-                compare(filePane.y, 0);
 
                 // 9. Escape clears the text first, then a second Escape closes the bar.
-                mouseClick(searchButton);
+                mouseClick(searchField);
                 tryVerify(() => searchField.activeFocus);
                 searchField.forceActiveFocus();
                 typeText(searchField, "report");
                 waitSearch(2);
                 keyClick(Qt.Key_Escape);
                 waitRestored();
-                verify(main.searchBarOpen && searchBar.visible);
+                verify(main.searchBarOpen);
                 compare(main.searchText, "");
                 keyClick(Qt.Key_Escape);
-                tryVerify(() => !main.searchBarOpen && !searchBar.visible);
+                tryVerify(() => !main.searchBarOpen);
 
                 // 10. Search bar and results belong to their tab.
-                mouseClick(searchButton);
+                mouseClick(searchField);
                 tryVerify(() => searchField.activeFocus);
                 commitQuery("report");
                 waitSearch(2);
@@ -272,13 +292,53 @@ ShellRoot {
                 compare(main.tabs.find(tab => tab.id === tabId).searchBarOpen, true);
                 main.newTab();
                 tryVerify(() => !main.searchActive && !main.searchBarOpen
-                    && main.searchText === "" && !searchBar.visible);
+                    && main.searchText === "");
                 main.selectTab(tabId);
                 tryVerify(() => main.searchActive && !main.searchPending
-                    && main.searchResults.length === 2 && main.searchBarOpen
-                    && searchBar.visible);
+                    && main.searchResults.length === 2 && main.searchBarOpen);
                 compare(main.searchText, "report");
                 verify(names().includes("report.txt"));
+
+                // 10b. Words that say what is meant are read as such, and Enter
+                //      opens the first hit.
+                ask();
+                searchField.text = "all folders";
+                waitSearch(1);
+                compare(names()[0], "sub");
+                compare(main.asked.chips.map(chip => chip.kind), ["type"]);
+                searchField.text = "sub";
+                keyClick(Qt.Key_Return);
+                tryVerify(() => main.currentPath === root + "/sub" && !main.asking && !main.searchActive);
+                main.goBack();
+                tryVerify(() => main.currentPath === root);
+
+                // 10c. "/" opens the bar. Words after it that lead nowhere are looked for.
+                ask();
+                searchField.text = "/repor";
+                keyClick(Qt.Key_Return);
+                tryVerify(() => main.searchActive && !main.searchPending && !main.asking && main.searchText === "repor", 5000, main.notice);
+                verify(names().every(name => name.indexOf("repor") >= 0) && names().length > 0);
+                compare(main.currentPath, root);
+                main.clearSearch();
+                tryVerify(() => !main.searchActive);
+
+                // 10d. Nothing found in this folder: one press looks further up, for this
+                // search alone.
+                main.navigate(root + "/sub");
+                tryCompare(main, "currentPath", root + "/sub");
+                commitQuery("report-other");
+                waitSearch(0);
+                const further = () => findChild(main, "lookFurther");
+                tryVerify(() => further().visible && further().text.includes("Home"));
+                wait(400);
+                mouseClick(further());
+                tryVerify(() => main.searchActive && !main.searchPending && main.searchResults.length === 1, 5000,
+                    main.searchRoot + " " + main.searchResults.map(file => file.path) + " " + main.notice);
+                verify(!further().visible && main.searchScope === "here");
+                main.clearSearch();
+                compare(main.askedIn, root + "/sub");
+                main.navigate(root);
+                tryCompare(main, "currentPath", root);
 
                 // 11. Opening a folder result leaves search and opens that folder.
                 openFilter();
@@ -289,19 +349,97 @@ ShellRoot {
                 const subPath = main.searchResults[0].path;
                 main.activateEntry(subPath);
                 tryVerify(() => !main.searchActive && main.currentPath === subPath
-                    && !main.searchBarOpen && !searchBar.visible);
+                    && !main.searchBarOpen);
                 verify(main.files.some(file => file.name === "report-deep.md"));
 
-                // 12. Search is unavailable in Trash and says so.
+                // 12. Documents type filter finds created Word and Excel files
+                //     alongside PDFs without treating Office documents as
+                //     PDF-thumbnail eligible.
+                tryVerify(() => main.watchedPath === subPath);
+                wait(300);
+                let createdDocs = 0;
+                Backend.operation("createDocument", { path: subPath, name: "draft.docx" }, (ok, code, msg) => {
+                    verify(ok, msg || code);
+                    createdDocs++;
+                });
+                Backend.operation("createDocument", { path: subPath, name: "budget.xlsx" }, (ok, code, msg) => {
+                    verify(ok, msg || code);
+                    createdDocs++;
+                });
+                tryVerify(() => createdDocs === 2);
+                tryVerify(() => main.files.some(file => file.name === "draft.docx")
+                    && main.files.some(file => file.name === "budget.xlsx"));
+
+                ask();
+                tryVerify(() => main.searchBarOpen && searchBar.visible);
+                openFilter();
+                compare(filterPopup.typeValues[9], "document");
+                typePicker.currentIndex = 9;
+                filterPopup.applyNow();
+                waitSearch(3);
+                verify(names().includes("brief.pdf"));
+                verify(names().includes("draft.docx"));
+                verify(names().includes("budget.xlsx"));
+                verify(!names().includes("report-deep.md"));
+                verify(!names().includes("photo.png"));
+
+                const docxEntry = main.searchResults.find(file => file.name === "draft.docx");
+                const xlsxEntry = main.searchResults.find(file => file.name === "budget.xlsx");
+                const pdfEntry = main.searchResults.find(file => file.name === "brief.pdf");
+                compare(docxEntry.kind, "document");
+                compare(xlsxEntry.kind, "document");
+                compare(pdfEntry.kind, "document");
+                compare(docxEntry.icon, "x-office-document");
+                compare(xlsxEntry.icon, "x-office-spreadsheet");
+                compare(pdfEntry.icon, "application-pdf");
+
+                main.Window.window.width = 1000;
+                tryVerify(() => !main.isCompact);
+                const previewPane = findChild(main, "previewPane");
+                verify(previewPane !== null);
+                main.selectedPaths = [docxEntry.path];
+                tryVerify(() => previewPane.entry && previewPane.entry.path === docxEntry.path);
+                compare(previewPane.hasPreview, false);
+                main.selectedPaths = [xlsxEntry.path];
+                tryVerify(() => previewPane.entry && previewPane.entry.path === xlsxEntry.path);
+                compare(previewPane.hasPreview, false);
+                main.selectedPaths = [pdfEntry.path];
+                tryVerify(() => previewPane.entry && previewPane.entry.path === pdfEntry.path);
+                compare(previewPane.hasPreview, true);
+
+                filterPopup.clearFilters();
+                closeFilter();
+                mouseClick(closeButton);
+                tryVerify(() => !main.searchBarOpen && !main.searchActive);
+                main.selectedPaths = [];
+                main.Window.window.width = 900;
+                tryVerify(() => main.isCompact);
+
+                // 13. Exactly 500 matches is a complete result, not an
+                //     incomplete one. The backend only truncates when it sees
+                //     an additional match or stops at the visited-entry cap.
+                main.navigate(root);
+                tryCompare(main, "currentPath", root);
+                ask();
+                mouseClick(everywhereButton);
+                tryCompare(main, "searchScope", "everywhere");
+                commitQuery("limit-match");
+                waitSearch(500);
+                compare(main.searchTruncated, false);
+                compare(main.statusText, "500 results");
+                mouseClick(closeButton);
+                tryVerify(() => !main.searchBarOpen && !main.searchActive);
+                waitRestored();
+
+                // 14. Search is unavailable in Trash and says so.
                 main.navigate("trash:");
                 tryVerify(() => main.atTrash);
-                mouseClick(searchButton);
+                main.openSearchBar();
                 tryVerify(() => main.noticeIsError
                     && main.notice.indexOf("Search works in local folders") >= 0);
-                verify(!main.searchBarOpen && !searchBar.visible);
+                verify(!main.searchBarOpen);
 
                 console.log("Search passed");
-                Qt.quit();
             }
         }
     }

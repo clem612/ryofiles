@@ -8,6 +8,7 @@ import Lithic
 import Ryoku.Ui.Singletons
 import "Singletons"
 import "lib/files.js" as Files
+import "lib/git.js" as Git
 import "lib/viewport.js" as Viewport
 
 Item {
@@ -21,11 +22,12 @@ Item {
     readonly property bool isSelected: row.table.highlighted.has(row.modelData.path)
     readonly property int sideGap: Config.viewMetrics.itemGap
     readonly property int previewInset: sideGap + table.metrics.inset
+    opacity: row.table.cutPaths.has(row.modelData.path) ? 0.5 : 1
     height: table.rowHeight
     width: view ? view.width : 0
 
     function value(key) {
-        if (key === "name") return Files.fileName(modelData);
+        if (key === "name") return Files.rowName(modelData);
         if (key === "type") return I18n.tr(Files.fileType(modelData));
         if (!stat) return "…";
         if (stat.error) return I18n.tr("Unavailable");
@@ -50,6 +52,7 @@ Item {
         anchors.bottomMargin: anchors.topMargin
         selected: row.isSelected
         hovered: pointer.containsMouse
+        pressSource: pointer
     }
 
     Row {
@@ -76,6 +79,7 @@ Item {
                         ? row.table.metrics.labelSize : row.table.metrics.detailSize
                     ink: row.isSelected && !Tone.engraved ? Tone.rowOnInk
                         : parent.isName ? Lithic.fg : Lithic.fg2
+                    horizontalAlignment: Text.AlignLeft
                     verticalAlignment: Text.AlignVCenter
                     maximumLineCount: 1
                     elide: Text.ElideRight
@@ -96,6 +100,16 @@ Item {
         nearViewport: Viewport.nearViewport(row.view, row.y, row.height)
         priority: Viewport.onScreen(row.view, row.y, row.height) ? 0 : 1
         opacity: Files.contentOpacity(row.modelData.hidden)
+    }
+
+    GitSign {
+        anchors.right: filePreview.right
+        anchors.bottom: filePreview.bottom
+        anchors.margins: -4
+        state_: Git.markOf(row.table.signs, row.modelData.name)
+        visible: scale > 0
+        size: 13
+        ringed: true
     }
 
     FilePointer {

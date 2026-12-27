@@ -8,7 +8,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
-mkdir -p "$scratch"/{backend,config,cache,runtime,home/Documents/target}
+mkdir -p "$scratch"/{backend,config,cache,runtime,home/Documents/target,home/Documents/keep-target,home/Documents/dispose-dir}
 chmod 700 "$scratch/runtime"
 docs="$scratch/home/Documents"
 mkdir -p "$scratch/config/ryofiles"
@@ -21,6 +21,10 @@ printf gamma > "$docs/gamma.txt"
 printf extdropcopy > "$docs/extdropcopy.txt"
 printf extdropmove > "$docs/extdropmove.txt"
 printf extdroplink > "$docs/extdroplink.txt"
+printf keep > "$docs/keep.txt"
+printf trashed > "$docs/trashed.txt"
+printf nested > "$docs/dispose-dir/nested.txt"
+printf partial > "$docs/partial-ok.txt"
 cp -R quickshell "$scratch/"
 { grep '^//@ pragma' quickshell/shell.qml; cat tests/DesktopClipboard.qml; } > "$scratch/quickshell/shell.qml"
 (cd backend && go build -ldflags "${RYOFILES_LDFLAGS:-}" -o "$scratch/backend/ryofiles-backend" .)
@@ -34,6 +38,7 @@ env -i PATH="$PATH" HOME="$scratch/home" LANG=C.UTF-8 \
 grep -q 'DesktopClipboard passed' "$scratch/log"
 grep -q 'ShortcutsWithoutPaneFocus passed' "$scratch/log"
 grep -q 'ExternalDropMenu passed' "$scratch/log"
+grep -q 'EmptyTrashClipboard passed' "$scratch/log"
 [[ $(cat "$docs/alpha.txt") == alpha ]]
 [[ $(cat "$docs/target/alpha.txt") == alpha ]]
 [[ ! -e "$docs/beta.txt" && $(cat "$docs/target/beta.txt") == beta ]]
@@ -47,3 +52,7 @@ grep -q 'ExternalDropMenu passed' "$scratch/log"
 [[ ! -e "$docs/extdropmove.txt" && $(cat "$docs/target/extdropmove.txt") == extdropmove ]]
 [[ $(cat "$docs/extdroplink.txt") == extdroplink ]]
 [[ $(readlink "$docs/target/extdroplink.txt") == "$docs/extdroplink.txt" ]]
+[[ $(cat "$docs/keep.txt") == keep ]]
+[[ $(cat "$docs/keep-target/keep.txt") == keep ]]
+[[ ! -e "$docs/trashed.txt" && ! -e "$docs/dispose-dir" && ! -e "$docs/partial-ok.txt" ]]
+[[ ! -e "$scratch/home/.local/share/Trash/files/trashed.txt" ]]

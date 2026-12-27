@@ -12,20 +12,20 @@ import Lithic
 // designs lift the page and its groups of rows off the ground in their palette's surface
 // containers. Every shape is a CutRect, so its corners follow the design too.
 Singleton {
-    readonly property string design: Lithic.shape.id
     readonly property var _style: Lithic.style
     // Ornaments (the registration sheet, the tick ruler, the number and kanji gloss,
     // the barcode) belong to the engraved style alone.
     readonly property bool engraved: _style.look.engraved
-    // how the style builds its lists: ruled, segmented, boxed or cards
-    readonly property string rows: _style.look.rows
-    // Material's rows are segmented; its tab strip closes up
-    readonly property bool segmented: _style.look.rows === "segmented"
     // the planes of the style in use, from the library
     readonly property var _planes: Lithic.planes()
-    readonly property color side: _planes.side
-    readonly property color pane: _planes.pane
-    readonly property color paneStroke: _planes.paneStroke
+    // The files never lie on the tone of the window's side. An older Lithic and
+    // some palettes give both the same one; then the sheet is lifted off it.
+    function _light(ink) { return 0.3 * ink.r + 0.6 * ink.g + 0.1 * ink.b; }
+    readonly property bool _flat: Math.abs(_light(_planes.pane) - _light(_planes.side)) < 0.028
+    readonly property color side: _flat && !Lithic.dark ? Lithic.mix(_planes.side, Lithic.fg, 0.07) : _planes.side
+    readonly property color pane: _flat && Lithic.dark ? Lithic.mix(Lithic.mix(_planes.side, Lithic.fg, 0.075), Lithic.gold, 0.02) : _planes.pane
+    // Lithic sets a sheet apart by its tone and draws it with a fine line as well
+    readonly property color paneStroke: engraved ? Lithic.mix(pane, Lithic.fg, 0.13) : _planes.paneStroke
     readonly property color card: _planes.card
     readonly property color cardStroke: _planes.cardStroke
     readonly property color line: Lithic.alpha(Lithic.fg, Lithic.dark ? 0.08 : 0.1)
@@ -36,36 +36,49 @@ Singleton {
         : Lithic.alpha(Lithic.fg, _style.alpha.hoverPlane)
     readonly property color press: engraved ? Lithic.alpha(Lithic.fg, Lithic.dark ? 0.1 : 0.12)
         : Lithic.alpha(Lithic.fg, _style.alpha.pressRow)
-    readonly property color accent: Lithic.sel
-    readonly property color focus: Lithic.paint("focus")
+    // the face of the one main action, and the accent as a line, a mark or a word:
+    // on light paper that face is too pale to read
+    readonly property color main: engraved ? Lithic.gold : Lithic.sel
+    readonly property color accent: engraved && Lithic.dark ? Lithic.gold : Lithic.sel
+
+    // a small button on a sheet, and a line under the pointer. From the sheet up:
+    // Fluent's dark sheet is a plane of its palette itself
+    readonly property color raised: Lithic.mix(pane, Lithic.fg, 0.085)
+    readonly property color warmed: Lithic.mix(pane, Lithic.fg, 0.055)
+    // a folder is paper too, a shade over its sheet, and drawn by its line
+    readonly property color folderFront: Lithic.mix(pane, Lithic.fg, 0.055)
+    readonly property color folderBack: Lithic.mix(pane, Lithic.fg, 0.14)
+    readonly property color folderLine: Lithic.mix(pane, Lithic.fg, 0.22)
+    readonly property color chosenFill: Lithic.mix(pane, accent, 0.26)
+    // the card under code, sound and archives
+    readonly property color plate: Lithic.mix(pane, Lithic.fg, 0.1)
+    // a page of prose is paper in the dark as well
+    readonly property color paper: Lithic.dark ? Lithic.mix(Lithic.fg, pane, 0.04) : Lithic.mix(pane, Lithic.white, 0.75)
+    readonly property color paperInk: Lithic.dark ? Lithic.mix(pane, Lithic.fg, 0.08) : Lithic.fg
+    readonly property color paperFaint: Lithic.dark ? Lithic.mix(pane, Lithic.fg, 0.28) : Lithic.fg2
 
     // the roles a chosen line and a row of a list wear: the style names their face and
     // its ink, so a round design's selection is its own container rather than a wash
     readonly property color navInk: Lithic.paint("navInk")
-    readonly property color navOn: Lithic.paint("navOn")
-    readonly property color navOnInk: Lithic.paint("navOnInk")
     readonly property color rowInk: Lithic.paint("rowInk")
     readonly property color rowOn: Lithic.paint("rowOn")
     readonly property color rowOnInk: Lithic.paint("rowOnInk")
     readonly property color rowPlane: Lithic.paint("rowPlane")
     readonly property color rowLine: Lithic.paint("rowLine")
-    readonly property color menuOn: Lithic.paint("menuOn")
-    readonly property color menuOnInk: Lithic.paint("menuOnInk")
 
     // the rule between a pane and its foot strip
     readonly property color divider: engraved ? guide : rowLine
-    readonly property bool hasDivider: engraved || rowLine.a > 0
 
     // A file item's selection and hover. Lithic keeps its faint washes; a round
     // design lays the role's ink over the page, as its list rows do.
-    readonly property color selectionWash: engraved ? Lithic.alpha(Lithic.sel, 0.32) : rowOn
-    readonly property color selectionHoverWash: engraved ? Lithic.alpha(Lithic.sel, 0.40)
+    readonly property color selectionWash: engraved ? chosenFill : rowOn
+    readonly property color selectionHoverWash: engraved ? Lithic.mix(chosenFill, Lithic.fg, 0.05)
         : Lithic.mix(rowOn, rowOnInk, _style.alpha.hoverPlane)
-    readonly property color boxWash: engraved ? Lithic.alpha(Lithic.sel, 0.12)
+    readonly property color boxWash: engraved ? Lithic.alpha(accent, 0.26)
         : Lithic.alpha(accent, _style.look.layer ? 0.16 : 0.12)
     readonly property color hoverWash: engraved ? Lithic.alpha(Lithic.fg, 0.06)
         : Lithic.alpha(rowInk, _style.alpha.hoverPlane)
-    readonly property color accentInk: Lithic.onSel
+    readonly property color accentInk: engraved ? Lithic.onGold : Lithic.onSel
     // the open page's wash and the ink on it
     readonly property color select: engraved ? Lithic.container : Lithic.paint("navOn")
     readonly property color selectInk: engraved ? Lithic.containerInk : Lithic.paint("navOnInk")
@@ -79,7 +92,6 @@ Singleton {
     }
 
     // cuts, which each design turns into its own corner
-    readonly property int paneCut: LithicTokens.cut.large
     readonly property int cardCut: LithicTokens.cut.mid
     readonly property int rowCut: LithicTokens.cut.small
 
@@ -88,39 +100,23 @@ Singleton {
     readonly property int navInset: engraved ? LithicTokens.space.s2 : _style.size.navInset
     readonly property int navGlyph: engraved ? LithicTokens.size.menuIcon : _style.size.navIcon
     readonly property int navRow: engraved ? 34 : _style.size.navHeight
-    readonly property int navLeaf: engraved ? 30 : _style.size.navHeight
-    readonly property int navHeader: engraved ? 34 : Math.min(_style.size.navHeight, 32)
-    readonly property int navSubIndent: engraved ? 0 : 8
     readonly property int navGap: _style.size.navGap
     readonly property int navBar: _style.size.navBar
-    // Material's sidebar icon discs
-    readonly property int iconPlaqueSmall: _style.size.iconPlaqueSmall
-    readonly property int iconPlaqueIconSmall: _style.size.iconPlaqueIconSmall
     // how far a nav line stands from the edge of the tree
     readonly property int navEdge: engraved ? 4 : 8
     // where a nav line's words start, level with the end of its mark
     readonly property int navText: navEdge + navInset + navGlyph + navGap
     // from the Hub's HubSidebar: head x:12 + mark leftMargin:2, body x:4
-    readonly property int navMarkX: 14
     readonly property int treeInset: 4
 
-    // the toolbar fields follow the style's own field height
-    readonly property int fieldHeight: engraved ? FrameMetrics.fieldHeight : _style.size.textFieldHeight
-    readonly property int searchHeight: engraved ? 36 : _style.size.searchHeight
     // the file header is the Hub's plain title bar outside the engraved style
     readonly property int topBarHeight: 48
-    // the folder tab strip follows the style's tab measure and indicator
-    readonly property int tabsHeight: _style.size.tabsHeight
-    readonly property int tabsBlade: _style.size.tabsBlade
-    readonly property string tabMark: _style.look.tabMark
 
     // the floating planes and the scroll rail, from the style's own parts
     readonly property color menuFill: Lithic.paint("menu")
     readonly property color menuStroke: Lithic.paint("menuStroke")
     readonly property color menuHover: Lithic.hoverPlane(menuFill, 1)
     readonly property color menuPress: Lithic.pressRow(menuFill, 1)
-    readonly property color dialogFill: Lithic.paint("dialog")
-    readonly property color dialogStroke: Lithic.paint("dialogStroke")
     readonly property int menuItem: _style.size.menuItem
     readonly property int menuItemGap: _style.size.menuItemGap
     readonly property int menuItemInset: _style.size.menuItemInset
@@ -148,6 +144,5 @@ Singleton {
     readonly property int quick: Lithic.duration(engraved ? 120 : _style.motion.hoverIn)
     readonly property int move: Lithic.duration(engraved ? 240 : _style.motion.spatial)
     readonly property int unfold: Lithic.duration(engraved ? 260 : _style.motion.unfold)
-    readonly property int slow: Lithic.duration(engraved ? 200 : _style.motion.navigate)
     readonly property int stagger: Lithic.reduceMotion ? 0 : 18
 }

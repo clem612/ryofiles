@@ -6,6 +6,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import "../lib/icons.js" as IconsLib
 
 // Icons: the shell's icon resolver. The shell used to load every app and theme
 // icon as an image://icon/<name> URL, which routed through Qt's icon engine
@@ -32,19 +33,9 @@ Singleton {
         ? root._shellDir + "/ipc/ryoku-shell"
         : "ryoku-shell"
 
-    // A tray or plugin may hand over image://icon/x. The index key is just x.
-    readonly property string _iconPrefix: "image://icon/"
-
-    function _name(value) {
-        return (value === undefined || value === null) ? "" : String(value);
-    }
-
-    // The index entry for a name, accepting a plugin icon URL as input.
-    function _indexed(n) {
-        if (n.indexOf(root._iconPrefix) === 0)
-            n = n.substring(root._iconPrefix.length);
-        return root.index[n];
-    }
+    // Bundled neutral glyphs live beside the QML tree so a minimal theme with
+    // no matching icons still draws files, folders and shortcut badges.
+    readonly property string _builtinBase: String(Qt.resolvedUrl("../icons/"))
 
     // path(name, fallback): Quickshell.iconPath's semantics, resolved against the
     // index instead of Qt's icon engine.
@@ -52,41 +43,20 @@ Singleton {
     //   - image://icon/x (a tray/plugin-supplied value) -> resolve x
     //   - found in the index -> "file://" + path
     //   - not found and fallback === true -> ""
-    //   - fallback a string -> resolve that name the same way ("" if empty/unresolved)
+    //   - fallback a string -> resolve that name the same way
+    //   - neither resolves -> a bundled neutral file, folder or link glyph
     function path(name, fallback) {
         void root.rev; // re-resolve when the index (re)loads
-        return root._resolve(name, fallback);
-    }
-
-    function _resolve(name, fallback) {
-        var n = root._name(name);
-        if (n.length > 0) {
-            if (n.indexOf("file://") === 0)
-                return n;
-            if (n.charAt(0) === "/")
-                return "file://" + n;
-            var hit = root._indexed(n);
-            if (hit)
-                return "file://" + hit;
-        }
-        if (fallback === true)
-            return "";
-        if (typeof fallback === "string" && fallback.length > 0)
-            return root._resolve(fallback, true);
-        return "";
+        return IconsLib.resolve(root.index, name, fallback, function (glyph) {
+            return root._builtinBase + glyph + ".svg";
+        });
     }
 
     // has(name): true when the name resolves to a real file (an absolute path, a
     // file:// URL, or an indexed name). Mirrors Quickshell.hasThemeIcon.
     function has(name) {
         void root.rev;
-        var n = root._name(name);
-        if (n.length === 0)
-            return false;
-        if (n.charAt(0) === "/" || n.indexOf("file://") === 0)
-            return true;
-        var hit = root._indexed(n);
-        return hit !== undefined && hit !== "";
+        return IconsLib.themePath(root.index, name) !== "";
     }
 
     // Rebuild the index. Coalesced: a run in flight is left to finish.

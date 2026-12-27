@@ -39,7 +39,7 @@ line failed: a documented limit is not a bug.
 - [ ] Double-click a folder to enter it, then use Back and Forward
 - [ ] Ctrl+L, type a path, press Enter
 - [ ] Ctrl+F opens the search bar above the file list pane and focuses the field; Escape clears the text then closes the bar
-- [ ] The toolbar search button opens the same bar, and the old sort button is gone
+- [ ] A click in the bar at the foot starts a search, and typing `~/` goes to a path instead
 - [ ] Opening another folder or place clears search and closes the bar
 - [ ] Ctrl+H shows hidden files dimmed, and hides them again
 - [ ] Places opens home, Documents, Pictures and Downloads
@@ -50,8 +50,8 @@ line failed: a documented limit is not a bug.
 
 ## Search
 
-- [ ] Ctrl+Shift+F, the toolbar search button and **⋮ → Search files** open the search bar above the file list pane with the field focused and Here selected
-- [ ] The sidebar has no search field, and its rows start at the top with no empty head space
+- [ ] Ctrl+Shift+F, the bar at the foot and **⋮ → Search files** start a search with the field focused and Here selected
+- [ ] The bar is one slim line at rest, grows upwards for scope and filters, and never covers the last row for good
 - [ ] Typing waits briefly, then searches the current folder recursively and shows relative names
 - [ ] Enter commits immediately and moves focus to the file list; Down does the same
 - [ ] Clearing the text and pressing Enter restores the folder listing while the bar stays open
@@ -68,10 +68,10 @@ line failed: a documented limit is not a bug.
 
 ## Tabs
 
-- [ ] With one tab open there is no tab strip; New Tab in the three-dot menu opens a second tab in the current folder
-- [ ] The tab strip appears with one tab per folder, the active tab is highlighted, and each title names its folder
-- [ ] The tab strip lines up with the file list pane
-- [ ] Opening the tab strip moves only the file pane down; the sidebar stays flush under the toolbar
+- [ ] With one tab open there is no tab in the line beside the sheet; New Tab in the three-dot menu opens a second tab in the current folder
+- [ ] The line holds the folders above the open one, then every tab but the open one, which is the sheet
+- [ ] A folder tile shows its first pictures and its count; hovering lifts them, and opening it deals the files out of it
+- [ ] A right-click menu near the foot lies over the bar
 - [ ] Dragging a tab to a new position reorders the strip and keeps the active tab's folder
 - [ ] Right-clicking a folder in the file pane offers Open in New Tab and opens it in a new tab
 - [ ] Right-clicking a sidebar place, pinned folder or mounted device offers Open in New Tab, opens the menu at the pointer and opens the folder in a new tab
@@ -131,7 +131,7 @@ line failed: a documented limit is not a bug.
 - [ ] Dropping on a folder or a Place opens Copy Here, Move Here, Link Here and Cancel
 - [ ] Escape cancels the drop menu
 - [ ] Holding Ctrl while dropping copies without the menu
-- [ ] Dropping one folder on the Places heading pins it
+- [ ] Dropping one folder on the free space of the rail pins it
 - [ ] Dragging out of Ryofiles to another app offers local files and stays copy-only
 - [ ] Dropping local files from another app onto a folder, Place or the open pane opens the drop menu, then a confirmation listing paths and destination
 - [ ] Cancelling the external-drop confirmation leaves both sides alone
@@ -155,7 +155,7 @@ line failed: a documented limit is not a bug.
 - [ ] Copy one file and paste it into another folder
 - [ ] Copy several files and paste them together
 - [ ] Copy a folder with subfolders
-- [ ] Copy between two disks
+- [ ] Copy a folder between two disks. Linked names inside the copy must still share edits. The original must stay unchanged.
 - [ ] Cancel a large copy; nothing half-written remains
 - [ ] A read-only destination names the cause
 - [ ] A full disk names the cause
@@ -164,7 +164,7 @@ line failed: a documented limit is not a bug.
 
 - [ ] Cut and paste one file into another folder
 - [ ] Cut and paste a group
-- [ ] Move between two disks; the source is removed only after the copy lands
+- [ ] Move a folder between disks with two hard links and a third in a subfolder. All three names must share the destination file, the source must disappear only after success and any outside link must retain the original data.
 - [ ] Cut and paste into the same folder says the items are already there
 - [ ] A failed move leaves the source in place and names the cause
 
@@ -183,6 +183,7 @@ Use a fresh destination name so it is clear which file this move created.
 - [ ] Skip leaves both sides alone, skipped cut items stay in the clipboard, and the notice stays visible after the refresh
 - [ ] Keep Both with the prefilled name creates a numbered copy such as `name (1).ext`
 - [ ] A second clash suggests the next free number
+- [ ] Undo and Redo of a Keep Both copy or move keeps both exact names. Undo of a custom-name move restores the original name, and Redo uses the chosen name again
 - [ ] Editing the New name field uses the chosen name; clearing it lets Ryofiles number automatically
 - [ ] An occupied or invalid New name keeps the dialog open with the cause; fixing it succeeds
 - [ ] Closing the conflict dialog skips safely
@@ -195,7 +196,7 @@ Use a fresh destination name so it is clear which file this move created.
 
 - [ ] Delete moves selected items to the Trash after confirmation
 - [ ] The Trash view shows items from the home trash and another mounted disk
-- [ ] Properties in Trash shows the original location
+- [ ] In a disposable profile with spaces in `XDG_DATA_HOME`, trash same-named files from different folders. Check both original locations, Undo and Redo, then restart and restore each file. Verify both contents.
 - [ ] Right-click Restore on one item or a group puts it back in its original folder and name without overwriting
 - [ ] Restore explains itself when the original folder is gone or the Trash record is missing or corrupt
 - [ ] Delete in Trash permanently deletes selected items after confirmation
@@ -216,11 +217,11 @@ Use a fresh destination name so it is clear which file this move created.
 ## Undo and Redo
 
 - [ ] Ctrl+Z undoes and Ctrl+Shift+Z redoes; the menus show descriptive labels and disable unavailable actions
-- [ ] Undo and Redo work for Rename and same-filesystem Move
+- [ ] Undo and Redo work for Rename and same-filesystem Move. After a rename, move the file aside externally and put another file at the renamed path. Ctrl+Z should warn and leave both files in place.
 - [ ] Undo Trash puts an item back in Trash; Redo Trash trashes it again
 - [ ] Undo Restore and Redo Restore update the Trash path and listing
 - [ ] Undo Create moves the created item to Trash; Redo Create recreates it with the same type and name
-- [ ] Undo Copy and Undo Link move the created item to Trash; Redo recreates it from the original source
+- [ ] Undo Copy and Undo Link trash the new item and Redo recreates it from the original source. Replace one of two copies externally. Undo and Redo should affect only the untouched copy.
 - [ ] Undo and Redo Permissions restore and reapply the previous and new mode, and Properties shows it
 - [ ] Permanent delete and Empty Trash are never offered as undoable
 - [ ] Undo or Redo of a cross-device move is refused with a plain message
@@ -253,10 +254,32 @@ Use a fresh destination name so it is clear which file this move created.
 - [ ] Hovering a mount, unmount or eject icon names the action
 - [ ] Boot, swap, encrypted, kernel volume members and unmounted partitions on the operating-system disk stay hidden
 - [ ] The device list refreshes when returning to the window and while the window is active
+- [ ] A connected Android phone in MTP or PTP mode shows its internal storage and microSD card under Devices with their sizes promptly, even when nothing has mounted the phone yet and no other file manager is open
+- [ ] Clicking phone storage opens it, Refresh updates its contents, and the row has no mount, unmount or eject icon
+- [ ] Right-clicking phone storage offers Open in New Tab, which opens the storage in a new tab
+- [ ] Disconnecting the phone returns an open phone folder Home and marks an inactive phone tab as unavailable after two device scans
+- [ ] Reconnecting the phone shows its storage rows again promptly without restarting Ryofiles
+- [ ] Copying plain files, empty files and nested folders between the computer and phone storage verifies matching names and bytes; moving the same items removes the source only after verification and leaves no hidden staging folder
+- [ ] Copying a selection of 72 files to phone storage completes, shows the file-details notice when metadata was adapted, and leaves no hidden staging folder
+- [ ] A large paste to phone storage is not interrupted by repeated device scans or folder refreshes and finishes much faster than before
+- [ ] Copying a large file to or from phone storage shows byte progress from the start and says **Verifying** while Ryofiles reads it back; Pause during the copy or verification holds still and Go on finishes with matching bytes
+- [ ] Moving a large file off the phone verifies the copy before removing the source, and Pause during the post-publish check holds cleanup until Go on
+- [ ] Very large files show the right size and progress past 4 GiB without wrapping
+- [ ] A phone conflict offers Skip and Keep Both but not Replace; Keep Both preserves the existing phone item
+- [ ] Copying a file with a user attribute or restricted permissions to phone storage asks before Copy File Contents; Cancel keeps the original, and Confirm copies it; Move keeps the original instead
+- [ ] Stopping a phone transfer leaves the source intact and does not publish a partial destination
+- [ ] Copying, moving and permanently deleting items inside the microSD card storage all work, report the card as its own storage row, and refuse to delete the card root itself
+- [ ] After a folder move off the phone, the local copy matches the phone original's tree and bytes, the phone folder is gone, and no hidden `.ryofiles-move-*` folder remains
+- [ ] A connected PTP camera or AFC iPhone/iPad shows one storage row for its mount root (or its app/storage folders for AFC house-arrest), opens and refreshes, and disconnects cleanly
+- [ ] Copying and moving files and folders from PTP or AFC storage to the computer verifies matching names and bytes; Move removes the device source only after verification, leaves no hidden stage and keeps local files without executable bits
+- [ ] Permanently deleting a PTP or AFC file or folder asks for confirmation and removes it, while the mount or storage root itself is refused
+- [ ] Copying or moving to PTP or AFC storage, creating or renaming there, linking, changing permissions and saving text there are refused with the clear message that writing to cameras and iPhones is not supported yet
+- [x] Real PTP hardware: verified on a realme RMX3636 in PTP mode on 2026-12-27 for device row and label, browse and refresh, copy, move, confirmed permanent delete with private local modes, all write refusals, and mount/store-root delete and transfer protection
+- [ ] Real hardware only: test an ordinary AFC iPhone/iPad and AFC house-arrest app mounts for copy, move, permanent delete, disconnect/reconnect and connection loss during move cleanup
 
 ## Preview pane
 
-- [ ] The three-dot menu's Preview pane entry and Ctrl+I toggle the pane; it starts off by default
+- [ ] The three-dot menu's Preview pane entry and Ctrl+I toggle the pane; it starts on by default
 - [ ] The pane choice persists across a restart
 - [ ] Settings → View → Listing → Preview pane reflects the same toggle, and the shortcut is listed in Settings
 - [ ] Selecting a PNG or JPEG shows its thumbnail, type, dimensions, size and modified time
@@ -296,8 +319,8 @@ Use a fresh destination name so it is clear which file this move created.
 
 - [ ] With `LITHIC_DESIGN=material`, `adwaita` and `fluent`, the window, sidebar, menus, dialogs and Settings follow the design
 - [ ] Engraved ornaments appear only in Lithic
-- [ ] In Material, sidebar subrow icons stand on the style's shapes with icon-free headers, and Settings → View → Sidebar switches icon colours between the wallpaper accent and fixed category hues
-- [ ] In Material, the tab strip uses the label-width indicator and a rounded hover wash
+- [ ] Settings → View → Sidebar switches icon colours between the wallpaper accent and fixed category hues
+- [ ] The sheet, its folder tab and the bay for the bar follow each style: one 45 degree cut in Lithic, curves elsewhere
 
 ## Report
 

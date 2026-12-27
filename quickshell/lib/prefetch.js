@@ -5,10 +5,19 @@
 // requests; this module only turns a scroll position into a clamped range of
 // model indices, so the window can be tested without a running shell.
 
-var eligibleKinds = { image: true, video: true, document: true };
+var eligibleKinds = { image: true, video: true };
 
-function eligible(kind) {
-    return eligibleKinds[kind] === true;
+function endsWithExtension(name, ext) {
+    var text = String(name || "").toLowerCase();
+    return text.length >= ext.length && text.slice(text.length - ext.length) === ext;
+}
+
+function eligible(kind, nameOrPath) {
+    if (eligibleKinds[kind] === true) return true;
+    // Search classifies Office formats alongside PDFs as "document", while
+    // only PDFs have a thumbnail decoder (pdftoppm).
+    if (kind === "document") return endsWithExtension(nameOrPath, ".pdf");
+    return false;
 }
 
 // 1 while the content moves down, -1 while it moves up. A still frame keeps

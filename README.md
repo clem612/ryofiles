@@ -75,13 +75,22 @@ project to try and to pick apart, not a daily driver.
 
 | Others | Ryofiles |
 | :--- | :--- |
+| Archives open in another program | Look inside, take out one file, extract and compress right here, with one Undo |
+| Changes in a repository are seen in a terminal | Marks on the files, the difference line by line, and a commit of the files you tick, with one Undo |
+| Another program tells what fills the disk | A map of any folder beside your files, its largest files, and those you have twice |
+| The same few steps for every batch of files | Keep them under a name as a recipe: rename, make smaller, copy, move, pack, unpack. It shows what will happen first, and one Undo takes it all back |
 | A thumbnail decoder runs with the app's permissions | Every C decoder runs in bwrap behind a syscall allowlist; small stills use Go's memory-safe decoders under fixed caps, with no unsandboxed fallback |
 | A corrupt image can hang or escape the previewer | Signatures are checked first, output is read without following links, and a failed preview never replaces the listing |
 | The app may have network code you did not notice | The Go backend has no network code at all |
 | Delete is final and overwrites are easy | Trash comes first, overwrite is refused by default, and destructive actions confirm |
+| A search is typed again every time | Keep it under a name, and open it again from Home or the sheet with live results |
+| Your tabs are lost when the window closes | Keep the tabs, the second folder and the shelf as a workspace, and open it with one click |
 | The window looks like a separate program | It uses Ryoku's own modules and design tokens, so it reads as part of the desktop |
 
 ## Install
+
+On **Ryoku on NixOS**, start with the [NixOS instructions](#nixos).
+The release tarball expects helpers under `/usr/bin`.
 
 ### Release tarball (recommended)
 
@@ -116,7 +125,7 @@ once. See [Ryoku Ink folder icon](#ryoku-ink-folder-icon) for live switching.
 
 ### From a source checkout
 
-For development, clone the repository and run the checkout installer:
+For development on an Arch-based Ryoku system, clone the repository and run the checkout installer:
 
 1. `git clone https://github.com/clem612/ryofiles.git`
 2. `cd ryofiles`
@@ -198,6 +207,19 @@ release branch. On a topic branch it pushes that branch. Review the changes
 and merge the version bump into `unstable` when ready. After the tests pass,
 GitHub publishes the tag, tarball and checksum.
 
+For a tester snapshot, run `./scripts/experimental-release.sh` from the
+checkout. It packages a commit into `dist/ryofiles-<VERSION>.r<N>.tar.gz`
+with verified vendored Go modules and a `REVISION` file recording the commit.
+It picks the next `.r<N>` from local archives and tags. Use `--revision N`
+to choose a new number or `--commit REV` to package an earlier commit.
+Share the archive name with the tester so they can include it in bug reports.
+
+With `--push`, the helper also considers remote tags, pushes the snapshot
+tag to the selected remote and publishes a GitHub prerelease with `gh`.
+Use `--remote NAME` to select the remote and `--repository OWNER/REPO`
+when its GitHub repository cannot be inferred. The regular updater skips
+experimental snapshots.
+
 > [!WARNING]
 > Ryofiles is pre-alpha and has not had a human security review. Try it on a
 > machine you can afford to reinstall, and keep backups of anything important.
@@ -206,24 +228,36 @@ GitHub publishes the tag, tarball and checksum.
 
 ## NixOS
 
-NixOS has no `/usr/bin`, so there `./install.sh` builds the flake package
-instead. It links the build to `.nix-ryofiles` in this checkout and points the
-app menu entry at it. Run `./install.sh` again after pulling changes. The
-flake builds the backend with every helper tool pinned to its Nix store path,
-and the launcher uses Ryoku's QML modules (Lithic, Ryoku.Ui) from the Ryoku
-flake. The flake owns updates on NixOS; the in-app updater refuses to run
-there.
+### Install for the current user on Ryoku
 
-| Platform | How it runs |
-| :--- | :--- |
-| Arch and CachyOS | the release tarball, or `./install.sh` for a checkout |
-| NixOS | `./install.sh` builds the flake and links `.nix-ryofiles` |
+From a trusted checkout on x86_64, run these commands as your normal user.
 
-- Install for the app menu: `./install.sh`
-- Try it once: `nix run .`
-- Install for your user: `nix profile install .#ryofiles`
-- Develop: `nix develop`, then `./run.sh` and
-  `cd backend && go test -count=1 -ldflags "$RYOFILES_TEST_LDFLAGS" ./...`
+```sh
+./nix/build-desktop.sh --dry-run
+./install.sh
+~/.local/bin/ryofiles
+```
+
+The installer pins the Lithic and Ryoku.Ui modules from the running
+generation and uses the checkout's locked Quickshell, so the UI keeps the Qt
+version its QML needs. It uses the standalone flake's backend, helper paths,
+decoder isolation and tests. It includes new Go and QML sources in your
+working tree, even before you stage them. It leaves your system generation,
+profile packages and default file manager alone.
+
+The local build uses one job and one core. It disables binary substitution
+and stops if the plan includes anything beyond Ryofiles, its updater, Go
+modules and launcher. The fixed-output Go module step may need network
+access on a first build. If inputs are missing, check the reported plan
+before populating the store. A standalone flake build or `nix develop`
+can otherwise compile a separate Qt and Ryoku stack.
+
+Keep this checkout in place. The app menu and `~/.local/bin/ryofiles` use
+its `.nix-ryofiles` result link. Rerun `./install.sh` to pick up new sources
+or a new desktop runtime. The in-app updater is disabled. Use
+`./install.sh --adaptive-icon` only if you want the optional user service.
+
+### Install declaratively
 
 In a system flake that already uses Ryoku, add the input and reuse its Ryoku
 and nixpkgs, so the compiled QML plugins match the Qt that Quickshell uses:
@@ -242,8 +276,12 @@ Only `x86_64-linux` builds for now.
 
 ## Day to day
 
-`./run.sh` builds the backend and opens the app from this checkout. Use this
-when changing code instead of launching from the app menu.
+On Ryoku on NixOS, open **Ryofiles** in the app menu or run
+`~/.local/bin/ryofiles`. After editing the checkout, close Ryofiles and
+follow the [NixOS install steps](#nixos) to rebuild and reopen it.
+
+On Arch-based Ryoku, `./run.sh` builds the backend and opens the app
+directly from this checkout.
 
 | Key | What it does |
 | :--- | :--- |
@@ -251,42 +289,52 @@ when changing code instead of launching from the app menu.
 | Alt+Left / Alt+Right | Back and forward through history |
 | Ctrl+T / Ctrl+W | Open a new folder tab / close the active tab |
 | Ctrl+Tab / Ctrl+Shift+Tab | Next / previous folder tab |
-| Ctrl+F | Open file search; focus Settings search when Settings is open |
+| Ctrl+F | Open file search; find in the text in the drawer; focus Settings search when Settings is open |
 | Ctrl+Shift+F | Search files |
 | F5 / Ctrl+R | Refresh the open folder |
 | Ctrl+H | Show or hide hidden files |
-| Ctrl+I | Show or hide the preview pane |
+| Space | Open the chosen file in the drawer, or close it |
+| Enter | Open; in the drawer, write in a text or enlarge a picture |
+| Ctrl+S | In the drawer: save the text |
+| Ctrl+I | Show or hide the details panel |
+| Ctrl+1 / Ctrl+2 / Ctrl+3 / Ctrl+4 | Tiles, List, By day, Details |
 | Ctrl+Scroll up / Ctrl+Scroll down | Increase / decrease item size |
 | Ctrl+A | Select all visible items |
 | Ctrl+C / Ctrl+X / Ctrl+V | Copy / cut / paste |
+| Ctrl+B | Keep the chosen files on the shelf; with none chosen, open it |
+| F3 | Open a second folder beside this one, or close it |
+| F6 | Go to the other of the two folders |
 | Ctrl+Shift+N | New folder in the open location |
-| F2 | Rename the selected item |
+| F2 | Rename the chosen file, or many at once |
+| Ctrl+M | Show what fills the chosen folder, or the open one |
 | Alt+Enter | Open Properties |
 | Delete | Move to Trash; in Trash, delete selected items or empty Trash |
 | Ctrl+Z / Ctrl+Shift+Z | Undo / redo the last supported action |
 | Ctrl+/ | Keyboard shortcuts |
 | Ctrl+, | Settings |
-| Escape | Dismiss, clear selection, or close Settings |
+| Escape | Close what is open, clear the selection, then go back as far as Home |
 | In Settings: Ctrl+K / / | Focus Settings search |
 | In Settings: Ctrl+Tab / Ctrl+Shift+Tab | Next / previous Settings page |
 
-Folder tabs open from **New Tab** in the three-dot menu or **Ctrl+T** and
-appear once a second tab exists. Each tab keeps its own folder, back and
-forward history, search bar state and selection; the strip lines up with the
-file list pane and tabs can be dragged to reorder. Right-click a folder, a
-sidebar place or a mounted device to open it in a new tab. Sidebar context
-menus open at the pointer.
+The open folder is the sheet. The folders above it stand in the long line at
+its side, from the root of its place down; click one to go back up to it. Other
+tabs stand below them. Open one from the **+** at the foot of the rail, the
+three-dot menu or **Ctrl+T**. Each tab keeps its own folder, back and forward
+history, search and selection. Drag a tab along the line to reorder it, click it
+with the middle button or press its cross to close it. Right-click a folder, a
+place or a mounted device to open it in a new tab.
 
 Tabs and their state are saved when the app closes and restored the next time
 it opens: folders, order, active tab, history, search bar state and
 selection, with an active search rerun on restore. The very first launch —
 or a session file that is missing or unreadable — opens the home folder.
 
-Search opens from the toolbar button, **Ctrl+F**, **Ctrl+Shift+F** or
+Search in the bar at the foot, with **Ctrl+F**, **Ctrl+Shift+F** or
 **Search files** in the three-dot menu. **Here** searches the open folder and
 its subfolders; **Everywhere** searches from the filesystem root, skipping
 system virtual folders. Filters narrow results by type, size, modified date
-and text content, and the scope choice is remembered.
+and text content, and the scope choice is remembered. Text that starts with `/`
+or `~` is a path to go to; **Ctrl+L** puts the open folder's path there.
 
 The open folder refreshes when another app creates, renames, deletes or edits
 a file, including selection details, previews and open search results. Trash
@@ -295,7 +343,7 @@ is not watched; **F5** or **Ctrl+R** still refreshes manually.
 **Settings** covers View defaults including sidebar icon colours (the
 wallpaper accent or fixed Material category hues), the preview cache, updates
 and keyboard shortcuts. With `LITHIC_DESIGN=material`, `adwaita` or `fluent`
-the window follows that design; engraved ornaments appear only in Lithic.
+the window follows that design.
 
 In any layout, **Ctrl+click** toggles individual items and **Shift+click**
 selects a range. Click blank space to clear the selection.
@@ -304,8 +352,8 @@ When a folder extends past the bottom of the pane, drag the scrollbar on
 the right or scroll over it with the mouse wheel. This keeps your selection.
 
 - **Drag from blank space** or a gap between items to draw a selection box.
-  At all seven sizes, each layout leaves at least 10 px between items
-  and along the left and right edges of the file pane.
+  Tiles leave 14 px between them at every size. In a list, start beside
+  the lines.
   Hold the pointer near the top or bottom edge to scroll. Release to keep
   the highlighted files, or press **Escape** to restore the original selection.
   Hold **Ctrl** when starting the box to toggle the items it touches, or
@@ -317,7 +365,7 @@ the right or scroll over it with the mouse wheel. This keeps your selection.
   Press **Escape** to cancel the drag or dismiss the menu.
 - Hold **Ctrl** when dropping to copy without the menu. If a name already
   exists, Ryofiles leaves that item alone. Other items can still succeed.
-- Drop one folder on the **Places** heading to pin it.
+- Drop one folder on the free space of the rail to pin it.
 - Drag out of the window to offer local files to another app. Drop local
   files from another app onto a folder, a Place or the open pane and confirm
   **Copy**. Transfers between apps are copy-only. Trash takes no drops.
@@ -339,19 +387,16 @@ formats. Choose **Show Less** or reopen the menu to return to the first list.
 Only Word and Excel write document contents. Those two choices need a
 filesystem that supports unnamed temporary files.
 
-Open the **three-dot menu** and click **Layout**. The submenu opens to the
-left, or to the right in right-to-left interfaces. Ryofiles remembers your
-layout between launches. The toolbar's layout button cycles through
-**List → Grid → Details → List**. Its icon shows the next view, and returning
-to List restores your preferred column count.
+The buttons beside the folder's name choose **Tiles**, **List** or **By day**.
+At Home there is also **Overview**. **Details**, a table with its own columns, is in the menu
+next to them under **Layout**. Ryofiles remembers your choice between launches.
 
-- **List** shows **1, 2 or 3 files across**, each with an icon or preview
-  and its name. Narrow panes temporarily show fewer files across. Widen the
-  pane or reduce the icon size to bring the remaining columns back.
-- **Grid** shows preview tiles. A single row stays compact. With multiple
-  rows, the gaps between tiles match the space along both sides of the pane.
-  Names wrap across up to three lines. If a name still needs more space,
-  the middle of the last line becomes an ellipsis so you can see the ending.
+- **Tiles** fill the width in rows of one height, each picture in its own shape.
+  A long name loses its middle, so you can still see the ending.
+- **List** shows one file to a line with its picture, kind, size and date.
+- **By day** groups the tiles under the days they changed.
+- **Overview** is what Home opens on: where you left off, your disk, old
+  downloads, what changed today and the folders you keep close.
 - **Details** shows one file per row with **Name, Type, Size and Modified**.
   Size shows file sizes and counts the immediate contents of folders.
   Open Properties for a folder's total size.
@@ -396,17 +441,22 @@ updater helper does, and the Go backend keeps its no-network rule.
 
 ## Checks
 
-- `cd backend && go test ./...` (on NixOS, `nix build` runs the suite with
-  the pinned tools, or use the dev shell command above)
+- `cd backend && go test ./...` (the NixOS package runs the suite with
+  pinned helpers, excluding the two checks that require the host's block devices)
 - `cd updater && go test ./...`
 - `node --test quickshell/lib/*.test.mjs`
 - `./package.sh --tarball` builds the release archive and checksum under `dist/`
 - `tests/release.sh` tests version bumps against a disposable local Git remote
+- `tests/experimental-release.sh` tests fork-style experimental snapshots against a disposable local remote and a stub `gh`
 - `tests/app-icon.sh` checks the four folder icons and launcher handling with `jq` in a disposable directory
 - `tests/file-gestures.sh` runs the app offscreen with QtTest and a disposable home
+- `tests/home.sh` covers Home, the way into a folder and back, and the double click
 - `tests/tabs.sh`, `tests/search.sh` and `tests/live-refresh.sh` cover folder tabs, recursive search and live refresh
+- `tests/thumbnail-replacement.sh` covers previews of replaced images with matching size and timestamp
+- `tests/icon-fallback.sh` checks shortcut badges, drag icons and thumbnail pixels as the icon theme changes
 - `tests/session.sh` covers cold boot on the home folder and tabs restoring across launches
 - `tests/file-creation.sh` checks creation, collisions and cancellation in a disposable home
+- `tests/disk.sh` checks that the window never waits for a busy disk (needs a C compiler)
 - `tests/device-mount.sh` checks device mounting and safe eject with fake pinned helpers
 - `reuse lint` checks the repository's copyright and license metadata with the [REUSE tool](https://reuse.software/)
 - `tests/licensing.sh` checks the packaged notices and the offline About dialog in a disposable home

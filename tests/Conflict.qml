@@ -17,7 +17,7 @@ ShellRoot {
         }
 
         TestCase {
-            when: main.files.length === 7
+            when: main.files.length === 12
 
             property var conflict
 
@@ -50,6 +50,15 @@ ShellRoot {
                 main.navigate(path);
                 tryCompare(main, "currentPath", path);
                 tryVerify(() => !main.updateBusy);
+            }
+
+            function renameViaBackend(path, name) {
+                let done = false;
+                Backend.operation("rename", { path: path, name: name }, (ok, code, message) => {
+                    if (!ok) console.log("rename failed", code, message);
+                    done = ok;
+                });
+                tryVerify(() => done);
             }
 
             function test_conflicts() {
@@ -139,6 +148,16 @@ ShellRoot {
                 tryVerify(() => main.files.some(f => f.name === "custom copy.txt"));
                 verify(main.files.some(f => f.name === "copy.txt"));
 
+                // 7b. Keep Both keeps leading and trailing spaces from the entered name.
+                navigateTo(here);
+                main.transferFiles("copy", [here + "/copy.txt"], target);
+                tryVerify(() => conflict.visible);
+                conflict.choose("keep-both", "  spaced copy.txt  ");
+                tryVerify(() => !conflict.visible);
+                waitIdle();
+                navigateTo(target);
+                tryVerify(() => main.files.some(f => f.name === "  spaced copy.txt  "));
+
                 // 8. Clearing the field lets the backend auto-number the copy.
                 navigateTo(here);
                 main.transferFiles("copy", [here + "/copy.txt"], target);
@@ -196,8 +215,118 @@ ShellRoot {
                 waitIdle();
                 verify(main.notice.indexOf("Skipped 1 item") >= 0, main.notice);
 
+                // 13. Both files are shown with what tells them apart.
+                navigateTo(here);
+                main.transferFiles("copy", [here + "/multi-a.txt"], target);
+                tryVerify(() => conflict.visible && conflict.sides.length === 2);
+                compare(conflict.sides.map(side => side.size).join(), "10,7");
+                compare(conflict.more, 0);
+                verify(!deepFind(conflict, "conflictForAll").visible);
+                wait(200);
+                verify(!conflict.alike);
+                conflict.choose("skip");
+                waitIdle();
+                // the same words under the same name
+                main.transferFiles("copy", [here + "/copy.txt"], target);
+                tryVerify(() => conflict.visible && conflict.alike);
+
+                // 14. One answer for all of them, and closing is no answer.
+                conflict.close();
+                waitIdle();
+                const all = ["copy", "multi-a", "multi-b", "more-a", "more-b"].map(name => here + "/" + name + ".txt");
+                main.transferFiles("copy", all, target);
+                tryVerify(() => conflict.visible && conflict.more === 4);
+                mouseClick(deepFind(conflict, "conflictForAll"));
+                verify(conflict.forAll);
+                conflict.close();
+                tryVerify(() => conflict.visible && conflict.more === 3);
+                verify(!conflict.forAll);
+                mouseClick(deepFind(conflict, "conflictForAll"));
+                conflict.choose("skip");
+                waitIdle();
+                verify(!conflict.visible);
+                verify(main.notice.indexOf("Skipped 5 items") >= 0, main.notice);
+                main.transferFiles("copy", all.slice(3), target);
+                tryVerify(() => conflict.visible && conflict.more === 1);
+                conflict.forAll = true;
+                conflict.choose("replace");
+                waitIdle();
+                verify(!conflict.visible);
+                verify(!main.noticeIsError, main.notice);
+
+                // 15. Keep Both copy Undo removes the chosen copy and Redo recreates its exact name.
+                navigateTo(here);
+                main.transferFiles("copy", [here + "/copy.txt"], target);
+                tryVerify(() => conflict.visible);
+                conflict.choose("keep-both", "undo copy.txt");
+                tryVerify(() => !conflict.visible);
+                waitIdle();
+                compare(main.undoLabel, "Undo Copy");
+                main.undo();
+                tryVerify(() => !main.undoBusy);
+                tryVerify(() => main.canRedo);
+                navigateTo(target);
+                tryVerify(() => !main.files.some(f => f.name === "undo copy.txt"));
+                main.redo();
+                tryVerify(() => !main.undoBusy);
+                tryVerify(() => main.files.some(f => f.name === "undo copy.txt"));
+
+                // 16. Keep Both move Undo restores the original name and Redo uses the chosen name again.
+                navigateTo(here);
+                main.transferFiles("move", [here + "/move4.txt"], target);
+                tryVerify(() => conflict.visible);
+                conflict.choose("keep-both", "undo move.txt");
+                tryVerify(() => !conflict.visible);
+                waitIdle();
+                compare(main.undoLabel, "Undo Move");
+                main.undo();
+                tryVerify(() => !main.undoBusy);
+                tryVerify(() => main.canRedo);
+                navigateTo(here);
+                tryVerify(() => main.files.some(f => f.name === "move4.txt"));
+                verify(!main.files.some(f => f.name === "undo move.txt"));
+                navigateTo(target);
+                tryVerify(() => !main.files.some(f => f.name === "undo move.txt"));
+                main.redo();
+                tryVerify(() => !main.undoBusy);
+                tryVerify(() => main.files.some(f => f.name === "undo move.txt"));
+                verify(!main.files.some(f => f.name === "move4 (1).txt"));
+
+                // 17. Keep Both uses the chosen copy name after the original clash disappears.
+                navigateTo(here);
+                main.transferFiles("copy", [here + "/vanish.txt"], target);
+                tryVerify(() => conflict.visible);
+                renameViaBackend(target + "/vanish.txt", "vanish-original.txt");
+                conflict.choose("keep-both", "vanish kept.txt");
+                tryVerify(() => !conflict.visible);
+                waitIdle();
+                verify(!main.noticeIsError, main.notice);
+                navigateTo(target);
+                tryVerify(() => main.files.some(f => f.name === "vanish kept.txt"));
+                verify(main.files.some(f => f.name === "vanish-original.txt"));
+                verify(!main.files.some(f => f.name === "vanish.txt"));
+
+                // 18. An occupied chosen move name reopens the dialog after the original clash disappears.
+                navigateTo(here);
+                main.transferFiles("move", [here + "/vanish-move.txt"], target);
+                tryVerify(() => conflict.visible);
+                compare(conflict.command, "move");
+                renameViaBackend(target + "/vanish-move.txt", "vanish-move-original.txt");
+                conflict.choose("keep-both", "taken.txt");
+                tryVerify(() => conflict.visible && conflict.failure.indexOf("already there") >= 0);
+                const moveField = deepFind(conflict, "conflictName");
+                verify(moveField !== null);
+                compare(moveField.text, "taken.txt");
+                conflict.choose("keep-both", "vanish-move kept.txt");
+                tryVerify(() => !conflict.visible);
+                waitIdle();
+                navigateTo(target);
+                tryVerify(() => main.files.some(f => f.name === "vanish-move kept.txt"));
+                verify(main.files.some(f => f.name === "vanish-move-original.txt"));
+                verify(main.files.some(f => f.name === "taken.txt"));
+                verify(!main.files.some(f => f.name === "vanish-move.txt"));
+
                 console.log("Conflict passed");
-                Qt.quit();
             }
         }
     }

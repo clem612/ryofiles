@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -107,6 +108,42 @@ func TestSearchTypeFilter(t *testing.T) {
 	}
 }
 
+func TestSearchDocumentsIncludesOfficeAndExcludesText(t *testing.T) {
+	dir := t.TempDir()
+	docNames := []string{
+		"report.pdf",
+		"draft.docx",
+		"legacy.doc",
+		"sub/budget.xlsx",
+		"sub/sheet.xls",
+		"slides.pptx",
+		"writer.odt",
+		"calc.ods",
+		"memo.rtf",
+	}
+	for _, rel := range docNames {
+		writeSearchFile(t, filepath.Join(dir, rel), []byte("doc"))
+	}
+	for _, other := range []string{"notes.txt", "table.csv", "photo.png"} {
+		writeSearchFile(t, filepath.Join(dir, other), []byte("other"))
+	}
+
+	docs, apiErr := searchFiles(context.Background(), Request{Path: dir, FilterType: "document"})
+	if apiErr != nil {
+		t.Fatal(apiErr)
+	}
+	names := searchNames(docs.Entries)
+	if len(names) != len(docNames) {
+		t.Fatalf("document count = %d, entries = %+v", len(names), docs.Entries)
+	}
+	for _, rel := range docNames {
+		entry, ok := names[rel]
+		if !ok || entry.Kind != KindDocument {
+			t.Fatalf("missing or wrong kind for %q: %+v", rel, entry)
+		}
+	}
+}
+
 func TestSearchSizeAndDateFilters(t *testing.T) {
 	dir := t.TempDir()
 	small := filepath.Join(dir, "small-report.txt")
@@ -152,6 +189,44 @@ func TestSearchSizeAndDateFilters(t *testing.T) {
 	}
 	if names := searchNames(before.Entries); len(names) != 1 || names["small-report.txt"].Path == "" {
 		t.Fatalf("modified before = %+v", before.Entries)
+	}
+}
+
+func TestSearchExplicitZeroMaxSize(t *testing.T) {
+	dir := t.TempDir()
+	writeSearchFile(t, filepath.Join(dir, "empty-match.txt"), nil)
+	writeSearchFile(t, filepath.Join(dir, "nonempty-match.txt"), []byte("12345"))
+
+	result, apiErr := searchFiles(context.Background(), Request{Path: dir, MaxSizeSet: true})
+	if apiErr != nil {
+		t.Fatal(apiErr)
+	}
+	if names := searchNames(result.Entries); len(names) != 1 || names["empty-match.txt"].Path == "" {
+		t.Fatalf("explicit zero max = %+v", result.Entries)
+	}
+
+	legacy, apiErr := searchFiles(context.Background(), Request{Path: dir, Query: "match", MaxSize: 0})
+	if apiErr != nil {
+		t.Fatal(apiErr)
+	}
+	if names := searchNames(legacy.Entries); len(names) != 2 {
+		t.Fatalf("legacy zero max = %+v", legacy.Entries)
+	}
+
+	byMax, apiErr := searchFiles(context.Background(), Request{Path: dir, Query: "match", MaxSize: 1})
+	if apiErr != nil {
+		t.Fatal(apiErr)
+	}
+	if names := searchNames(byMax.Entries); len(names) != 1 || names["empty-match.txt"].Path == "" {
+		t.Fatalf("legacy positive max = %+v", byMax.Entries)
+	}
+
+	throughHandler, apiErr := Handle(Request{Cmd: "search", Path: dir, MaxSizeSet: true})
+	if apiErr != nil {
+		t.Fatal(apiErr)
+	}
+	if search, ok := throughHandler.(SearchResult); !ok || len(search.Entries) != 1 {
+		t.Fatalf("handler result = %#v", throughHandler)
 	}
 }
 
@@ -247,6 +322,35 @@ func TestSearchTruncatedAtLimit(t *testing.T) {
 	}
 }
 
+func TestSearchLimitOnlyTruncatesWithAnExtraMatch(t *testing.T) {
+	dir := t.TempDir()
+	for i := 0; i < searchMaxResults; i++ {
+		name := filepath.Join(dir, fmt.Sprintf("match-%03d.txt", i))
+		writeSearchFile(t, name, []byte("x"))
+	}
+	// Non-matching files after the cap do not mean a match was omitted.
+	writeSearchFile(t, filepath.Join(dir, "other-1.txt"), []byte("x"))
+	writeSearchFile(t, filepath.Join(dir, "other-2.txt"), []byte("x"))
+	exact, apiErr := searchFiles(context.Background(), Request{Path: dir, Query: "match-"})
+	if apiErr != nil {
+		t.Fatal(apiErr)
+	}
+	if len(exact.Entries) != searchMaxResults || exact.Truncated {
+		t.Fatalf("exact limit entries = %d truncated = %v",
+			len(exact.Entries), exact.Truncated)
+	}
+
+	writeSearchFile(t, filepath.Join(dir, "match-extra.txt"), []byte("x"))
+	over, apiErr := searchFiles(context.Background(), Request{Path: dir, Query: "match-"})
+	if apiErr != nil {
+		t.Fatal(apiErr)
+	}
+	if len(over.Entries) != searchMaxResults || !over.Truncated {
+		t.Fatalf("over limit entries = %d truncated = %v",
+			len(over.Entries), over.Truncated)
+	}
+}
+
 func TestSearchRejectsBadRequests(t *testing.T) {
 	dir := t.TempDir()
 	file := filepath.Join(dir, "file.txt")
@@ -260,7 +364,9 @@ func TestSearchRejectsBadRequests(t *testing.T) {
 		{"empty", Request{Path: dir}, errBadRequest, msgSearchEmpty},
 		{"bad type", Request{Path: dir, FilterType: "bogus"}, errBadRequest, msgBadSearch},
 		{"negative size", Request{Path: dir, MinSize: -1}, errBadRequest, msgBadSearch},
+		{"negative max", Request{Path: dir, MaxSize: -1}, errBadRequest, msgBadSearch},
 		{"size range", Request{Path: dir, MinSize: 10, MaxSize: 5}, errBadRequest, msgBadSearch},
+		{"explicit zero size range", Request{Path: dir, MinSize: 1, MaxSizeSet: true}, errBadRequest, msgBadSearch},
 		{"date range", Request{Path: dir, ModifiedAfter: 20, ModifiedBefore: 10}, errBadRequest, msgBadSearch},
 		{"missing root", Request{Path: filepath.Join(dir, "missing"), Query: "x"}, errReadFailed, msgCouldNotOpenFolder},
 		{"file root", Request{Path: file, Query: "x"}, errReadFailed, msgCouldNotOpenFolder},
@@ -330,5 +436,50 @@ func TestSearchSkipsVirtualDirsAtRoot(t *testing.T) {
 	}
 	if searchSkipVirtualDir("/", "/home", searchTestEntry{name: "home", dir: true}) {
 		t.Fatal("home should not be skipped")
+	}
+}
+
+// "Modified today" must show today's download even when thousands of older
+// matches come first in the walk.
+func TestDateSearchKeepsTheNewest(t *testing.T) {
+	dir := t.TempDir()
+	old := time.Now().Add(-time.Hour)
+	for i := 0; i < searchMaxResults+5; i++ {
+		name := filepath.Join(dir, fmt.Sprintf("a-%04d", i))
+		writeSearchFile(t, name, []byte("x"))
+		if err := os.Chtimes(name, old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeSearchFile(t, filepath.Join(dir, "z-download"), []byte("x"))
+	result, apiErr := searchFiles(context.Background(), Request{Path: dir, ModifiedAfter: old.Unix() - 60})
+	if apiErr != nil {
+		t.Fatal(apiErr)
+	}
+	if len(result.Entries) != searchMaxResults || !result.Truncated || result.Entries[0].Name != "z-download" {
+		t.Fatalf("entries = %d truncated = %v first = %q", len(result.Entries), result.Truncated, result.Entries[0].Name)
+	}
+}
+
+// Home and the clock in the sidebar show what changed lately. A build or a
+// fetched package writes thousands of files, which hid the reader's own.
+func TestRecentFilesLeaveOutWhatToolsMade(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"letter.txt", "go/pkg/mod/cache/v1.info", "site/node_modules/a/letter.js", "app/target/debug/letter.o", "app/src/mod/main.rs"} {
+		writeSearchFile(t, filepath.Join(dir, filepath.FromSlash(name)), []byte("x"))
+	}
+	writeSearchFile(t, filepath.Join(dir, "app", "target", "CACHEDIR.TAG"), []byte("Signature: 8a477f597d28d172789f06886806bc55"))
+
+	recent, apiErr := searchFiles(context.Background(), Request{Path: dir, FilterType: "file", ModifiedAfter: 1})
+	if apiErr != nil {
+		t.Fatal(apiErr)
+	}
+	names := searchNames(recent.Entries)
+	if _, own := names["letter.txt"]; !own || len(names) != 2 {
+		t.Errorf("recent files = %v", names)
+	}
+	named, apiErr := searchFiles(context.Background(), Request{Path: dir, Query: "letter", ModifiedAfter: 1})
+	if apiErr != nil || len(named.Entries) != 3 {
+		t.Errorf("a search by name finds %v, %v", named.Entries, apiErr)
 	}
 }

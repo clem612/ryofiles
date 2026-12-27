@@ -6,24 +6,41 @@
 # filters, validation, clear, per-tab state and opening a folder result.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# the find bar's examples are typed queries that only English parses
+if grep -qE 'property var ideas:.*I18n' quickshell/Answer.qml; then
+    echo "search: the find bar's examples must not be translated" >&2
+    exit 1
+fi
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
-mkdir -p "$scratch"/{backend,config,cache,runtime,home/Documents/sub,home/Documents/.hidden,home/Other}
+mkdir -p "$scratch"/{backend,config,cache,runtime,tools,home/Documents/sub,home/Documents/.hidden,home/Other,home/Limit}
 chmod 700 "$scratch/runtime"
 docs="$scratch/home/Documents"
 mkdir -p "$scratch/config/ryofiles"
 printf '{"version":1,"activeTabId":1,"tabs":[{"id":1,"path":"%s","history":["%s"],"historyIndex":0}]}\n' "$docs" "$docs" > "$scratch/config/ryofiles/session.json"
 printf 'needle in a haystack\n' > "$docs/report.txt"
 printf 'nothing here\n' > "$docs/notes.txt"
+: > "$docs/blank.txt"
 printf 'deep needle\n' > "$docs/sub/report-deep.md"
 printf 'png' > "$docs/sub/photo.png"
+printf '%%PDF-1.4\n' > "$docs/sub/brief.pdf"
 printf 'secret needle\n' > "$docs/.hidden/report-hidden.txt"
 printf 'needle elsewhere\n' > "$scratch/home/Other/report-other.txt"
 dd if=/dev/zero of="$docs/big.txt" bs=1024 count=2048 status=none
+for i in $(seq -w 1 500); do
+    printf 'x\n' > "$scratch/home/Limit/limit-match-$i.txt"
+done
+
+cat > "$scratch/tools/pdftoppm" << EOF
+#!/bin/sh
+echo "\$@" >> "$scratch/pdftoppm.log"
+exit 1
+EOF
+chmod 755 "$scratch/tools/pdftoppm"
 
 cp -R quickshell "$scratch/"
 { grep '^//@ pragma' quickshell/shell.qml; cat tests/Search.qml; } > "$scratch/quickshell/shell.qml"
-(cd backend && go build -ldflags "${RYOFILES_LDFLAGS:-}" -o "$scratch/backend/ryofiles-backend" .)
+(cd backend && go build -ldflags "${RYOFILES_LDFLAGS:-} -X main.pdftoppmBin=$scratch/tools/pdftoppm" -o "$scratch/backend/ryofiles-backend" .)
 
 env -i PATH="$PATH" HOME="$scratch/home" LANG=C.UTF-8 \
     XDG_RUNTIME_DIR="$scratch/runtime" XDG_CONFIG_HOME="$scratch/config" XDG_CACHE_HOME="$scratch/cache" \
@@ -32,3 +49,7 @@ env -i PATH="$PATH" HOME="$scratch/home" LANG=C.UTF-8 \
     timeout 60 "${RYOKU_QS:-qs}" -p "$scratch/quickshell" 2>&1 | tee "$scratch/log"
 
 grep -q 'Search passed' "$scratch/log"
+! grep -qE 'TypeError|ReferenceError' "$scratch/log"
+if [ -f "$scratch/pdftoppm.log" ]; then
+    ! grep -qE 'draft\.docx|budget\.xlsx' "$scratch/pdftoppm.log"
+fi

@@ -17,7 +17,7 @@ import (
 
 // Only fixed, local document parts go into the package. The requested name
 // is used for the final directory entry, never as XML or a ZIP member.
-func createDocument(dir int, name string) error {
+func createDocument(dir int, name string, h *historyGuard) error {
 	var parts []documentPart
 	switch strings.ToLower(filepath.Ext(name)) {
 	case ".docx":
@@ -45,6 +45,7 @@ func createDocument(dir int, name string) error {
 	if err := f.Sync(); err != nil {
 		return err
 	}
+	h.created(fd, "")
 	// The unprivileged linkat form from open(2) uses our own still-open fd.
 	return unix.Linkat(unix.AT_FDCWD, fmt.Sprintf("/proc/self/fd/%d", fd), dir, name, unix.AT_SYMLINK_FOLLOW)
 }

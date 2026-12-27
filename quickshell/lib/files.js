@@ -21,6 +21,13 @@ var iconByKind = {
     file: "text-x-generic"
 };
 
+// the mark on the page of a file that has no picture of its own
+var glyphByKind = {
+    text: "description", image: "image", audio: "music_note", video: "movie", archive: "folder_zip",
+    document: "picture_as_pdf", computer: "computer", partition: "hard_drive", ssd: "hard_drive",
+    hdd: "hard_drive", drive: "hard_drive", link: "link", file: "draft"
+};
+
 var detailByKind = {
     dir: "Folder",
     link: "Link",
@@ -38,22 +45,101 @@ var detailByKind = {
     file: "File"
 };
 
+var documentIcons = {
+    ".pdf": "application-pdf",
+    ".doc": "x-office-document",
+    ".docx": "x-office-document",
+    ".odt": "x-office-document",
+    ".rtf": "x-office-document",
+    ".xls": "x-office-spreadsheet",
+    ".xlsx": "x-office-spreadsheet",
+    ".ods": "x-office-spreadsheet",
+    ".ppt": "x-office-presentation",
+    ".pptx": "x-office-presentation",
+    ".odp": "x-office-presentation"
+};
+
+var documentGlyphs = {
+    ".pdf": "picture_as_pdf",
+    ".doc": "description",
+    ".docx": "description",
+    ".odt": "description",
+    ".rtf": "description",
+    ".xls": "table_chart",
+    ".xlsx": "table_chart",
+    ".ods": "table_chart",
+    ".ppt": "slideshow",
+    ".pptx": "slideshow",
+    ".odp": "slideshow"
+};
+
 function own(map, kind) {
     return Object.prototype.hasOwnProperty.call(map, kind) ? map[kind] : undefined;
 }
 
-function iconFor(kind) {
+function extensionOf(name) {
+    var text = String(name || "").toLowerCase();
+    var dot = text.lastIndexOf(".");
+    return dot >= 0 ? text.slice(dot) : "";
+}
+
+function iconFor(kind, name) {
+    if (kind === "document") {
+        var docIcon = own(documentIcons, extensionOf(name));
+        if (docIcon) return docIcon;
+    }
     return own(iconByKind, kind) || iconByKind.file;
+}
+
+function glyphFor(kind, name) {
+    if (kind === "document") {
+        var docGlyph = own(documentGlyphs, extensionOf(name));
+        if (docGlyph) return docGlyph;
+    }
+    return own(glyphByKind, kind) || glyphByKind.file;
+}
+
+// The ending of a name, short enough to print on its page.
+function ending(name) {
+    var at = String(name).lastIndexOf(".");
+    var end = at > 0 ? String(name).slice(at + 1) : "";
+    return end.length <= 5 ? end.toUpperCase() : "";
 }
 
 function detailFor(kind) {
     return own(detailByKind, kind) || detailByKind.file;
 }
 
-// The delegate fields both the grid tile and the list row show. A search
-// result carries its relative path so two nested matches stay distinct.
+// Any text is a "Text file" until its ending says more.
+var texts = { md: "Markdown", markdown: "Markdown", sh: "Script", bash: "Script", zsh: "Script", fish: "Script", csv: "Table", tsv: "Table", txt: "Text file", text: "Text file" };
+function detailOf(kind, name) {
+    var end = kind === "text" ? ending(name) : "";
+    return own(texts, end.toLowerCase()) || end || detailFor(kind);
+}
+
+// What a file is drawn as. Prose is a page, any other text is code.
+var prose = { md: 1, markdown: 1, txt: 1, text: 1, rst: 1, org: 1, tex: 1, log: 1, srt: 1, nfo: 1 };
+function artKind(data) {
+    var kind = !data ? "file" : data.kind === "link" ? data.linkKind || "file" : data.kind;
+    if (kind !== "text") return own(glyphByKind, kind) || kind === "dir" ? kind : "file";
+    var at = String(data.name).lastIndexOf(".");
+    return at < 1 || own(prose, String(data.name).slice(at + 1).toLowerCase()) ? "page" : "code";
+}
+
 function fileName(data) {
-    return data.displayName || data.name || "";
+    return data.name || "";
+}
+
+// Where a search result sits below the searched folder. The tile shows it on
+// its own line; a one-line row puts it after the name, so the name never gets cut.
+function fileFolder(data) {
+    const relative = data.relative || "";
+    return relative.slice(0, Math.max(0, relative.lastIndexOf("/")));
+}
+
+function rowName(data) {
+    const folder = fileFolder(data);
+    return fileName(data) + (folder ? "  ·  " + folder : "");
 }
 
 function fileType(data) {
@@ -77,24 +163,18 @@ function decorate(entries) {
         var baseKind = entry.kind === "link" ? (entry.linkKind || "file") : entry.kind;
         rows.push({
             name: entry.name,
-            displayName: entry.relative || entry.name,
             relative: entry.relative || "",
             path: entry.path,
             kind: entry.kind,
             linkKind: entry.linkKind || "",
             originalPath: entry.originalPath || "",
-            icon: iconFor(baseKind),
-            detail: detailFor(entry.kind),
+            icon: iconFor(baseKind, entry.kind === "link" ? "" : entry.name),
+            detail: detailOf(entry.kind, entry.name),
             hidden: String(entry.name || "").indexOf(".") === 0
         });
+        if (entry.modified !== undefined) rows[i].modified = entry.modified;
     }
     return rows;
-}
-
-// A double-click opens folders in place. A link follows its target, and the
-// window decides whether that target is a folder or a file.
-function activates(kind) {
-    return kind === "dir" || kind === "link";
 }
 
 // Hidden rows are visibly quieter while still selectable and hoverable.
@@ -115,11 +195,31 @@ function formatSize(bytes) {
     return (value < 10 ? value.toFixed(1) : Math.round(value)) + " " + units[index];
 }
 
+function formatTotal(total, translate) {
+    if (total.state === "unavailable") return translate("Unavailable");
+    // Keep partial byte counts unrounded so the lower bound stays true.
+    if (total.state === "partial") return translate("At least %1 B").replace("%1", total.value);
+    return formatSize(total.value);
+}
+
 function formatDate(unixSeconds) {
     if (typeof unixSeconds !== "number" || unixSeconds <= 0) return "";
     var date = new Date(unixSeconds * 1000);
     var pad = function (value) { return value < 10 ? "0" + value : String(value); };
     return date.getFullYear() + "-" + pad(date.getMonth() + 1) + "-" + pad(date.getDate());
+}
+
+// The same moment the way people say it: { day, time }, where day is "Today",
+// "Yesterday" or the date. now is a Date, so a test can hold it still.
+function when(unixSeconds, now) {
+    if (typeof unixSeconds !== "number" || unixSeconds <= 0) return { day: "", time: "" };
+    var date = new Date(unixSeconds * 1000);
+    var clock = String(date.getHours()).padStart(2, "0") + ":" + String(date.getMinutes()).padStart(2, "0");
+    var before = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+    var same = function (a, b) { return a.toDateString() === b.toDateString(); };
+    if (same(date, now)) return { day: "Today", time: clock };
+    if (same(date, before)) return { day: "Yesterday", time: clock };
+    return { day: formatDate(unixSeconds), time: "" };
 }
 
 function basename(path) {
@@ -135,19 +235,32 @@ function dirname(path) {
     return text.slice(0, cut);
 }
 
+// The inks that stand beside this one, without the one closest to it.
+function apart(ink, others) {
+    const far = other => Math.hypot(other.r - ink.r, other.g - ink.g, other.b - ink.b);
+    const near = Math.min(...others.map(far));
+    return others.filter(other => far(other) > near);
+}
+
 if (typeof module !== "undefined" && module.exports) {
     module.exports = {
+        apart: apart,
         iconFor: iconFor,
+        glyphFor: glyphFor,
+        ending: ending,
+        artKind: artKind,
         detailFor: detailFor,
         fileName: fileName,
         fileType: fileType,
         iconName: iconName,
         decorate: decorate,
-        activates: activates,
+        fileFolder: fileFolder,
+        rowName: rowName,
         contentOpacity: contentOpacity,
         basename: basename,
         dirname: dirname,
         formatSize: formatSize,
-        formatDate: formatDate
+        formatDate: formatDate,
+        when: when
     };
 }

@@ -257,16 +257,43 @@ func pickDataControlGlobals(globals []waylandGlobal) (seat waylandGlobal, mgr wa
 	return seat, mgr
 }
 
-func (c *waylandClipboard) set(payloads map[string][]byte) (bool, error) {
+func (c *waylandClipboard) set(payloads map[string][]byte, ifOwned bool) (bool, bool, error) {
 	if err := c.ensureConnected(); err != nil {
-		return false, nil
+		return false, false, nil
 	}
 	c.mu.Lock()
 	if !c.connected || c.deviceID == 0 || c.managerID == 0 {
 		c.mu.Unlock()
-		return false, nil
+		return false, false, nil
+	}
+	if ifOwned && c.activeSourceID == 0 {
+		c.mu.Unlock()
+		return true, false, nil
 	}
 	fd := c.fd
+	c.mu.Unlock()
+
+	if ifOwned {
+		if err := c.syncConn(fd); err != nil {
+			return false, false, err
+		}
+		c.mu.Lock()
+		if !c.connected || c.fd != fd || c.deviceID == 0 || c.managerID == 0 {
+			c.mu.Unlock()
+			return false, false, nil
+		}
+		if c.activeSourceID == 0 {
+			c.mu.Unlock()
+			return true, false, nil
+		}
+	} else {
+		c.mu.Lock()
+		if !c.connected || c.fd != fd || c.deviceID == 0 || c.managerID == 0 {
+			c.mu.Unlock()
+			return false, false, nil
+		}
+	}
+
 	mgrID := c.managerID
 	devID := c.deviceID
 	srcID := c.allocIDLocked()
@@ -288,33 +315,64 @@ func (c *waylandClipboard) set(payloads map[string][]byte) (bool, error) {
 	batch = append(batch, encodeWL(devID, dcDeviceSetSelection, srcID)...)
 	if err := c.sendMsg(fd, batch, nil); err != nil {
 		c.closeConn(fd, err)
-		return false, err
+		return false, false, err
 	}
 	if err := c.syncConn(fd); err != nil {
-		return false, err
+		return false, false, err
 	}
-	return true, nil
+
+	c.mu.Lock()
+	own := c.connected && c.fd == fd && c.activeSourceID == srcID
+	c.mu.Unlock()
+	return true, own, nil
 }
 
-func (c *waylandClipboard) clear() (bool, error) {
+func (c *waylandClipboard) clear(ifOwned bool) (bool, bool, error) {
 	c.mu.Lock()
 	if !c.connected || c.deviceID == 0 {
 		c.mu.Unlock()
-		return false, nil
+		return false, false, nil
+	}
+	if ifOwned && c.activeSourceID == 0 {
+		c.mu.Unlock()
+		return true, false, nil
 	}
 	fd := c.fd
+	c.mu.Unlock()
+
+	if ifOwned {
+		if err := c.syncConn(fd); err != nil {
+			return false, false, err
+		}
+		c.mu.Lock()
+		if !c.connected || c.fd != fd || c.deviceID == 0 {
+			c.mu.Unlock()
+			return false, false, nil
+		}
+		if c.activeSourceID == 0 {
+			c.mu.Unlock()
+			return true, false, nil
+		}
+	} else {
+		c.mu.Lock()
+		if !c.connected || c.fd != fd || c.deviceID == 0 {
+			c.mu.Unlock()
+			return false, false, nil
+		}
+	}
+
 	devID := c.deviceID
 	c.activeSourceID = 0
 	c.mu.Unlock()
 
 	if err := c.sendMsg(fd, encodeWL(devID, dcDeviceSetSelection, uint32(0)), nil); err != nil {
 		c.closeConn(fd, err)
-		return false, err
+		return false, false, err
 	}
 	if err := c.syncConn(fd); err != nil {
-		return false, err
+		return false, false, err
 	}
-	return true, nil
+	return true, false, nil
 }
 
 func (c *waylandClipboard) readOffer() (desktopOffer, bool, error) {

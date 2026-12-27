@@ -7,4 +7,9 @@ singleton Updater Updater.qml
 singleton Config Config.qml
 singleton Tone Tone.qml
 singleton Icons Icons.qml
+singleton Near Near.qml
 singleton FrameMetrics FrameMetrics.qml
+singleton Ink Ink.qml
+singleton Clock Clock.qml
+singleton Kept Kept.qml
+Store 1.0 Store.qml

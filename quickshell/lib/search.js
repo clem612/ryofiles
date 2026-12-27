@@ -70,12 +70,14 @@ function request(query, filters, showHidden, nowMs) {
     if (dateFilters.indexOf(date) < 0) return null;
     var minSize = parseSizeMB(f.minSize);
     var maxSize = parseSizeMB(f.maxSize);
+    var maxText = String(f.maxSize === undefined || f.maxSize === null ? "" : f.maxSize).trim();
+    var hasMax = maxText !== "";
     if (minSize < 0 || maxSize < 0) return null;
-    if (maxSize > 0 && minSize > maxSize) return null;
+    if (hasMax && minSize > maxSize) return null;
     var modifiedAfter = dateFloor(date, typeof nowMs === "number" ? nowMs : Date.now());
-    if (q === "" && content === "" && type === "any" && minSize === 0 && maxSize === 0 && modifiedAfter === 0)
+    if (q === "" && content === "" && type === "any" && minSize === 0 && !hasMax && modifiedAfter === 0)
         return null;
-    return {
+    var fields = {
         query: q,
         content: content,
         filterType: type,
@@ -84,10 +86,64 @@ function request(query, filters, showHidden, nowMs) {
         modifiedAfter: modifiedAfter,
         showHidden: !!showHidden
     };
+    // Older requests always carried maxSize: 0, so only an explicit flag
+    // makes zero a real zero-byte maximum on the backend.
+    if (hasMax) fields.maxSizeSet = true;
+    return fields;
+}
+
+// ── a search kept under a name ──
+// { line, names, filters, type, scope, root } sits in a file anyone can write,
+// so each part is checked and what is wrong is left out. A broken one is a plain
+// empty search, never an error. root is the folder it was asked in; "everywhere"
+// looks from the top whatever that folder is.
+var scopes = ["here", "everywhere"];
+var MOST_TEXT = 4096, MOST_NAMES = 20;
+
+function keptFilters(raw) {
+    var out = emptyFilters(), f = raw && typeof raw === "object" ? raw : {};
+    if (searchTypes.indexOf(f.type) >= 0) out.type = f.type;
+    if (dateFilters.indexOf(f.date) >= 0) out.date = f.date;
+    if (typeof f.minSize === "string" && f.minSize.length <= 64) out.minSize = f.minSize;
+    if (typeof f.maxSize === "string" && f.maxSize.length <= 64) out.maxSize = f.maxSize;
+    if (typeof f.content === "string" && f.content.length <= MOST_TEXT) out.content = f.content;
+    return out;
+}
+
+function keptSearch(raw) {
+    var d = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+    var line = typeof d.line === "string" && d.line.length <= MOST_TEXT ? d.line : "";
+    var names = Array.isArray(d.names) ? d.names.filter(function (name) { return typeof name === "string" && name !== "" && name.length <= 200; }).slice(0, MOST_NAMES) : [];
+    var type = searchTypes.indexOf(d.type) > 0 ? d.type : "";
+    var root = typeof d.root === "string" && d.root.charAt(0) === "/" && d.root.length <= MOST_TEXT && d.root.indexOf("\u0000") < 0 ? d.root : "";
+    return { line: line, names: names, filters: keptFilters(d.filters), type: type, scope: scopes.indexOf(d.scope) >= 0 ? d.scope : "here", root: root };
+}
+
+// Nothing to look for: it is kept as it is, and opens an empty bar.
+function keptEmpty(search) { return search.line.trim() === "" && !hasFilters(search.filters); }
+
+// The same search, whatever its capitals or the blanks round the line. Where
+// it looks only counts when it looks at one folder.
+function sameSearch(a, b) {
+    var x = keptSearch(a), y = keptSearch(b), pick = function (s) { return JSON.stringify([s.filters.type, s.filters.minSize.trim(), s.filters.maxSize.trim(), s.filters.date, s.filters.content.trim()]); };
+    return x.line.trim().toLowerCase() === y.line.trim().toLowerCase() && pick(x) === pick(y)
+        && JSON.stringify(x.names.slice().sort()) === JSON.stringify(y.names.slice().sort())
+        && x.scope === y.scope && (x.scope === "everywhere" || x.root === y.root);
+}
+
+// What a search is called when it is kept: its line with a capital, or what
+// the filters said when there was no line.
+function searchName(line, labels) {
+    var said = String(line || "").replace(/\s+/g, " ").trim() || (labels || []).join(", ");
+    return said.charAt(0).toUpperCase() + said.slice(1);
 }
 
 if (typeof module !== "undefined" && module.exports) {
     module.exports = {
+        keptSearch: keptSearch,
+        keptEmpty: keptEmpty,
+        sameSearch: sameSearch,
+        searchName: searchName,
         matches: matches,
         request: request,
         emptyFilters: emptyFilters,

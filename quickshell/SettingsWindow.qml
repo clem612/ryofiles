@@ -33,6 +33,16 @@ FloatingWindow {
     property string pendingScrollId: ""
     property bool drawerOpen: false
 
+    // may a question look inside documents; the backend keeps the answer
+    property bool documentsInside: false
+    property string documentsTrouble: ""
+    function askDocuments(mode) {
+        Backend.operation("documents", { mode: mode }, (ok, code, message, result) => {
+            settingsWin.documentsTrouble = ok ? "" : I18n.tr("This could not be read or changed");
+            if (ok) settingsWin.documentsInside = result.inside === true;
+        });
+    }
+
     signal refreshRequested()
     signal toggleDetailColumn(string key)
     signal applyUpdateRequested()
@@ -59,7 +69,10 @@ FloatingWindow {
         tab: 3, id: "shortcuts", number: "03", folio: "03", glyph: "keyboard",
         gloss: "鍵", title: I18n.tr("Shortcuts")
     }, {
-        tab: 2, id: "updates", number: "04", folio: "04", glyph: "system_update",
+        tab: 4, id: "ask", number: "04", folio: "04", glyph: "chat_bubble",
+        gloss: "問", title: I18n.tr("Ask")
+    }, {
+        tab: 2, id: "updates", number: "05", folio: "05", glyph: "system_update",
         gloss: "更", title: I18n.tr("Updates")
     }]
 
@@ -77,6 +90,9 @@ FloatingWindow {
         items: [
             { id: "sc-back", label: I18n.tr("Back"), keys: "Alt+Left", kw: "history previous" },
             { id: "sc-fwd", label: I18n.tr("Forward"), keys: "Alt+Right", kw: "history next" },
+            { id: "sc-up", label: I18n.tr("Parent folder"), keys: "Backspace / Alt+Up", kw: "parent enclosing" },
+            { id: "sc-move", label: I18n.tr("Move between items"), keys: "Left / Right / Up / Down / Home / End", kw: "arrow cursor page" },
+            { id: "sc-open", label: I18n.tr("Open the selected item"), keys: "Return", kw: "enter launch" },
             { id: "sc-path", label: I18n.tr("Focus path bar"), keys: "Ctrl+L", kw: "location address" },
             { id: "sc-search", label: I18n.tr("Open search bar"), keys: "Ctrl+F", kw: "find filter" },
             { id: "sc-search-files", label: I18n.tr("Search files"), keys: "Ctrl+Shift+F", kw: "recursive find filter" },
@@ -94,10 +110,15 @@ FloatingWindow {
         title: I18n.tr("Selection and view"),
         items: [
             { id: "sc-hidden", label: I18n.tr("Show or hide hidden files"), keys: "Ctrl+H", kw: "dotfiles" },
-            { id: "sc-size", label: I18n.tr("Increase or decrease item size"), keys: "Ctrl+Scroll up / Ctrl+Scroll down", kw: "zoom larger smaller view" },
-            { id: "sc-preview", label: I18n.tr("Show or hide the preview pane"), keys: "Ctrl+I", kw: "info inspector metadata exif dimensions duration" },
+            { id: "sc-views", label: I18n.tr("Tiles, List, By day, Details"), keys: "Ctrl+1 / Ctrl+2 / Ctrl+3 / Ctrl+4", kw: "layout view switch columns" },
+            { id: "sc-size", label: I18n.tr("Increase or decrease item size"), keys: "Ctrl+Plus / Ctrl+Minus / Ctrl+Scroll", kw: "zoom larger smaller view" },
+            { id: "sc-look", label: I18n.tr("Look closer at a picture, or read text"), keys: "Space", kw: "preview open quick look read markdown code drawer" },
+            { id: "sc-write", label: I18n.tr("Write in the text that is open"), keys: "Enter", kw: "edit editor change type" },
+            { id: "sc-save", label: I18n.tr("Save the text"), keys: "Ctrl+S", kw: "write edit editor" },
+            { id: "sc-find-text", label: I18n.tr("Find in the text, while writing"), keys: "Ctrl+F", kw: "search edit editor" },
+            { id: "sc-preview", label: I18n.tr("Show or hide the details panel"), keys: "Ctrl+I", kw: "info inspector metadata exif dimensions duration" },
             { id: "sc-all", label: I18n.tr("Select all visible items"), keys: "Ctrl+A", kw: "selection" },
-            { id: "sc-clear", label: I18n.tr("Dismiss, clear selection, or close Settings"), keys: "Escape", kw: "cancel deselect" },
+            { id: "sc-clear", label: I18n.tr("Close what is open, clear the selection, then go back"), keys: "Escape", kw: "cancel deselect dismiss previous" },
             { id: "sc-shortcuts", label: I18n.tr("Open Keyboard shortcuts"), keys: "Ctrl+/", kw: "help keys" },
             { id: "sc-settings", label: I18n.tr("Open Settings"), keys: "Ctrl+,", kw: "preferences" }
         ]
@@ -106,10 +127,14 @@ FloatingWindow {
         title: I18n.tr("Files and history"),
         items: [
             { id: "sc-new-folder", label: I18n.tr("New folder"), keys: "Ctrl+Shift+N", kw: "create directory" },
-            { id: "sc-rename", label: I18n.tr("Rename selected item"), keys: "F2", kw: "edit name" },
+            { id: "sc-rename", label: I18n.tr("Rename what is chosen, one or many"), keys: "F2", kw: "edit name batch number" },
             { id: "sc-copy", label: I18n.tr("Copy"), keys: "Ctrl+C", kw: "clipboard" },
             { id: "sc-cut", label: I18n.tr("Cut"), keys: "Ctrl+X", kw: "move clipboard" },
             { id: "sc-paste", label: I18n.tr("Paste"), keys: "Ctrl+V", kw: "clipboard" },
+            { id: "sc-shelf", label: I18n.tr("Keep the chosen files on the shelf, or open it"), keys: "Ctrl+B", kw: "collect gather basket carry move" },
+            { id: "sc-beside", label: I18n.tr("Open a second folder beside this one, or close it"), keys: "F3", kw: "two split pane dual side compare" },
+            { id: "sc-other", label: I18n.tr("Go to the other of two folders"), keys: "F6", kw: "split pane dual side switch" },
+            { id: "sc-space", label: I18n.tr("Show what fills a folder"), keys: "Ctrl+M", kw: "size space disk map usage largest duplicates copies" },
             { id: "sc-undo", label: I18n.tr("Undo last supported action"), keys: "Ctrl+Z", kw: "history" },
             { id: "sc-redo", label: I18n.tr("Redo last undone action"), keys: "Ctrl+Shift+Z", kw: "history" },
             { id: "sc-trash", label: I18n.tr("Move to Trash; in Trash, delete or empty Trash"), keys: "Delete", kw: "remove empty permanently" },
@@ -154,15 +179,16 @@ FloatingWindow {
     readonly property var searchEntries: {
         const entries = [
             { tab: 0, rowId: "view-mode", label: I18n.tr("View mode"), crumb: I18n.tr("View · Layout"), kw: "grid list details layout" },
-            { tab: 0, rowId: "view-cols", label: I18n.tr("List columns"), crumb: I18n.tr("View · Layout"), kw: "columns 1 2 3" },
             { tab: 0, rowId: "view-size", label: I18n.tr("View size"), crumb: I18n.tr("View · Layout"), kw: "zoom scale icon slider" },
             { tab: 0, rowId: "view-sort", label: I18n.tr("Sort direction"), crumb: I18n.tr("View · Listing"), kw: "ascending descending order" },
             { tab: 0, rowId: "view-hidden", label: I18n.tr("Show hidden files"), crumb: I18n.tr("View · Listing"), kw: "dotfiles hidden" },
-            { tab: 0, rowId: "view-preview", label: I18n.tr("Preview pane"), crumb: I18n.tr("View · Listing"), kw: "sidebar inspector metadata exif dimensions duration" },
+            { tab: 0, rowId: "view-preview", label: I18n.tr("Details panel"), crumb: I18n.tr("View · Listing"), kw: "sidebar preview inspector metadata exif dimensions duration" },
+            { tab: 0, rowId: "view-open-here", label: I18n.tr("Open pictures and text here"), crumb: I18n.tr("View · Listing"), kw: "reader markdown code image viewer editor app double click" },
             { tab: 0, rowId: "view-sidebar-icons", label: I18n.tr("Sidebar icon colours"), crumb: I18n.tr("View · Sidebar"), kw: "icons dynamic wallpaper accent tonal category fixed colour color" },
             { tab: 0, rowId: "view-details", label: I18n.tr("Details columns"), crumb: I18n.tr("View · Details columns"), kw: "type size modified owner permissions reset" },
             { tab: 1, rowId: "thumb-refresh", label: I18n.tr("Refresh file preview"), crumb: I18n.tr("Thumbnails · Preview cache"), kw: "thumbnail reload regenerate" },
             { tab: 1, rowId: "thumb-clear", label: I18n.tr("Clear thumbnail cache"), crumb: I18n.tr("Thumbnails · Preview cache"), kw: "delete purge cache" },
+            { tab: 4, rowId: "ask-documents", label: I18n.tr("Look inside documents"), crumb: I18n.tr("Ask · Finding files"), kw: "assistant model privacy content words read ember helper" },
             { tab: 2, rowId: "upd-auto", label: I18n.tr("Automatic update checks"), crumb: I18n.tr("Updates · Automatic updates"), kw: "background poll" },
             { tab: 2, rowId: "upd-action", label: I18n.tr("Check for updates"), crumb: I18n.tr("Updates · Ryofiles version"), kw: "version install update" }
         ];
@@ -190,22 +216,22 @@ FloatingWindow {
         return true;
     }
 
-    readonly property int viewChangedCount: (Config.currentLayout !== 2 ? 1 : 0)
-        + (Config.listColumns !== 2 ? 1 : 0)
+    readonly property int viewChangedCount: (Config.currentLayout !== Config.tilesLayout ? 1 : 0)
         + (Config.sizeStep !== 3 ? 1 : 0)
         + (!Config.sortAscending ? 1 : 0)
         + (Config.showHidden ? 1 : 0)
-        + (Config.showPreview ? 1 : 0)
+        + (!Config.showPreview ? 1 : 0)
+        + (!Config.openHere ? 1 : 0)
         + (Config.sidebarIconColours !== "wallpaper" ? 1 : 0)
         + (!settingsWin.detailsDefault ? 1 : 0)
 
     function resetViewDefaults() {
-        Config.setListColumns(2);
-        Config.chooseLayout(2);
+        Config.chooseLayout(Config.tilesLayout);
         Config.setSizeStep(3);
         Config.setSortAscending(true);
         Config.setShowHidden(false);
-        Config.setShowPreview(false);
+        Config.setShowPreview(true);
+        Config.setOpenHere(true);
         Config.setSidebarIconColours("wallpaper");
         if (!settingsWin.detailsDefault)
             settingsWin.toggleDetailColumn("");
@@ -213,10 +239,8 @@ FloatingWindow {
 
     function layoutLabel() {
         if (Config.currentLayout === Config.detailsLayout) return I18n.tr("Details");
-        if (Config.currentLayout === 0) return I18n.tr("Grid");
-        return Config.listColumns === 1
-            ? I18n.tr("List (1 column)")
-            : I18n.tr("List (%1 columns)").arg(Config.listColumns);
+        if (Config.currentLayout === Config.daysLayout) return I18n.tr("By day");
+        return Config.currentLayout === Config.tilesLayout ? I18n.tr("Tiles") : I18n.tr("List");
     }
 
     // the first screen of a page rises in turn on the style's own reveal: each section settles
@@ -232,6 +256,8 @@ FloatingWindow {
         } else if (tab === 2) {
             secUpdAuto.riseReveal.play();
             secUpdVersion.riseReveal.play();
+        } else if (tab === 4) {
+            secAskFind.riseReveal.play();
         } else if (tab === 3) {
             for (let i = 0; i < shortcutSectionRepeater.count; i++) {
                 const section = shortcutSectionRepeater.itemAt(i);
@@ -242,7 +268,7 @@ FloatingWindow {
     }
 
     function openTab(index) {
-        const target = typeof index === "number" ? Math.max(0, Math.min(3, index)) : 0;
+        const target = typeof index === "number" ? Math.max(0, Math.min(4, index)) : 0;
         const switched = settingsWin.currentTab !== target;
         const opening = !settingsWin.visible;
         settingsWin.currentTab = target;
@@ -253,12 +279,15 @@ FloatingWindow {
         if (switched)
             bodyView.contentY = 0;
         settingsWin.visible = true;
+        // a question may have been answered since this page was last open
+        if (target === 4)
+            settingsWin.askDocuments("");
         if (switched || opening)
             settingsWin.revealPage(target);
     }
 
     function flipPage(direction) {
-        const order = [0, 1, 3, 2];
+        const order = [0, 1, 3, 4, 2];
         const at = order.indexOf(settingsWin.currentTab);
         const next = order[(at + direction + order.length) % order.length];
         settingsWin.openTab(next);
@@ -296,15 +325,16 @@ FloatingWindow {
     function targetForRowId(rowId) {
         switch (rowId) {
         case "view-mode": return rowViewMode;
-        case "view-cols": return rowListCols;
         case "view-size": return rowViewSize;
         case "view-sort": return rowSortOrder;
         case "view-hidden": return rowShowHidden;
         case "view-preview": return rowShowPreview;
+        case "view-open-here": return rowOpenHere;
         case "view-details": return secViewDetails;
         case "view-sidebar-icons": return rowSidebarIcons;
         case "thumb-refresh": return rowThumbRefresh;
         case "thumb-clear": return rowThumbClear;
+        case "ask-documents": return rowAskDocuments;
         case "upd-auto": return rowUpdAuto;
         case "upd-action": return rowUpdAction;
         }
@@ -366,7 +396,7 @@ FloatingWindow {
         settingsWin.thumbnailStatus = "";
         Backend.operation("refreshThumbnail", { path: path }, (ok, code, message) => {
             settingsWin.thumbnailBusy = false;
-            Backend.forgetThumbnailsForPath(path);
+            Backend.forgetThumbnailsForPath(path, ok);
             if (ok) {
                 settingsWin.thumbnailStatusError = false;
                 settingsWin.thumbnailStatus = I18n.tr("Preview refreshed for %1").arg(Files.basename(path));
@@ -388,7 +418,7 @@ FloatingWindow {
         Backend.operation("clearThumbnailCache", {}, (ok, code, message) => {
             settingsWin.thumbnailBusy = false;
             if (ok) {
-                Backend.resetThumbnails();
+                Backend.resetThumbnails(true);
                 settingsWin.thumbnailStatusError = false;
                 settingsWin.thumbnailStatus = I18n.tr("Thumbnail cache cleared");
                 settingsWin.refreshRequested();
@@ -402,7 +432,28 @@ FloatingWindow {
         });
     }
 
+    function installManagedLabel() {
+        if (Updater.packageManaged)
+            return I18n.tr("Package managed");
+        if (Updater.installState === "nixos")
+            return I18n.tr("NixOS managed");
+        return I18n.tr("Unavailable");
+    }
+
+    function updateAutoCheckLabel() {
+        if (Updater.installUnavailable)
+            return settingsWin.installManagedLabel();
+        if (Updater.optedOut)
+            return I18n.tr("Opted out");
+        return Config.autoUpdate ? I18n.tr("On") : I18n.tr("Off");
+    }
+
     function updateStatusText() {
+        if (Updater.installUnavailable) {
+            return settingsWin.updateNoticeFor
+                ? settingsWin.updateNoticeFor(Updater.installState)
+                : I18n.tr("Updates are managed outside Ryofiles");
+        }
         if (Updater.optedOut)
             return I18n.tr("Auto-update is disabled for this launch by RYOFILES_AUTOUPDATE=0");
         if (Updater.applying)
@@ -425,6 +476,8 @@ FloatingWindow {
     }
 
     function updateStatusBadge() {
+        if (Updater.installUnavailable)
+            return settingsWin.installManagedLabel();
         if (Updater.applying)
             return I18n.tr("Updating");
         if (Updater.checking)
@@ -433,6 +486,8 @@ FloatingWindow {
             return I18n.tr("Failed");
         if (Updater.updateAvailable)
             return I18n.tr("Ready");
+        if (Updater.optedOut)
+            return I18n.tr("Opted out");
         return Updater.lastCheckState === "up_to_date" ? I18n.tr("Current") : I18n.tr("Unknown");
     }
 
@@ -576,7 +631,7 @@ FloatingWindow {
                 gloss: "設"
                 pageGloss: settingsWin.currentPage.gloss
                 facts: [
-                    "P " + settingsWin.currentPage.number + "/04",
+                    "P " + settingsWin.currentPage.number + "/05",
                     "RYOFILES",
                     "v" + Config.version
                 ]
@@ -625,7 +680,9 @@ FloatingWindow {
                     anchors.topMargin: Tone.engraved ? 8 : 0
                     anchors.bottomMargin: 1
 
-                    readonly property real usableWidth: Math.max(0, width - Tone.scrollThumb - LithicTokens.space.s3)
+                    // Nothing until the window has its size: a Lithic row that was ever too narrow
+                    // for its control keeps the control's full width and has no room for its words.
+                    readonly property real usableWidth: width < 300 ? 0 : width - Tone.scrollThumb - LithicTokens.space.s3
                     readonly property real columnWidth: Math.min(usableWidth, 860)
                     readonly property real columnX: Math.max(0, Math.min((width - columnWidth) / 2, usableWidth - columnWidth))
 
@@ -657,7 +714,8 @@ FloatingWindow {
                             easing.bezierCurve: Lithic.curve
                         }
 
-                        RyokuUi.WheelScroll { }
+                        RyokuUi.WheelScroll { acceptedDevices: PointerDevice.Mouse }
+                        PadScroll {}
 
                         Column {
                             id: contentCol
@@ -724,40 +782,17 @@ FloatingWindow {
                                                 first: true
                                                 title: I18n.tr("View mode")
                                                 detail: I18n.tr("Choose how files are arranged in the pane")
-                                                changed: Config.currentLayout !== 2
+                                                changed: Config.currentLayout !== Config.tilesLayout
                                                 highlighted: settingsWin.highlightRowId === "view-mode"
-                                                onResetRequested: {
-                                                    Config.setListColumns(2);
-                                                    Config.chooseLayout(2);
-                                                }
+                                                onResetRequested: Config.chooseLayout(Config.tilesLayout)
 
                                                 Segmented {
+                                                    id: viewModes
                                                     objectName: "settingsViewMode"
-                                                    model: [I18n.tr("Grid"), I18n.tr("List"), I18n.tr("Details")]
-                                                    currentIndex: Config.currentLayout === 0 ? 0
-                                                        : Config.currentLayout === Config.detailsLayout ? 2 : 1
-                                                    onActivated: index => {
-                                                        if (index === 0) Config.chooseLayout(0);
-                                                        else if (index === 2) Config.chooseLayout(Config.detailsLayout);
-                                                        else Config.chooseLayout(Config.listColumns);
-                                                    }
-                                                }
-                                            }
-
-                                            SettingRow {
-                                                id: rowListCols
-                                                width: parent.width
-                                                title: I18n.tr("List columns")
-                                                detail: I18n.tr("Preferred number of columns in List view")
-                                                changed: Config.listColumns !== 2
-                                                highlighted: settingsWin.highlightRowId === "view-cols"
-                                                onResetRequested: Config.setListColumns(2)
-
-                                                Segmented {
-                                                    objectName: "settingsListColumns"
-                                                    model: ["1", "2", "3"]
-                                                    currentIndex: Config.listColumns - 1
-                                                    onActivated: index => Config.setListColumns(index + 1)
+                                                    readonly property var layouts: [Config.tilesLayout, Config.listLayout, Config.daysLayout, Config.detailsLayout]
+                                                    model: [I18n.tr("Tiles"), I18n.tr("List"), I18n.tr("By day"), I18n.tr("Details")]
+                                                    Binding on currentIndex { value: viewModes.layouts.indexOf(Config.currentLayout) }
+                                                    onActivated: index => Config.chooseLayout(layouts[index])
                                                 }
                                             }
 
@@ -848,7 +883,7 @@ FloatingWindow {
                                                 Segmented {
                                                     objectName: "settingsSortOrder"
                                                     model: [I18n.tr("A to Z"), I18n.tr("Z to A")]
-                                                    currentIndex: Config.sortAscending ? 0 : 1
+                                                    Binding on currentIndex { value: Config.sortAscending ? 0 : 1 }
                                                     onActivated: index => Config.setSortAscending(index === 0)
                                                 }
                                             }
@@ -874,19 +909,38 @@ FloatingWindow {
                                             SettingRow {
                                                 id: rowShowPreview
                                                 width: parent.width
-                                                last: true
-                                                title: I18n.tr("Preview pane")
-                                                detail: I18n.tr("Show a preview and details beside the file list")
-                                                changed: Config.showPreview
+                                                last: false
+                                                title: I18n.tr("Details panel")
+                                                detail: I18n.tr("Show what a file is beside the list when you click it")
+                                                changed: !Config.showPreview
                                                 highlighted: settingsWin.highlightRowId === "view-preview"
                                                 activatable: true
                                                 onActivated: Config.setShowPreview(!Config.showPreview)
-                                                onResetRequested: Config.setShowPreview(false)
+                                                onResetRequested: Config.setShowPreview(true)
 
                                                 Toggle {
                                                     objectName: "settingsPreviewToggle"
                                                     checked: Config.showPreview
                                                     onToggled: Config.setShowPreview(checked)
+                                                }
+                                            }
+
+                                            SettingRow {
+                                                id: rowOpenHere
+                                                width: parent.width
+                                                last: true
+                                                title: I18n.tr("Open pictures and text here")
+                                                detail: I18n.tr("A double click shows them in Ryofiles. Turn this off to use their own apps")
+                                                changed: !Config.openHere
+                                                highlighted: settingsWin.highlightRowId === "view-open-here"
+                                                activatable: true
+                                                onActivated: Config.setOpenHere(!Config.openHere)
+                                                onResetRequested: Config.setOpenHere(true)
+
+                                                Toggle {
+                                                    objectName: "settingsOpenHereToggle"
+                                                    checked: Config.openHere
+                                                    onToggled: Config.setOpenHere(checked)
                                                 }
                                             }
                                         }
@@ -986,7 +1040,7 @@ FloatingWindow {
                                                 Segmented {
                                                     objectName: "settingsSidebarIcons"
                                                     model: [I18n.tr("Wallpaper"), I18n.tr("Category")]
-                                                    currentIndex: Config.sidebarIconColours === "category" ? 1 : 0
+                                                    Binding on currentIndex { value: Config.sidebarIconColours === "category" ? 1 : 0 }
                                                     onActivated: index => Config.setSidebarIconColours(index === 0 ? "wallpaper" : "category")
                                                 }
                                             }
@@ -1096,6 +1150,64 @@ FloatingWindow {
                                 }
                             }
 
+                            // ── ASK PAGE ─────────────────────────────────────
+                            Column {
+                                width: parent.width
+                                visible: settingsWin.currentTab === 4
+                                spacing: 0
+
+                                SettingsPageHeader {
+                                    width: parent.width
+                                    title: I18n.tr("Ask")
+                                    lead: I18n.tr("Ask is the button beside the views: say there what you want done with your files. It needs Oni Helper, where you also choose the model.")
+                                    stateLine: settingsWin.documentsInside ? I18n.tr("Names, dates, sizes and words in documents") : I18n.tr("Names, dates and sizes")
+                                    gloss: "質問"
+                                    facts: [{ label: I18n.tr("Documents"), value: settingsWin.documentsInside ? I18n.tr("Looked into") : I18n.tr("Not opened"), lit: settingsWin.documentsInside }]
+                                }
+
+                                Section {
+                                    id: secAskFind
+                                    property var riseReveal: riseAskFind
+                                    width: parent.width
+                                    title: I18n.tr("Finding files")
+                                    ruled: true
+                                    mark: "01 / 01"
+
+                                    Reveal {
+                                        id: riseAskFind
+                                        item: secAskFind
+                                        order: 1
+                                    }
+
+                                    Slab {
+                                        width: parent.width
+                                        group: true
+
+                                        SettingRow {
+                                            id: rowAskDocuments
+                                            width: parent.width
+                                            first: true
+                                            last: true
+                                            title: I18n.tr("Look inside documents")
+                                            detail: settingsWin.documentsTrouble !== "" ? settingsWin.documentsTrouble
+                                                : I18n.tr("They are read on this computer. Every model you use with Ask, also one that is not on it, hears which of its words are in which document, never the text")
+                                            changed: settingsWin.documentsInside
+                                            highlighted: settingsWin.highlightRowId === "ask-documents"
+                                            activatable: settingsWin.documentsTrouble === ""
+                                            onActivated: settingsWin.askDocuments(settingsWin.documentsInside ? "off" : "on")
+                                            onResetRequested: settingsWin.askDocuments("off")
+
+                                            Toggle {
+                                                objectName: "askDocumentsToggle"
+                                                checked: settingsWin.documentsInside
+                                                enabled: settingsWin.documentsTrouble === ""
+                                                onToggled: settingsWin.askDocuments(checked ? "on" : "off")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
                             // ── UPDATES PAGE ─────────────────────────────────
                             Column {
                                 width: parent.width
@@ -1110,7 +1222,7 @@ FloatingWindow {
                                     gloss: "更新"
                                     facts: [
                                         { label: I18n.tr("Version"), value: Config.version },
-                                        { label: I18n.tr("Auto-check"), value: Updater.optedOut ? I18n.tr("Opted out") : Config.autoUpdate ? I18n.tr("On") : I18n.tr("Off") },
+                                        { label: I18n.tr("Auto-check"), value: settingsWin.updateAutoCheckLabel() },
                                         { label: I18n.tr("Status"), value: settingsWin.updateStatusBadge(), lit: Updater.updateAvailable && !Updater.applying && !Updater.checking }
                                     ]
                                 }
@@ -1139,19 +1251,21 @@ FloatingWindow {
                                             first: true
                                             last: true
                                             title: I18n.tr("Automatic update checks")
-                                            detail: Updater.optedOut
-                                                ? I18n.tr("Disabled for this launch by RYOFILES_AUTOUPDATE=0")
-                                                : I18n.tr("Poll GitHub in the background for new releases")
-                                            changed: !Updater.optedOut && !Config.autoUpdate
+                                            detail: Updater.installUnavailable
+                                                ? settingsWin.updateStatusText()
+                                                : Updater.optedOut
+                                                    ? I18n.tr("Disabled for this launch by RYOFILES_AUTOUPDATE=0")
+                                                    : I18n.tr("Poll GitHub in the background for new releases")
+                                            changed: !Updater.installUnavailable && !Updater.optedOut && !Config.autoUpdate
                                             highlighted: settingsWin.highlightRowId === "upd-auto"
-                                            activatable: !Updater.optedOut
-                                            onActivated: if (!Updater.optedOut) Config.setAutoUpdate(!Config.autoUpdate)
+                                            activatable: !Updater.installUnavailable && !Updater.optedOut
+                                            onActivated: if (!Updater.installUnavailable && !Updater.optedOut) Config.setAutoUpdate(!Config.autoUpdate)
                                             onResetRequested: Config.setAutoUpdate(true)
 
                                             Toggle {
                                                 objectName: "autoUpdateToggle"
-                                                checked: Config.autoUpdate && !Updater.optedOut
-                                                enabled: !Updater.optedOut
+                                                checked: Config.autoUpdate && !Updater.optedOut && !Updater.installUnavailable
+                                                enabled: !Updater.optedOut && !Updater.installUnavailable
                                                 onToggled: Config.setAutoUpdate(checked)
                                             }
                                         }
@@ -1197,7 +1311,7 @@ FloatingWindow {
                                                     : Updater.updateAvailable ? I18n.tr("Update now")
                                                     : I18n.tr("Check for updates")
                                                 kind: settingsWin.canApplyUpdate ? "gold" : "tonal"
-                                                enabled: !Updater.optedOut && !Updater.applying && !Updater.checking
+                                                enabled: Updater.canCheck && !Updater.applying && !Updater.checking
                                                 onClicked: {
                                                     if (settingsWin.canApplyUpdate)
                                                         settingsWin.applyUpdateRequested();

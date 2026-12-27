@@ -13,6 +13,7 @@ import (
 func TestDeleteTrashItemRefusesSymlinkedRoot(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("XDG_DATA_HOME", "")
 	trash := filepath.Join(home, ".local", "share", "Trash")
 	if err := os.MkdirAll(trash, 0o700); err != nil {
 		t.Fatal(err)
@@ -42,6 +43,7 @@ func TestDeleteTrashItemRefusesSymlinkedRoot(t *testing.T) {
 func TestDeleteTrashItemRefusesNonDirectoryRoot(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("XDG_DATA_HOME", "")
 	trash := filepath.Join(home, ".local", "share", "Trash")
 	if err := os.MkdirAll(trash, 0o700); err != nil {
 		t.Fatal(err)

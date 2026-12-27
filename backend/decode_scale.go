@@ -13,7 +13,7 @@ import (
 // orientation afterwards. Orientation runs on the small result, so a 90 degree
 // rotation costs a thumbnail sized loop, not a full frame one.
 func thumbnailImage(src image.Image, size, orientation int) image.Image {
-	if size <= 0 || size > thumbnailMaxSize {
+	if size <= 0 || size > viewMaxSize {
 		size = thumbnailSize
 	}
 	bounds := src.Bounds()
@@ -33,9 +33,12 @@ func thumbnailImage(src image.Image, size, orientation int) image.Image {
 	return orientImage(scaled, orientation)
 }
 
-// fitThumbnail fits w by h into a size box. It matches the old ffmpeg filter
-// and upscales small images, so an icon still fills its tile.
+// fitThumbnail fits w by h into a size box. A smaller picture stays as it is:
+// blown up it is only blur, and the window could not tell it from a sharp one.
 func fitThumbnail(w, h, size int) (int, int) {
+	if max(w, h) <= size {
+		return w, h
+	}
 	if w >= h {
 		dh := (h*size + w/2) / w
 		if dh < 1 {

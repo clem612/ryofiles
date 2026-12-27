@@ -268,6 +268,7 @@ func TestCheckSkipsDraftAndBadTags(t *testing.T) {
 	f.publish("0.14.0")
 	f.add("0.16.0", true, true)
 	f.releases = append(f.releases, &releaseInfo{Tag: "nightly"})
+	f.releases = append(f.releases, f.releaseFor("0.17.0.r10"))
 	value, fail := runCheck(context.Background())
 	if fail != nil {
 		t.Fatalf("check failed: %+v", fail)
@@ -342,6 +343,11 @@ func TestSystemInstallBoundaries(t *testing.T) {
 	writeInstallTree(t, tree, "0.13.0")
 	if systemInstall(tree) {
 		t.Fatal("a tree inside the user's data directory was refused")
+	}
+	shared := filepath.Join(home, ".local")
+	writeInstallTree(t, shared, "0.13.0")
+	if !systemInstall(shared) {
+		t.Fatal("a prefix shared with other programs was allowed as an install root")
 	}
 	if !systemInstall(home) {
 		t.Fatal("the home directory itself was allowed as an install root")

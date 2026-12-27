@@ -19,18 +19,20 @@ cp -R quickshell "$scratch/"
 { grep '^//@ pragma' quickshell/shell.qml; cat tests/UndoRedo.qml; } > "$scratch/quickshell/shell.qml"
 (cd backend && go build -ldflags "${RYOFILES_LDFLAGS:-}" -o "$scratch/backend/ryofiles-backend" .)
 
-env -i PATH="$PATH" HOME="$scratch/home" LANG=C.UTF-8 \
+# Exercise the same non-default home Trash through GIO, listing and history.
+env -i PATH="$PATH" HOME="$scratch/home" LANG=C.UTF-8 XDG_DATA_HOME="$scratch/home/Personal data" \
     XDG_RUNTIME_DIR="$scratch/runtime" XDG_CONFIG_HOME="$scratch/config" XDG_CACHE_HOME="$scratch/cache" \
     QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software RYOFILES_AUTOUPDATE=0 \
     LITHIC_DESIGN="${LITHIC_DESIGN:-lithic}" LITHIC_MODE="${LITHIC_MODE:-dark}" \
     timeout 45 "${RYOKU_QS:-qs}" -p "$scratch/quickshell" 2>&1 | tee "$scratch/log"
 
 grep -q 'UndoRedo passed' "$scratch/log"
+[[ -d "$scratch/home/Personal data/Trash/files" && ! -e "$scratch/home/.local/share/Trash" ]]
 [[ $(cat "$docs/beta.txt") == "" ]]
 [[ $(cat "$docs/target/beta.txt") == alpha ]]
 [[ $(cat "$docs/target/gamma.txt") == gamma ]]
 [[ -f "$docs/created.txt" ]]
 [[ ! -e "$docs/alpha.txt" && ! -e "$docs/gamma.txt" && ! -e "$docs/trashme.txt" && ! -e "$docs/extra.txt" && ! -e "$docs/last.txt" ]]
 [[ ! -e "$docs/made" && ! -e "$docs/target/created.txt" ]]
-[[ $(stat -c '%a' "$docs/created.txt") == 640 ]]
-[[ $(stat -c '%a' "$docs/beta.txt") == 640 ]]
+[[ $(stat -c '%a' "$docs/created.txt") == 600 ]]
+[[ $(stat -c '%a' "$docs/beta.txt") == 600 ]]

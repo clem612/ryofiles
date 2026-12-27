@@ -24,15 +24,25 @@ FocusScope {
     property Item submenu: null
     property int selectionCount: 0
     property bool atTrash: false
+    property bool phoneStorage: false
+    property bool canEmptyTrash: false
     property bool canRestore: false
     // The target is a real folder that can be pinned, and whether the tree
     // already shows it.
     property bool isFolder: false
+    property bool isArchive: false
+    // git has something to say about it
+    property bool differs: false
     property bool alreadyPlaced: false
     // Blank space can pin the open folder unless it is Trash or already pinned.
     property bool canPinCurrent: false
 
+    // A search hit can be shown in the folder that holds it.
+    property bool inSearch: false
+
     signal action(string name, string path)
+    // The menu closed while it still had the keyboard, so someone must take it.
+    signal released()
 
     function buildItems() {
         var list = [];
@@ -49,26 +59,31 @@ FocusScope {
                 { label: fileMenu.undoLabel, action: "undo", disabled: !fileMenu.canUndo },
                 { label: fileMenu.redoLabel, action: "redo", disabled: !fileMenu.canRedo }
             );
+            list.push({ divider: true }, { label: I18n.tr("Select All"), action: "selectAll" });
             if (fileMenu.canPinCurrent) {
                 list.push({ divider: true });
                 list.push({
-                    label: I18n.tr("Add Current Folder to Places"), action: "pinCurrent"
+                    label: I18n.tr("Add Folder to Places"), action: "pinCurrent"
                 });
             }
             if (fileMenu.atTrash) {
                 list.push({ divider: true });
                 // OB-024: blank space in Trash offers Empty Trash, not a second trash action.
                 list.push({
-                    label: I18n.tr("Empty Trash"), action: "emptyTrash", danger: true
+                    label: I18n.tr("Empty Trash"), action: "emptyTrash", danger: true,
+                    disabled: !fileMenu.canEmptyTrash
                 });
             }
             return list;
         }
 
-        // OB-025: an item already in Trash cannot be trashed again.
+        // OB-025: an item already in Trash cannot be trashed again. Phone
+        // storage has no desktop Trash, so it uses explicit permanent delete.
         var removal = fileMenu.atTrash
             ? { label: I18n.tr("Delete permanently"), action: "deleteTrashItem", danger: true }
-            : { label: I18n.tr("Move to Trash"), action: "trash", danger: true };
+            : fileMenu.phoneStorage
+                ? { label: I18n.tr("Delete permanently"), action: "deletePhoneItem", danger: true }
+                : { label: I18n.tr("Move to Trash"), action: "trash", danger: true };
 
         if (fileMenu.selectionCount > 1) {
             if (fileMenu.atTrash) {
@@ -80,7 +95,11 @@ FocusScope {
             }
             list.push(
                 { label: I18n.tr("Copy"), action: "copy" },
-                { label: I18n.tr("Cut"), action: "cut" },
+                { label: I18n.tr("Cut"), action: "cut" }
+            );
+            if (!fileMenu.atTrash)
+                list.push({ label: I18n.tr("Keep on the Shelf"), action: "shelve" }, { label: I18n.tr("Compress"), action: "compress" }, { label: I18n.tr("Recipes"), action: "recipes" });
+            list.push(
                 { divider: true },
                 { label: fileMenu.undoLabel, action: "undo", disabled: !fileMenu.canUndo },
                 { label: fileMenu.redoLabel, action: "redo", disabled: !fileMenu.canRedo },
@@ -101,7 +120,13 @@ FocusScope {
         }
         list.push({ label: I18n.tr("Open"), action: "open" });
         if (fileMenu.isFolder)
-            list.push({ label: I18n.tr("Open in New Tab"), action: "openInNewTab" });
+            list.push({ label: I18n.tr("Open in New Tab"), action: "openInNewTab" }, { label: I18n.tr("Open Beside"), action: "openBeside" }, { label: I18n.tr("What Fills It"), action: "space" });
+        if (fileMenu.isArchive && !fileMenu.atTrash)
+            list.push({ label: I18n.tr("Extract"), action: "extract" });
+        if (fileMenu.differs)
+            list.push({ label: I18n.tr("Show Changes"), action: "changes" });
+        if (fileMenu.inSearch)
+            list.push({ label: I18n.tr("Show in Folder"), action: "reveal" });
         list.push({ divider: true });
         if (fileMenu.canCreate && fileMenu.isFolder) {
             list.push(create);
@@ -112,6 +137,8 @@ FocusScope {
             { label: I18n.tr("Copy"), action: "copy" },
             { label: I18n.tr("Cut"), action: "cut" }
         );
+        if (!fileMenu.atTrash)
+            list.push({ label: I18n.tr("Keep on the Shelf"), action: "shelve" }, { label: I18n.tr("Compress"), action: "compress" }, { label: I18n.tr("Recipes"), action: "recipes" });
         if (fileMenu.canPaste)
             list.push({ label: I18n.tr("Paste"), action: "paste" });
         if (fileMenu.isFolder)
@@ -236,7 +263,9 @@ FocusScope {
             viewport.contentY = 0;
             // A hidden child scope must not take the next menu's keystrokes.
             focusedIndex = -1;
+            const held = activeFocus;
             focus = false;
+            if (held) released();
             return;
         }
         focusedIndex = -1;

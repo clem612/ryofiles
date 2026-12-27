@@ -10,12 +10,16 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"sync"
 )
 
 const (
 	requestWorkers = 4
-	requestQueue   = 256
+	// Long jobs get their own workers, so four running copies cannot make the
+	// next folder wait for one of them to finish.
+	longWorkers  = 4
+	requestQueue = 256
 	// Thumbnail jobs get their own workers so a burst of previews can never
 	// occupy the pool that serves listDir, stat and operations.
 	thumbWorkers = 8
@@ -25,6 +29,9 @@ type activeRequest struct {
 	cancel     context.CancelFunc
 	cancelable bool
 	kind       string
+	gate       *pauseGate // nil for work that cannot pause
+	phaseMu    sync.Mutex
+	committing bool
 }
 
 // cancelableCommand lists commands whose work checks the request context.
@@ -32,7 +39,18 @@ type activeRequest struct {
 // claim it stopped running work.
 func cancelableCommand(cmd string) bool {
 	switch cmd {
-	case commandThumbnail, "mediaInfo", "search", "trash", "emptyTrash", "deleteTrashItem", "restoreTrashItem", "copy", "move", "open":
+	case commandThumbnail, "mediaInfo", "readText", "shapes", "search", "trash", "emptyTrash", "deleteTrashItem", "deletePhoneItem", "restoreTrashItem", "copy", "move", "open",
+		"listArchive", "lookInto", "space", "copies", "alike", "extract", "compress", "shrink", "jobUndo", "jobAgain", "gitStatus", "gitBranches", "gitDiff", "gitAdd", "gitDrop", "gitCommit":
+		return true
+	default:
+		return false
+	}
+}
+
+// longCommand lists the commands that can run for as long as the data is big.
+func longCommand(cmd string) bool {
+	switch cmd {
+	case "copy", "move", "listArchive", "lookInto", "space", "copies", "alike", "extract", "compress", "shrink", "jobUndo", "jobAgain", "gitAdd", "gitDrop", "gitCommit", "gitSwitch", "gitBranch", "folderSize", "search", "trash", "emptyTrash", "deleteTrashItem", "deletePhoneItem", "restoreTrashItem":
 		return true
 	default:
 		return false
@@ -45,6 +63,7 @@ type requestJob struct {
 	cancel   context.CancelFunc
 	active   *activeRequest
 	priority int
+	seat     *seat // a place of the long pool, for the commands that run there
 }
 
 // server is the state the reader goroutine and the workers share: the active
@@ -52,6 +71,7 @@ type requestJob struct {
 // Keeping it in one place lets serve stay wiring plus the reader loop.
 type server struct {
 	active sync.Map // request id -> *activeRequest
+	seats  chan struct{}
 	thumbs *thumbnailQueue
 	handle func(context.Context, Request) (any, *APIError)
 	reply  func(id int, result any, apiErr *APIError)
@@ -101,6 +121,73 @@ func (s *server) refuseBusy(req Request, entry *activeRequest, cancel context.Ca
 	s.reply(req.ID, nil, apiError(errBusy, msgBusy))
 }
 
+// handlePause answers pause and resume, named by cancelId like a cancel. A pause
+// says whether the job is paused now, a resume whether it was and goes on. The
+// job stops at the next check of its loops, not in this call.
+func (s *server) handlePause(req Request) {
+	var gate *pauseGate
+	if value, ok := s.active.Load(req.CancelID); ok {
+		if entry, ok := value.(*activeRequest); ok {
+			gate = entry.gate
+		}
+	}
+	if req.Cmd == commandPause {
+		if gate != nil {
+			gate.set(true)
+		}
+		s.reply(req.ID, PauseResult{Paused: gate != nil}, nil)
+		return
+	}
+	s.reply(req.ID, ResumeResult{Resumed: gate != nil && gate.set(false)}, nil)
+}
+
+// pauseEnds cancels what is paused when the window is gone, as a stop would.
+// Releasing the gate also lets committed cleanup that ignores cancellation
+// finish instead of waiting forever.
+func (s *server) pauseEnds() {
+	s.active.Range(func(_, value any) bool {
+		if entry, ok := value.(*activeRequest); ok && entry.gate != nil {
+			if paused, _ := entry.gate.state(); paused {
+				if entry.cancel != nil {
+					entry.cancel()
+				}
+				entry.gate.set(false)
+			}
+		}
+		return true
+	})
+}
+
+// dispatch gives the long jobs their seats in the order they came. A job that
+// is paused waits aside for its resume, so it holds neither a seat nor the line.
+func (s *server) dispatch(long <-chan requestJob, workers *sync.WaitGroup) {
+	defer workers.Done()
+	for job := range long {
+		ctx := job.ctx
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		paused := false
+		if gate := pauseOf(ctx); gate != nil {
+			paused, _ = gate.state()
+		}
+		if !paused && !job.seat.take(ctx) {
+			s.dropCancelled(job)
+			continue
+		}
+		workers.Add(1)
+		go func() {
+			defer workers.Done()
+			defer job.seat.drop()
+			if waitWhilePaused(ctx) != nil {
+				s.dropCancelled(job)
+				return
+			}
+			s.runJob(job)
+		}()
+	}
+}
+
 // handleCancel answers one cancel request. A bulk thumbnail cancel stops every
 // thumbnail at once, replacing one cancel line per tile when the user leaves a
 // folder. A single cancel reports whether work was actually stopped.
@@ -127,10 +214,12 @@ func (s *server) handleCancel(req Request) {
 	stopped := false
 	if value, ok := s.active.Load(req.CancelID); ok {
 		if entry, ok := value.(*activeRequest); ok {
-			stopped = entry.cancelable
-			if entry.cancel != nil {
+			entry.phaseMu.Lock()
+			stopped = entry.cancelable && !entry.committing
+			if !entry.committing && entry.cancel != nil {
 				entry.cancel()
 			}
+			entry.phaseMu.Unlock()
 		}
 	}
 	// OB-011: a cancel reply states whether work was actually stopped.
@@ -140,16 +229,23 @@ func (s *server) handleCancel(req Request) {
 // startWorkers starts both bounded pools. The general pool serves every
 // command except thumbnails; the thumbnail pool drains its own visible-first
 // queue.
-func (s *server) startWorkers(jobs <-chan requestJob, workers, thumbWorkersWG *sync.WaitGroup) {
-	for i := 0; i < requestWorkers; i++ {
-		workers.Add(1)
-		go func() {
-			defer workers.Done()
-			for job := range jobs {
-				s.runJob(job)
-			}
-		}()
+func (s *server) startWorkers(jobs, long, watches <-chan requestJob, workers, thumbWorkersWG *sync.WaitGroup) {
+	pool := func(count int, queue <-chan requestJob) {
+		for i := 0; i < count; i++ {
+			workers.Add(1)
+			go func() {
+				defer workers.Done()
+				for job := range queue {
+					s.runJob(job)
+				}
+			}()
+		}
 	}
+	pool(requestWorkers, jobs)
+	// Watch changes are ordered so an older unwatch cannot undo a new watch.
+	pool(1, watches)
+	workers.Add(1)
+	go s.dispatch(long, workers)
 	for i := 0; i < thumbWorkers; i++ {
 		thumbWorkersWG.Add(1)
 		go func() {
@@ -172,12 +268,33 @@ func (s *server) startWorkers(jobs <-chan requestJob, workers, thumbWorkersWG *s
 // by id in QML.
 func serve(in io.Reader, out io.Writer, handle func(context.Context, Request) (any, *APIError)) {
 	jobs := make(chan requestJob, requestQueue)
+	long := make(chan requestJob, requestQueue)
+	watches := make(chan requestJob, requestQueue)
 	var output sync.Mutex
 	writeLine := func(raw []byte) {
 		output.Lock()
 		fmt.Fprintln(out, string(raw))
 		output.Unlock()
 	}
+	deviceChangedLine := []byte(`{"id":0,"event":"devicesChanged"}`)
+	emitDevicesChanged := func() {
+		writeLine(deviceChangedLine)
+	}
+	// GVfs volume, drive and mount transitions arrive without polling. Each
+	// event refreshes the cached volume list immediately and tells the
+	// window to rescan devices; discovery completion repeats the notice so a
+	// disconnect can be confirmed once the fresh list settles.
+	stopMonitor := startGVFSVolumeMonitor(context.Background(), func() {
+		triggerGVFSPhoneDiscoveryNow(emitDevicesChanged)
+		emitDevicesChanged()
+	}, func(uri string, added bool) {
+		if added {
+			scheduleGVFSMountOnAdded(uri)
+		} else {
+			scheduleGVFSMount(uri)
+		}
+	})
+	defer stopMonitor()
 	watcher := newDirWatcher(func(ev dirEvent) {
 		raw, err := json.Marshal(ev)
 		if err != nil {
@@ -186,10 +303,56 @@ func serve(in io.Reader, out io.Writer, handle func(context.Context, Request) (a
 		writeLine(raw)
 	})
 	defer watcher.close()
+	// the second folder, when two stand side by side
+	beside := newDirWatcher(func(ev dirEvent) {
+		ev.Beside = true
+		watcher.emit(ev)
+	})
+	defer beside.close()
+	// a commit or a stage done elsewhere shows in the folder git keeps
+	gitWatcher := newDirWatcher(func(ev dirEvent) {
+		if slices.ContainsFunc(ev.Names, func(name string) bool { return name == "index" || name == "HEAD" }) {
+			writeLine([]byte(`{"id":0,"event":"gitChanged"}`))
+		}
+	})
+	defer gitWatcher.close()
+	// plans asked from this window, kept by other processes
+	plans := watchJobs(windowToken, windowBefore != "", func(ev jobEvent) {
+		if raw, err := json.Marshal(ev); err == nil {
+			writeLine(raw)
+		}
+	})
+	defer plans.close()
+	defer dropHere(windowToken)
+	go clearOldLooks()
+	go dropOldHeres()
+	defer dropLooks()
 	wrapped := func(ctx context.Context, req Request) (any, *APIError) {
 		switch req.Cmd {
+		case "copy", "move", "extract", "compress", "copies", "jobUndo", "jobAgain":
+			var far *progress
+			ctx = withProgress(ctx, func(done, total int64) {
+				if raw, err := json.Marshal(progressEvent{Event: "progress", Request: req.ID, Done: done, Total: total, Phase: far.currentPhase()}); err == nil {
+					writeLine(raw)
+				}
+			})
+			far = progressOf(ctx)
+			return handle(ctx, req)
 		case "watchDir":
 			return watcher.watch(req.Path)
+		// no path ends it
+		case "watchBeside":
+			if req.Path == "" {
+				beside.unwatch()
+				return WatchResult{}, nil
+			}
+			return beside.watch(req.Path)
+		case "gitStatus":
+			result, apiErr := handle(ctx, req)
+			if status, ok := result.(GitStatusResult); ok && apiErr == nil {
+				gitWatcher.follow(status.folder)
+			}
+			return result, apiErr
 		case "unwatchDir":
 			watcher.unwatch()
 			return WatchResult{Path: "", Watching: false}, nil
@@ -198,6 +361,7 @@ func serve(in io.Reader, out io.Writer, handle func(context.Context, Request) (a
 		}
 	}
 	s := &server{
+		seats:  make(chan struct{}, longWorkers),
 		thumbs: newThumbnailQueue(thumbnailQueueLimit),
 		handle: wrapped,
 		reply: func(id int, result any, apiErr *APIError) {
@@ -210,7 +374,7 @@ func serve(in io.Reader, out io.Writer, handle func(context.Context, Request) (a
 		},
 	}
 	var workers, thumbWorkersWG sync.WaitGroup
-	s.startWorkers(jobs, &workers, &thumbWorkersWG)
+	s.startWorkers(jobs, long, watches, &workers, &thumbWorkersWG)
 
 	reader := bufio.NewReader(in)
 	for {
@@ -227,6 +391,10 @@ func serve(in io.Reader, out io.Writer, handle func(context.Context, Request) (a
 			s.handleCancel(req)
 			continue
 		}
+		if req.Cmd == commandPause || req.Cmd == commandResume {
+			s.handlePause(req)
+			continue
+		}
 		// Register cancel before queueing, so a request waiting in the
 		// queue can be stopped too, not only the running ones.
 		jobCtx := context.Background()
@@ -234,7 +402,15 @@ func serve(in io.Reader, out io.Writer, handle func(context.Context, Request) (a
 		var entry *activeRequest
 		if req.ID > 0 {
 			jobCtx, cancel = context.WithCancel(context.Background())
-			entry = &activeRequest{cancel: cancel, cancelable: cancelableCommand(req.Cmd), kind: req.Cmd}
+			entry = &activeRequest{cancel: cancel, cancelable: cancelableCommand(req.operation()), kind: req.operation()}
+			if pausableCommand(req.operation()) {
+				jobCtx = withPause(jobCtx)
+				entry.gate = pauseOf(jobCtx)
+			}
+			switch req.operation() {
+			case "copy", "move", "restoreTrashItem", "deletePhoneItem":
+				jobCtx = context.WithValue(jobCtx, transferPhaseKey{}, entry)
+			}
 			// F2: a reused id must not overwrite a running request's cancel
 			// function. Refuse it instead of losing access to the first job.
 			if _, loaded := s.active.LoadOrStore(req.ID, entry); loaded {
@@ -244,6 +420,12 @@ func serve(in io.Reader, out io.Writer, handle func(context.Context, Request) (a
 			}
 		}
 		job := requestJob{req: req, ctx: jobCtx, cancel: cancel, active: entry, priority: req.Priority}
+		if longCommand(req.Cmd) {
+			job.seat = &seat{sem: s.seats}
+			if entry != nil && entry.gate != nil {
+				entry.gate.seat = job.seat
+			}
+		}
 		if req.Cmd == commandThumbnail {
 			// A visible request upgrades any queued prefetch for the same
 			// tile, so it never waits behind work that was warming ahead.
@@ -255,13 +437,31 @@ func serve(in io.Reader, out io.Writer, handle func(context.Context, Request) (a
 			}
 			continue
 		}
+		queue := jobs
+		switch {
+		case req.Cmd == "watchDir", req.Cmd == "unwatchDir", req.Cmd == "watchBeside":
+			queue = watches
+		case longCommand(req.Cmd):
+			queue = long
+		}
 		select {
-		case jobs <- job:
+		case queue <- job:
 		default:
 			s.refuseBusy(req, entry, cancel)
 		}
 	}
+	s.pauseEnds()
+	// a question nobody waits for any more, and the list it left
+	s.active.Range(func(_, value any) bool {
+		if entry := value.(*activeRequest); entry.kind == "jobAsk" {
+			entry.cancel()
+		}
+		return true
+	})
+	dropHere(windowToken)
 	close(jobs)
+	close(long)
+	close(watches)
 	s.thumbs.close()
 	workers.Wait()
 	thumbWorkersWG.Wait()

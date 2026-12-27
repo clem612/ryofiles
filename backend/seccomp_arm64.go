@@ -17,3 +17,7 @@ func seccompSyscalls() []int {
 		unix.SYS_FSYNC,
 	)
 }
+
+func unpackLegacySyscalls() []int { return nil }
+
+func gitLegacySyscalls() []int { return nil }

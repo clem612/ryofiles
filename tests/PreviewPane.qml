@@ -17,10 +17,11 @@ ShellRoot {
         }
 
         TestCase {
-            when: main.usingBackend && main.files.length === 4
+            when: main.usingBackend && main.files.length === 12
 
             property var pane
             property var previewImage
+            property var look
             property var viewMenu
             property var viewMenuItems
 
@@ -37,12 +38,23 @@ ShellRoot {
                 tryVerify(() => main.selectedStats && main.selectedStats.path === path);
             }
 
+            function checkProperties(paths, size, detail) {
+                main.openProperties(paths);
+                const dialog = findChild(main, "propertiesDialog");
+                tryCompare(dialog, "opened", true);
+                compare(findChild(dialog, "propertiesSize").text, size);
+                verify(findChild(dialog, "propertiesSizeDetail").text.includes(detail));
+                dialog.close();
+                tryCompare(dialog, "opened", false);
+            }
+
             function test_preview_pane() {
                 pane = findChild(main, "previewPane");
                 previewImage = findChild(main, "previewImage");
+                look = findChild(main, "look");
                 viewMenu = findChild(main, "viewMenu");
                 viewMenuItems = findChild(main, "viewMenuItems");
-                verify(pane !== null && previewImage !== null && viewMenu !== null && viewMenuItems !== null);
+                verify(pane !== null && previewImage !== null && look !== null && viewMenu !== null && viewMenuItems !== null);
 
                 const here = main.currentPath;
                 const photo = here + "/photo.png";
@@ -50,22 +62,30 @@ ShellRoot {
                 const tone = here + "/tone.wav";
                 const folder = here + "/folder";
 
-                // 1. Off by default; the View menu toggles it on.
-                verify(!Config.showPreview);
-                verify(!pane.visible);
-                mouseClick(findChild(main, "menuButton"));
-                tryCompare(viewMenu, "opened", true);
-                const menuIndex = viewMenuItems.items.findIndex(item => item.menuAction === "togglePreview");
-                verify(menuIndex >= 0, "missing Preview pane menu item");
-                viewMenuItems.triggered(menuIndex);
-                tryCompare(viewMenu, "visible", false);
-                tryVerify(() => Config.showPreview);
-                tryVerify(() => pane.visible);
-                verify(pane.width > 0);
-                const listing = findChild(main, "selectionBox");
-                verify(listing.width > 0 && listing.width < main.width);
-                verify(!pane.single);
-                compare(pane.placeholder, "Select a file to preview");
+                // 1. On by default, and there before a file is picked: it tells
+                // about the open folder, so nothing moves on a click. The View
+                // menu turns it off.
+                verify(Config.showPreview);
+                verify(pane.visible && pane.mapToItem(main, pane.width, 0).x <= main.width);
+                const listing = findChild(main, "stage");
+                const whole = listing.place.width;
+                tryVerify(() => listing.front.pose.w < main.width - pane.width);
+                select(note);
+                compare(listing.place.width, whole);
+                const listingWidth = listing.place.width;
+                const toggle = () => {
+                    mouseClick(findChild(main, "menuButton"));
+                    tryCompare(viewMenu, "opened", true);
+                    const menuIndex = viewMenuItems.items.findIndex(item => item.menuAction === "togglePreview");
+                    verify(menuIndex >= 0, "missing Details panel menu item");
+                    viewMenuItems.triggered(menuIndex);
+                    tryCompare(viewMenu, "visible", false);
+                };
+                toggle();
+                tryVerify(() => !Config.showPreview && !pane.visible);
+                toggle();
+                tryVerify(() => Config.showPreview && pane.visible);
+                compare(listing.place.width, listingWidth);
 
                 // 2. PNG: dimensions from the backend probe and a rendered preview.
                 select(photo);
@@ -77,6 +97,52 @@ ShellRoot {
                 verify(rowValue("Modified") !== "");
                 tryVerify(() => pane.previewFile !== "");
                 tryVerify(() => previewImage.status === Image.Ready);
+                verify(!look.open, "a click shows the facts, never the large picture");
+                compare(listing.place.width, listingWidth);
+
+                // 2b. Space opens the drawer, the arrows go on, Space puts it back.
+                main.Window.window.requestActivate();
+                tryCompare(main.Window.window, "active", true);
+                main.forceActiveFocus();
+                keyClick(Qt.Key_Space);
+                const text = findChild(main, "textPane"), side = findChild(main, "sidePane");
+                tryCompare(main, "drawer", "read");
+                tryVerify(() => side.width === main.drawerWidth && main.drawerWidth >= 400);
+                verify(!look.open && pane.visible && !text.shown);
+                tryVerify(() => previewImage.status === Image.Ready);
+                keyClick(Qt.Key_Left);
+                keyClick(Qt.Key_Left);
+                tryVerify(() => text.shown && text.path === here + "/page.md");
+                tryVerify(() => text.page && text.page.form === "markdown");
+                compare(text.page.blocks[0].kind, "h");
+                compare(main.selectedPath, here + "/page.md");
+                compare(rowValue("Type"), "Markdown");
+                keyClick(Qt.Key_Right);
+                keyClick(Qt.Key_Right);
+                tryVerify(() => !text.shown && pane.visible && main.selectedPath === photo);
+                // the button makes it as large as the window, and Escape goes back a step at a time
+                // (its row closes up a frame after the button of the text has gone)
+                wait(50);
+                mouseClick(findChild(pane, "drawerExpand"));
+                tryVerify(() => look.open && look.entry.path === photo);
+                tryVerify(() => findChild(look, "lookImage").status === Image.Ready);
+                keyClick(Qt.Key_Escape);
+                tryVerify(() => !look.open);
+                compare(main.drawer, "read");
+                keyClick(Qt.Key_Space);
+                tryCompare(main, "drawer", "");
+                tryVerify(() => side.width === main.panelWidth);
+
+                // 2c. Opening a page reads it here, or in its app when the reader says so.
+                main.activateEntry(note);
+                tryVerify(() => text.shown && text.file && text.file.form === "text");
+                keyClick(Qt.Key_Escape);
+                tryCompare(main, "drawer", "");
+                Config.setOpenHere(false);
+                main.lookAt(note);
+                tryVerify(() => text.shown);
+                keyClick(Qt.Key_Escape);
+                Config.setOpenHere(true);
 
                 // 3. Text file: no media fields are invented.
                 select(note);
@@ -100,17 +166,21 @@ ShellRoot {
                 tryVerify(() => main.selectedStats && main.selectedStats.kind === "dir");
                 tryVerify(() => main.selectedFolderSize && !main.selectedFolderSize.error);
                 compare(rowValue("Type"), "Folder");
-                verify(rowValue("Contains").indexOf("1 files") >= 0, rowValue("Contains"));
+                compare(rowValue("Contains"), "1 file");
 
                 // 6. Multiple selection shows the count instead of one item.
                 main.selectedPaths = [photo, note];
                 main.selectionAnchor = photo;
                 tryVerify(() => !pane.single);
-                compare(pane.placeholder, "2 items selected");
+                compare(pane.placeholder, "2 chosen");
                 compare(pane.rows.length, 0);
 
                 // 7. Ctrl+I hides the pane and persists the preference.
                 main.clearSelection();
+                wait(400);
+                verify(pane.visible, "it stays, and tells about the folder");
+                compare(listing.place.width, listingWidth);
+                select(photo);
                 main.Window.window.requestActivate();
                 tryCompare(main.Window.window, "active", true);
                 keyClick(Qt.Key_I, Qt.ControlModifier);
@@ -119,7 +189,7 @@ ShellRoot {
 
                 // 8. Settings has a matching search entry and toggle.
                 keyClick(Qt.Key_Comma, Qt.ControlModifier);
-                const settingsWin = findChild(main, "settingsWindow");
+                const settingsWin = main.settingsWindow;
                 tryCompare(settingsWin, "visible", true);
                 compare(settingsWin.currentTab, 0);
                 const previewEntry = settingsWin.searchEntries.find(e => e.rowId === "view-preview");
@@ -136,8 +206,36 @@ ShellRoot {
                 keyClick(Qt.Key_Escape);
                 tryCompare(settingsWin, "visible", false);
 
+                // 9. Inspect real unreadable directories through the backend.
+                const empty = here + "/empty";
+                const partial = here + "/partial";
+                const unreadable = here + "/unreadable";
+                const loose = here + "/loose.txt";
+                const cause = "Some folder contents could not be read";
+                for (const scenario of [
+                    { path: empty, size: "0 B", contains: "0 files", cause: "" },
+                    { path: partial, size: "At least 3 B", contains: "1 file, 0 folders counted", cause },
+                    { path: here + "/single", size: "At least 3 B", contains: "1 file, 1 folder counted", cause },
+                    { path: here + "/mixed", size: "At least 6 B", contains: "2 files, 1 folder counted", cause },
+                    { path: here + "/multiple", size: "At least 6 B", contains: "2 files, 2 folders counted", cause },
+                    { path: unreadable, size: "Unavailable", contains: "", cause: "This folder cannot be opened" }
+                ]) {
+                    select(scenario.path);
+                    tryVerify(() => rowValue("Size") === scenario.size);
+                    compare(rowValue("Contains"), scenario.contains, scenario.path);
+                    compare(rowValue("Size details"), scenario.cause);
+                    verify(main.selectionStatus.includes(scenario.size), main.selectionStatus);
+                    if (scenario.cause)
+                        verify(main.selectionStatus.includes(scenario.cause), main.selectionStatus);
+                    checkProperties([scenario.path], scenario.size, scenario.cause || "0 bytes");
+                }
+
+                // Group Properties keeps readable bytes and reports what is missing.
+                checkProperties([partial, loose], "At least 6 B", cause);
+                checkProperties([unreadable, loose], "At least 3 B", "This folder cannot be opened");
+                checkProperties([here + "/does-not-exist"], "Unavailable", "Could not read that file");
+
                 console.log("Preview passed");
-                Qt.quit();
             }
         }
     }

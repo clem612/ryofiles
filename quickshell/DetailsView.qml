@@ -15,9 +15,23 @@ Item {
     required property FileDrag transfer
     required property Item scrollTrack
     required property var entries
+    property var ahead: ({})
     required property var highlighted
+    required property var cutPaths
+    property var signs: ({})
     required property bool ascending
+    // another view may need its own order, and the facts of the files it shows
+    property string order: Config.sortKey
+    property bool factsWanted: false
+    property int factsFrom: 0
+    property int factsCount: 0
+    readonly property int newFacts: metadata.revision
+    function lookup(path) { return metadata.stats[path]; }
+    function dateOf(entry) { return metadata.dateOf(entry); }
+    property real footRoom: 0
+    property bool sizeWheelEnabled: false
     signal reverseOrder()
+    signal sizeWheel(real delta, real threshold)
     signal picked(string path, int modifiers)
     signal opened(string path)
     signal contextRequested(string path, var source, real x, real y)
@@ -52,7 +66,7 @@ Item {
 
     function sortBy(key) {
         if (metadata.sortKey === key || !ascending) reverseOrder();
-        metadata.sortKey = key;
+        Config.layout.sortKey = key;
     }
 
     function chooseColumns() {
@@ -72,16 +86,18 @@ Item {
                                                  : columnKeys.concat(key);
             Config.layout.detailColumns = keys.join(",");
         }
-        if (!columnKeys.includes(metadata.sortKey)) metadata.sortKey = "name";
+        if (!columnKeys.includes(metadata.sortKey)) Config.layout.sortKey = "name";
     }
 
     DetailsModel {
         id: metadata
         entries: details.entries
-        firstRow: details.firstRow
-        visibleRows: Math.max(0, Math.ceil(list.height / details.rowHeight))
+        ahead: details.ahead
+        sortKey: details.order
+        firstRow: details.factsWanted ? details.factsFrom : details.firstRow
+        visibleRows: details.factsWanted ? details.factsCount : Math.max(0, Math.ceil(list.height / details.rowHeight))
         ascending: details.ascending
-        showMetadata: details.columnKeys.some(key => Details.needsStat(key))
+        showMetadata: details.factsWanted || details.visible && details.columnKeys.some(key => Details.needsStat(key))
         onUnavailable: message => details.unavailable(message)
     }
 
@@ -112,11 +128,33 @@ Item {
         width: parent.width
         clip: true
         boundsBehavior: Flickable.StopAtBounds
+        footer: Item { width: 1; height: details.footRoom }
         T.ScrollBar.vertical: FileScrollBar {
             parent: details.scrollTrack
             view: list
+            files: metadata.ordered
+            facts: details
+            order: details.sortKey
+            placeOf: index => index * details.rowHeight
         }
-        model: metadata.ordered
+        // The scrolling view handles ordinary wheel events first, so Ctrl+wheel
+        // must live on the view itself to win over scrolling in long folders.
+        WheelHandler {
+            target: null
+            enabled: details.sizeWheelEnabled
+            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+            acceptedModifiers: Qt.ControlModifier
+            onWheel: event => {
+                const angle = event.angleDelta.y;
+                const delta = angle !== 0 ? angle : event.pixelDelta.y;
+                if (delta === 0) return;
+                details.sizeWheel(delta, angle !== 0 ? 120 : 48);
+                event.accepted = true;
+            }
+        }
+        PadScroll {}
+        // List and Grid borrow the order, not the rows
+        model: details.visible ? metadata.ordered : []
         delegate: DetailsRow {
             table: details
             stat: metadata.lookup(modelData.path)

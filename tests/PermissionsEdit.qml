@@ -112,7 +112,6 @@ ShellRoot {
                 tryVerify(() => !dialog.visible);
 
                 console.log("PermissionsEdit passed");
-                Qt.quit();
             }
         }
     }

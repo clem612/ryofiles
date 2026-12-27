@@ -21,17 +21,24 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+	"unicode/utf8"
 )
 
 const (
-	thumbnailSize        = 128
-	thumbnailMaxSize     = 512
-	thumbnailEntriesMax  = 8192      // entry backstop for the normal cache
-	thumbnailBytesMax    = 512 << 20 // total bytes for the normal cache
-	failMax              = 1024      // entry backstop for failure markers
-	thumbnailTimeout     = 8 * time.Second
-	failRecordTTL        = 7 * 24 * time.Hour
-	maxCachedPNG         = 4 << 20
+	thumbnailSize       = 128
+	thumbnailMaxSize    = 1024
+	thumbnailEntriesMax = 8192      // entry backstop for the normal cache
+	thumbnailBytesMax   = 512 << 20 // total bytes for the normal cache
+	failMax             = 1024      // entry backstop for failure markers
+	thumbnailTimeout    = 8 * time.Second
+	failRecordTTL       = 7 * 24 * time.Hour
+	maxCachedPNG        = 4 << 20
+	// A picture that is opened is rendered for the whole window. Those few are
+	// large, so they have a cache area with limits of its own.
+	viewMaxSize          = 4096
+	viewEntriesMax       = 64
+	viewBytesMax         = 256 << 20
+	maxViewPNG           = 48 << 20
 	maxConcurrentSandbox = 6
 	maxConcurrentGo      = 6
 	failurePruneEvery    = uint64(64)
@@ -69,7 +76,31 @@ func thumbnailCacheDir() (string, *APIError) {
 		}
 		base = filepath.Join(home, ".cache")
 	}
+	if !utf8.ValidString(base) {
+		return "", apiError(errNoCache, msgUnsupportedName)
+	}
 	return filepath.Join(base, "ryofiles", "thumbnails"), nil
+}
+
+// viewArea is the directory of the renders made for a whole window.
+const viewArea = "view"
+
+func viewDir(normal string) string { return filepath.Join(filepath.Dir(normal), viewArea) }
+
+// limitsOf gives one cache area its caps: for all of it, and for one PNG.
+func limitsOf(dir string) (cacheLimits, int64) {
+	if filepath.Base(dir) == viewArea {
+		return viewLimits, maxViewPNG
+	}
+	return thumbnailLimits, maxCachedPNG
+}
+
+// pngCap is the largest PNG a render of this size may be.
+func pngCap(size int) int64 {
+	if size > thumbnailMaxSize {
+		return maxViewPNG
+	}
+	return maxCachedPNG
 }
 
 // thumbnailDirs returns the cache and failure directories, both 0700.
@@ -80,7 +111,7 @@ func thumbnailDirs() (string, string, *APIError) {
 	}
 	normal := filepath.Join(root, "normal")
 	failed := filepath.Join(root, "fail", "ryofiles-1.0")
-	for _, dir := range []string{normal, failed} {
+	for _, dir := range []string{normal, viewDir(normal), failed} {
 		if mkdirErr := os.MkdirAll(dir, 0o700); mkdirErr != nil {
 			return "", "", apiError(errCache, msgCacheFailed)
 		}
@@ -114,14 +145,44 @@ func removeLegacyCache(root string) {
 	}
 }
 
+// sourceIdentity is the stat state that ties a cache entry to one version of
+// a source file. Mtime and size alone are not enough: a replacement can keep
+// both, including the nanosecond mtime (RF-QA-018). The change time moves on
+// any content or metadata update, and the device and inode catch a new file
+// renamed over the old path.
+type sourceIdentity struct {
+	Size      int64
+	MTimeNano int64
+	CTimeNano int64
+	Dev       uint64
+	Ino       uint64
+}
+
+// sourceIdentityOf reads the fields used by the cache key and metadata from
+// the stat of an opened source handle.
+func sourceIdentityOf(info os.FileInfo) sourceIdentity {
+	id := sourceIdentity{
+		Size:      info.Size(),
+		MTimeNano: info.ModTime().UnixNano(),
+	}
+	if raw, ok := info.Sys().(*syscall.Stat_t); ok {
+		id.CTimeNano = int64(raw.Ctim.Sec)*1_000_000_000 + int64(raw.Ctim.Nsec)
+		id.Dev = uint64(raw.Dev)
+		id.Ino = uint64(raw.Ino)
+	}
+	return id
+}
+
 // thumbnailKey is the cache key for one source state and render size. The
-// source's modification time is part of the hash, so an edited file gets a
-// new entry name (OB-032): the old PNG stays untouched until the LRU or the
+// full source identity is part of the hash, so an edited or replaced file
+// gets a new entry name: the old PNG stays untouched until the LRU or the
 // byte cap prunes it, and a frontend that caches images by URL is handed a
 // different path and must load the new pixels. Non-default sizes add a
 // suffix, so a 288 px tile never reuses a 128 px PNG.
-func thumbnailKey(path string, size int, mtimeNano int64) string {
-	sum := md5.Sum([]byte(fmt.Sprintf("%s-%d", fileURI(path), mtimeNano)))
+func thumbnailKey(path string, size int, id sourceIdentity) string {
+	// "own": those made before kept small pictures blown up
+	sum := md5.Sum([]byte(fmt.Sprintf("%s-%d-%d-%d-%d-%d-own",
+		fileURI(path), id.Size, id.MTimeNano, id.CTimeNano, id.Dev, id.Ino)))
 	key := hex.EncodeToString(sum[:])
 	if size == thumbnailSize {
 		return key
@@ -243,7 +304,7 @@ func thumbnailForContext(ctx context.Context, path string, size int) (ThumbnailR
 		}
 		return ThumbnailResult{}, apiError(errBadSource, msgBadFormat)
 	}
-	if size <= 0 || size > thumbnailMaxSize {
+	if size <= 0 || size > viewMaxSize {
 		size = thumbnailSize
 	}
 
@@ -251,7 +312,10 @@ func thumbnailForContext(ctx context.Context, path string, size int) (ThumbnailR
 	if dirErr != nil {
 		return ThumbnailResult{}, dirErr
 	}
-	key := thumbnailKey(clean, size, info.ModTime().UnixNano())
+	if size > thumbnailMaxSize {
+		normal = viewDir(normal)
+	}
+	key := thumbnailKey(clean, size, sourceIdentityOf(info))
 	uri := fileURI(clean)
 
 	// Single flight: every tile asking for the same file waits on one render.
@@ -287,7 +351,7 @@ func thumbnailForContext(ctx context.Context, path string, size int) (ThumbnailR
 		return flight.result, flight.err
 	}
 	still, config, inProcess := probeStill(clean, info, signature, n)
-	route := chooseRoute(decoder, still, config, inProcess)
+	route := chooseRoute(decoder, still, config, inProcess, size)
 	flight.result, flight.err = renderThumbnail(ctx, clean, info, route, normal, failed, key, uri, size)
 
 	return flight.result, flight.err
@@ -307,13 +371,13 @@ func cachedResult(path, normal, failed, key, uri string, info os.FileInfo) (Thum
 
 // chooseRoute picks the in-process decoder when the still fits its caps, and
 // otherwise the sandbox decoder, adding a DCT downscale for a large JPEG.
-func chooseRoute(decoder string, still stillFormat, config image.Config, inProcess bool) thumbRoute {
+func chooseRoute(decoder string, still stillFormat, config image.Config, inProcess bool, size int) thumbRoute {
 	route := thumbRoute{decoder: decoder}
 	if inProcess {
 		return thumbRoute{inProcess: true, format: still}
 	}
 	if still == stillJPEG {
-		route.lowres = jpegLowres(config)
+		route.lowres = jpegLowres(config, size)
 	}
 	return route
 }
@@ -344,18 +408,20 @@ func openCacheEntry(root, key string) (*os.File, os.FileInfo, bool) {
 
 // cacheMetadataMatches checks the metadata that ties a cached PNG to the
 // source file. Seconds are in the spec, but two same-size edits in one second
-// would otherwise keep showing the old pixels. New entries also carry the
-// nanosecond value; older entries without it are still accepted.
+// would otherwise keep showing the old pixels. Entries also carry the full
+// source identity; older entries without it are rejected so a stale cache
+// entry written before this check cannot survive an upgrade.
 func cacheMetadataMatches(meta map[string]string, uri string, info os.FileInfo) bool {
+	id := sourceIdentityOf(info)
 	mtime := strconv.FormatInt(info.ModTime().Unix(), 10)
 	size := strconv.FormatInt(info.Size(), 10)
 	if !metadataMatches(meta, uri, mtime, size) {
 		return false
 	}
-	if nano, ok := meta["X-Ryofiles::MTimeNano"]; ok && nano != strconv.FormatInt(info.ModTime().UnixNano(), 10) {
-		return false
-	}
-	return true
+	return meta["X-Ryofiles::MTimeNano"] == strconv.FormatInt(id.MTimeNano, 10) &&
+		meta["X-Ryofiles::CTimeNano"] == strconv.FormatInt(id.CTimeNano, 10) &&
+		meta["X-Ryofiles::Dev"] == strconv.FormatUint(id.Dev, 10) &&
+		meta["X-Ryofiles::Inode"] == strconv.FormatUint(id.Ino, 10)
 }
 
 // cacheEntry is one opened cache PNG: its path, the stat from the opened
@@ -392,13 +458,14 @@ func cachedThumbnail(normal, key, uri string, info os.FileInfo) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	if entry.stat.Size() == 0 || entry.stat.Size() > maxCachedPNG {
+	limits, largest := limitsOf(normal)
+	if entry.stat.Size() == 0 || entry.stat.Size() > largest {
 		return "", false
 	}
 	if !cacheMetadataMatches(entry.meta, uri, info) {
 		return "", false
 	}
-	cacheIndexFor(normal, thumbnailLimits).touch(key, entry.stat.Size())
+	cacheIndexFor(normal, limits).touch(key, entry.stat.Size())
 	return entry.path, true
 }
 
@@ -413,16 +480,17 @@ type thumbRoute struct {
 
 // jpegLowres picks ffmpeg's DCT downscale for JPEGs too large for the Go
 // decoder. The value is log2 of the reduction: 1 halves each side, 2 quarters.
-func jpegLowres(config image.Config) int {
+// What is left is never smaller than what was asked for, or it would be blown
+// up again and look blurred.
+func jpegLowres(config image.Config, size int) int {
 	if config.Width <= 0 || config.Height <= 0 {
 		return 0
 	}
-	pixels := int64(config.Width) * int64(config.Height)
-	switch {
-	case pixels > 4_000_000:
-		return 2
-	case pixels > 1_000_000:
-		return 1
+	long := max(config.Width, config.Height)
+	for reduce := 2; reduce > 0; reduce-- {
+		if long>>reduce >= size {
+			return reduce
+		}
 	}
 	return 0
 }
@@ -479,7 +547,7 @@ func renderStill(ctx context.Context, source string, info os.FileInfo, format st
 		return ThumbnailResult{}, apiError(errCancelled, msgCancelled)
 	}
 	config, err := png.DecodeConfig(bytes.NewReader(data))
-	if err != nil || config.Width > thumbnailMaxSize || config.Height > thumbnailMaxSize {
+	if err != nil || config.Width > max(size, thumbnailMaxSize) || config.Height > max(size, thumbnailMaxSize) {
 		fail()
 		return ThumbnailResult{}, apiError(errThumbnail, msgInvalidPreview)
 	}
@@ -502,9 +570,15 @@ func sandboxArgs(decoder string, size, lowres int) (args []string, produced stri
 	if lowres > 0 {
 		args = append(args, "-lowres", strconv.Itoa(lowres))
 	}
+	// no larger than the picture is
+	scale := fmt.Sprintf("scale=w='min(%d,iw)':h='min(%d,ih)'", size, size)
+	quick := []string{}
+	if size > thumbnailMaxSize {
+		quick = []string{"-compression_level", "1"}
+	}
 	args = append(args, "-i", "/in", "-threads", "1", "-filter_threads", "1",
-		"-frames:v", "1", "-vf", fmt.Sprintf("scale=%d:%d:force_original_aspect_ratio=decrease", size, size),
-		"-update", "1", "-f", "image2", "/out/thumb.png")
+		"-frames:v", "1", "-vf", scale+":force_original_aspect_ratio=decrease")
+	args = append(append(args, quick...), "-update", "1", "-f", "image2", "/out/thumb.png")
 	return args, "thumb.png"
 }
 
@@ -523,7 +597,7 @@ func renderSandbox(ctx context.Context, source string, info os.FileInfo, decoder
 
 	args, produced := sandboxArgs(decoder, size, lowres)
 
-	command, cmdErr := sandboxCommand(ctx, decoder, args, source, out)
+	command, cmdErr := sandboxCommand(ctx, decoder, args, source, out, pngCap(size))
 	if cmdErr != nil {
 		return ThumbnailResult{}, apiError(errSandbox, msgSandbox)
 	}
@@ -533,7 +607,7 @@ func renderSandbox(ctx context.Context, source string, info os.FileInfo, decoder
 	}
 
 	// OB-028: the decoder owns this directory, so never follow what it left.
-	image, err := readRendered(filepath.Join(out, produced))
+	image, err := readRendered(filepath.Join(out, produced), pngCap(size))
 	if err != nil || !bytes.HasPrefix(image, pngSignature) {
 		fail()
 		return ThumbnailResult{}, apiError(errThumbnail, msgNoRender)
@@ -542,7 +616,7 @@ func renderSandbox(ctx context.Context, source string, info os.FileInfo, decoder
 	// is memory safe and checks every chunk, so Qt only ever sees a PNG we
 	// have already validated.
 	config, err := png.DecodeConfig(bytes.NewReader(image))
-	if err != nil || config.Width > thumbnailMaxSize || config.Height > thumbnailMaxSize {
+	if err != nil || config.Width > max(size, thumbnailMaxSize) || config.Height > max(size, thumbnailMaxSize) {
 		fail()
 		return ThumbnailResult{}, apiError(errThumbnail, msgInvalidPreview)
 	}
@@ -557,13 +631,18 @@ func renderSandbox(ctx context.Context, source string, info os.FileInfo, decoder
 	return ThumbnailResult{Path: source, File: target}, nil
 }
 
-// sourceMetadata is the spec metadata that ties a cache entry to its source.
+// sourceMetadata is the spec metadata plus the full source identity that ties
+// a cache entry to its source.
 func sourceMetadata(uri string, info os.FileInfo) map[string]string {
+	id := sourceIdentityOf(info)
 	return map[string]string{
 		"Thumb::URI":            uri,
 		"Thumb::MTime":          strconv.FormatInt(info.ModTime().Unix(), 10),
 		"Thumb::Size":           strconv.FormatInt(info.Size(), 10),
-		"X-Ryofiles::MTimeNano": strconv.FormatInt(info.ModTime().UnixNano(), 10),
+		"X-Ryofiles::MTimeNano": strconv.FormatInt(id.MTimeNano, 10),
+		"X-Ryofiles::CTimeNano": strconv.FormatInt(id.CTimeNano, 10),
+		"X-Ryofiles::Dev":       strconv.FormatUint(id.Dev, 10),
+		"X-Ryofiles::Inode":     strconv.FormatUint(id.Ino, 10),
 	}
 }
 
@@ -573,7 +652,8 @@ func writeThumbnail(data []byte, normal, key, uri string, info os.FileInfo) (str
 	meta := sourceMetadata(uri, info)
 	meta["Software"] = "ryofiles 1.0"
 	image, err := writePNGMetadata(data, meta)
-	if err != nil || len(image) > maxCachedPNG {
+	limits, largest := limitsOf(normal)
+	if err != nil || int64(len(image)) > largest {
 		return "", apiError(errThumbnail, msgNoRender)
 	}
 	target, ok := cachePath(normal, key)
@@ -585,7 +665,7 @@ func writeThumbnail(data []byte, normal, key, uri string, info os.FileInfo) (str
 	}
 	// The index evicts by least recent use once a cap is passed, so a cold
 	// render never scans the directory.
-	cacheIndexFor(normal, thumbnailLimits).record(key, int64(len(image)))
+	cacheIndexFor(normal, limits).record(key, int64(len(image)))
 	return target, nil
 }
 
@@ -657,6 +737,7 @@ func (limits cacheLimits) within(entries int, total int64) bool {
 
 var (
 	thumbnailLimits = cacheLimits{entries: thumbnailEntriesMax, bytes: thumbnailBytesMax}
+	viewLimits      = cacheLimits{entries: viewEntriesMax, bytes: viewBytesMax}
 	failLimits      = cacheLimits{entries: failMax}
 )
 
@@ -706,13 +787,13 @@ func clearThumbnailCache() *APIError {
 	if dirErr != nil {
 		return dirErr
 	}
-	if err := clearCacheDir(normal); err != nil {
-		return err
-	}
-	if err := clearCacheDir(failed); err != nil {
-		return err
+	for _, dir := range []string{normal, viewDir(normal), failed} {
+		if err := clearCacheDir(dir); err != nil {
+			return err
+		}
 	}
 	cacheIndexFor(normal, thumbnailLimits).clear()
+	cacheIndexFor(viewDir(normal), viewLimits).clear()
 	return nil
 }
 
@@ -738,9 +819,9 @@ func refreshThumbnail(path string) *APIError {
 	if dirErr != nil {
 		return dirErr
 	}
-	prefix := thumbnailKey(clean, thumbnailSize, info.ModTime().UnixNano())
-	normalIndex := cacheIndexFor(normal, thumbnailLimits)
-	for _, dir := range []string{normal, failed} {
+	prefix := thumbnailKey(clean, thumbnailSize, sourceIdentityOf(info))
+	for _, dir := range []string{normal, viewDir(normal), failed} {
+		limits, _ := limitsOf(dir)
 		for _, file := range scanCacheDir(dir) {
 			key := strings.TrimSuffix(file.name, ".png")
 			if key != prefix && !strings.HasPrefix(key, prefix+"-") {
@@ -753,8 +834,8 @@ func refreshThumbnail(path string) *APIError {
 			if err := os.Remove(entryPath); err != nil && !os.IsNotExist(err) {
 				return apiError(errCache, msgCacheFailed)
 			}
-			if dir == normal {
-				normalIndex.remove(key)
+			if dir != failed {
+				cacheIndexFor(dir, limits).remove(key)
 			}
 		}
 	}

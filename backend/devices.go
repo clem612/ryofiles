@@ -5,11 +5,11 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"os"
 	"os/exec"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // Device is one disk or partition for the sidebar. Path is the mount point
@@ -20,9 +20,14 @@ type Device struct {
 	Path        string `json:"path"`
 	Kind        string `json:"kind"`
 	Size        string `json:"size"`
+	Free        string `json:"free,omitempty"`
 	Model       string `json:"model"`
 	Mount       string `json:"mount,omitempty"`
 	Device      string `json:"device"`
+	FSType      string `json:"fsType,omitempty"`
+	UUID        string `json:"uuid,omitempty"`
+	PartUUID    string `json:"partUuid,omitempty"`
+	Serial      string `json:"serial,omitempty"`
 	Mounted     bool   `json:"mounted"`
 	Removable   bool   `json:"removable,omitempty"`
 	Unmountable bool   `json:"unmountable,omitempty"`
@@ -30,14 +35,17 @@ type Device struct {
 
 // DevicesResult is the reply to a devices request.
 type DevicesResult struct {
-	Devices []Device `json:"devices"`
+	Devices           []Device `json:"devices"`
+	PhoneScanComplete bool     `json:"phoneScanComplete"`
 }
 
-// DeviceActionResult is the reply to a mount or eject request. Devices is the
-// refreshed list after the action, and Path is the mount point after a mount.
+// DeviceActionResult is the reply to a mount, unmount or eject request.
+// Devices is the refreshed list after the action, Path is the mount point
+// after a mount, and RemovedMounts lists mount points detached by the action.
 type DeviceActionResult struct {
-	Path    string   `json:"path,omitempty"`
-	Devices []Device `json:"devices"`
+	Path          string   `json:"path,omitempty"`
+	Devices       []Device `json:"devices"`
+	RemovedMounts []string `json:"removedMounts,omitempty"`
 }
 
 type lsblkDevice struct {
@@ -48,12 +56,16 @@ type lsblkDevice struct {
 	Mountpoints []string      `json:"mountpoints"`
 	Model       string        `json:"model"`
 	Size        string        `json:"size"`
+	FSAvail     string        `json:"fsavail"`
 	Tran        string        `json:"tran"`
 	Rota        bool          `json:"rota"`
 	RM          bool          `json:"rm"`
 	Hotplug     bool          `json:"hotplug"`
 	FSType      string        `json:"fstype"`
 	PartType    string        `json:"parttype"`
+	UUID        string        `json:"uuid"`
+	PartUUID    string        `json:"partuuid"`
+	Serial      string        `json:"serial"`
 	Children    []lsblkDevice `json:"children"`
 }
 
@@ -81,7 +93,8 @@ func displayName(item lsblkDevice) string {
 		parts := strings.Split(strings.Trim(mount, "/"), "/")
 		base := parts[len(parts)-1]
 		if base != "" {
-			return strings.ToUpper(base[:1]) + base[1:]
+			_, width := utf8.DecodeRuneInString(base)
+			return strings.ToUpper(base[:width]) + base[width:]
 		}
 	}
 	if item.Model != "" {
@@ -135,18 +148,34 @@ func deviceMountpoints(item lsblkDevice) []string {
 	return points
 }
 
+// bootMount reports whether a mount point serves system boot or firmware files.
+func bootMount(mount string) bool {
+	if mount != "/" {
+		mount = strings.TrimSuffix(mount, "/")
+	}
+	for _, root := range []string{"/boot", "/efi"} {
+		if mount == root || strings.HasPrefix(mount, root+"/") {
+			return true
+		}
+	}
+	return false
+}
+
 // systemMount reports whether a mount point belongs to the operating system
 // rather than user storage. Extra disks and removable media usually live
 // under /mnt, /media or /run/media, while the root, home, boot and package
 // subvolumes are part of the installed system.
 func systemMount(mount string) bool {
-	if mount == "/" || mount == "/.snapshots" {
+	if mount != "/" {
+		mount = strings.TrimSuffix(mount, "/")
+	}
+	if mount == "/" || mount == "/.snapshots" || bootMount(mount) {
 		return true
 	}
 	if mount == "/run" || (strings.HasPrefix(mount, "/run/") && !strings.HasPrefix(mount, "/run/media/")) {
 		return true
 	}
-	for _, root := range []string{"/boot", "/efi", "/home", "/usr", "/var", "/etc", "/opt", "/nix", "/proc", "/sys", "/dev", "/swap"} {
+	for _, root := range []string{"/home", "/usr", "/var", "/etc", "/opt", "/nix", "/proc", "/sys", "/dev", "/swap"} {
 		if mount == root || strings.HasPrefix(mount, root+"/") {
 			return true
 		}
@@ -155,15 +184,17 @@ func systemMount(mount string) bool {
 }
 
 // bootPartition reports partition-table types that exist to boot or swap the
-// machine, including EFI System Partitions on removable drives.
+// machine, including EFI System Partitions and XBOOTLDR on removable drives.
 func bootPartition(item lsblkDevice) bool {
 	if item.Type != "part" {
 		return false
 	}
 	switch strings.ToLower(item.PartType) {
 	case "c12a7328-f81f-11d2-ba4b-00a0c93ec93b", // EFI System
+		"bc13c2ff-59e6-4262-a352-b275fd6f7172", // Extended Boot Loader (XBOOTLDR)
 		"21686148-6449-6e6f-744e-656564454649", // BIOS boot
 		"0xef",                                 // MBR EFI
+		"0xea",                                 // MBR Extended Boot Loader
 		"0x82",                                 // MBR Linux swap
 		"0657fd6d-a4ab-43c4-84e5-0933c84b4f4f": // GPT Linux swap
 		return true
@@ -230,8 +261,8 @@ func mountableFS(item lsblkDevice) bool {
 // shape can be tested without depending on the machine's disks.
 func devicesFromTree(parsed lsblkOutput) []Device {
 	out := make([]Device, 0)
-	var walk func(lsblkDevice, bool, bool)
-	walk = func(item lsblkDevice, inheritedRemovable, systemDisk bool) {
+	var walk func(lsblkDevice, bool, bool, string)
+	walk = func(item lsblkDevice, inheritedRemovable, systemDisk bool, inheritedSerial string) {
 		if item.Type != "disk" && item.Type != "part" {
 			return
 		}
@@ -242,30 +273,40 @@ func devicesFromTree(parsed lsblkOutput) []Device {
 			return
 		}
 		removable := inheritedRemovable || item.RM || item.Hotplug
+		serial := item.Serial
+		if serial == "" {
+			serial = inheritedSerial
+		}
 		points := deviceMountpoints(item)
 		mounted := len(points) > 0
-		visible := mounted || (mountableFS(item) && (removable || !systemDisk))
+		mount := ""
+		if mounted {
+			mount = preferredMountpoint(points)
+		}
+		visible := false
+		if mounted {
+			visible = !bootMount(mount)
+		} else {
+			visible = mountableFS(item) && (removable || !systemDisk)
+		}
 		if visible {
-			mount := ""
-			if mounted {
-				mount = preferredMountpoint(points)
-			}
 			shown := item
 			shown.Mountpoint = mount
 			out = append(out, Device{
 				Name: displayName(shown), Label: item.Label, Path: mount,
-				Kind: deviceKind(shown), Size: item.Size, Model: item.Model,
+				Kind: deviceKind(shown), Size: item.Size, Free: item.FSAvail, Model: item.Model,
 				Mount: mount, Device: "/dev/" + item.Name,
+				FSType: item.FSType, UUID: item.UUID, PartUUID: item.PartUUID, Serial: serial,
 				Mounted: mounted, Removable: removable,
 				Unmountable: mounted && !hasSystemMount(item),
 			})
 		}
 		for _, sub := range item.Children {
-			walk(sub, removable, systemDisk)
+			walk(sub, removable, systemDisk, serial)
 		}
 	}
 	for _, item := range parsed.BlockDevices {
-		walk(item, false, hasSystemContent(item))
+		walk(item, false, hasSystemContent(item), "")
 	}
 	return out
 }
@@ -273,7 +314,7 @@ func devicesFromTree(parsed lsblkOutput) []Device {
 // devicesFromJSON parses lsblk output and returns the flat device list.
 func devicesFromJSON(data []byte) ([]Device, error) {
 	var parsed lsblkOutput
-	if err := json.Unmarshal(data, &parsed); err != nil {
+	if err := unmarshalIdentityJSON(data, &parsed); err != nil {
 		return nil, err
 	}
 	return devicesFromTree(parsed), nil
@@ -291,23 +332,24 @@ func loadLSBLK(ctx context.Context) (lsblkOutput, *APIError) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	command := exec.CommandContext(ctx, lsblkBin, "--json", "-o",
-		"NAME,LABEL,TYPE,MOUNTPOINT,MOUNTPOINTS,MODEL,SIZE,TRAN,ROTA,RM,HOTPLUG,FSTYPE,PARTTYPE")
+		"NAME,LABEL,TYPE,MOUNTPOINT,MOUNTPOINTS,MODEL,SIZE,FSAVAIL,TRAN,ROTA,RM,HOTPLUG,FSTYPE,PARTTYPE,UUID,PARTUUID,SERIAL")
 	output, err := command.Output()
 	if err != nil {
 		return parsed, apiError(errDevices, msgDevices)
 	}
-	if err := json.Unmarshal(output, &parsed); err != nil {
-		return parsed, apiError(errDevices, msgDevices)
+	if err := unmarshalIdentityJSON(output, &parsed); err != nil {
+		return lsblkOutput{}, apiError(errDevices, msgDevices)
 	}
 	return parsed, nil
 }
 
-// listDevices returns mounted devices plus unmounted filesystems that can be
-// mounted from the sidebar.
+// listDevices returns mounted devices, including local phone storage exposed
+// by GVfs, plus unmounted filesystems that can be mounted from the sidebar.
 func listDevices(ctx context.Context) (DevicesResult, *APIError) {
 	parsed, apiErr := loadLSBLK(ctx)
 	if apiErr != nil {
 		return DevicesResult{}, apiErr
 	}
-	return DevicesResult{Devices: devicesFromTree(parsed)}, nil
+	devices, complete := devicesWithGVFS(ctx, parsed)
+	return DevicesResult{Devices: devices, PhoneScanComplete: complete}, nil
 }

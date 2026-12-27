@@ -6,7 +6,9 @@
 import QtQuick
 import Lithic
 import "Singletons"
+import "lib/files.js" as Files
 import "lib/urls.js" as Urls
+import "lib/selection.js" as Selection
 
 Item {
     id: dragSource
@@ -18,7 +20,11 @@ Item {
     property Item owner: null
     property var paths: []
     property bool canPin: false
+    // the folder they are dragged out of, where a drop changes nothing
+    property string origin: ""
     property bool copy: false
+    // Alt asks what to do, for a link or when in doubt
+    property bool ask: false
     property var snapshot: null
     readonly property int edge: owner ? owner.artwork.imageSize : 0
     // Offset the artwork so it stays distinct from the folder underneath.
@@ -31,9 +37,11 @@ Item {
     Drag.keys: ["ryofiles-files"]
     Drag.supportedActions: Qt.MoveAction | Qt.CopyAction
 
-    function begin(pointer, entry) {
+    // these: what is dragged when it is not the selection
+    function begin(pointer, entry, these) {
         if (active || !enabled) return;
-        paths = pathsFor(entry.path);
+        origin = these ? Files.dirname(entry.path) : currentPath;
+        paths = Selection.toArray(these || pathsFor(entry.path));
         if (!paths.length) return;
         canPin = paths.length === 1 && entry.kind === "dir";
         owner = pointer;
@@ -49,6 +57,7 @@ Item {
         if (owner !== pointer) return;
         const p = pointer.mapToItem(parent, mouse.x, mouse.y);
         copy = !!(mouse.modifiers & Qt.ControlModifier);
+        ask = !!(mouse.modifiers & Qt.AltModifier);
         x = p.x;
         y = p.y;
         // Only crossing the window boundary starts a desktop drag. It can
@@ -108,8 +117,16 @@ Item {
         }
     }
 
+    // it draws in where it goes onto the shelf, so that can be read
+    property bool small: false
     Image {
         id: ghost
+        transform: Scale {
+            origin: Qt.vector3d(dragSource.grip.x, dragSource.grip.y, 0)
+            xScale: dragSource.small ? 0.42 : 1
+            yScale: xScale
+            Behavior on xScale { NumberAnimation { duration: Tone.move; easing.type: Easing.OutBack } }
+        }
         visible: dragSource.owner !== null
         width: dragSource.edge
         height: width
@@ -126,7 +143,7 @@ Item {
             height: count.implicitHeight + LithicTokens.space.s1
             width: Math.max(height, count.implicitWidth + LithicTokens.space.s2)
             cut: Tone.rowCut
-            fill: Tone.accent
+            fill: Tone.main
             Label {
                 id: count
                 anchors.centerIn: parent

@@ -5,7 +5,13 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
-const { toggle, range, pick, all, visibleOnly, inBox } = require("./selection.js");
+const { toArray, toggle, range, pick, all, visibleOnly, inBox, step, typed } = require("./selection.js");
+
+function arrayLike(items) {
+    const value = { length: items.length };
+    for (let i = 0; i < items.length; i++) value[i] = items[i];
+    return value;
+}
 
 const visible = ["a", "b", "c", "d"];
 
@@ -27,6 +33,22 @@ assert.deepEqual(visibleOnly(["a"], null), []);
 // Inherited object keys are not paths on screen.
 assert.deepEqual(visibleOnly(["constructor", "__proto__"], visible), []);
 
+// QML signal parameters arrive as array-like QVariantList values, not JS Arrays.
+assert.deepEqual(toArray(arrayLike(["a", "b"])), ["a", "b"]);
+assert.equal(Array.isArray(toArray(arrayLike(["a", "b"]))), true);
+assert.deepEqual(toArray("ab"), []);
+assert.deepEqual(toArray(null), []);
+const qmlSelection = arrayLike(["a", "b"]);
+assert.deepEqual(toggle(qmlSelection, "c"), ["a", "b", "c"]);
+assert.deepEqual(toggle(qmlSelection, "a"), ["b"]);
+assert.deepEqual(range(arrayLike(visible), "b", "d"), ["b", "c", "d"]);
+assert.deepEqual(pick(qmlSelection, "c", true, false, visible, "a"), ["a", "b", "c"]);
+assert.deepEqual(pick([], "c", false, true, arrayLike(visible), "b"), ["b", "c"]);
+assert.deepEqual(all(arrayLike(visible)), visible);
+assert.equal(Array.isArray(all(arrayLike(visible))), true);
+assert.deepEqual(visibleOnly(qmlSelection, arrayLike(["a", "c"])), ["a"]);
+assert.equal(Array.isArray(visibleOnly(qmlSelection, visible)), true);
+
 // A short name leaves a larger gap below its tile than a wrapped name.
 const areas = new Map([
     ["a", { x: 4, y: 10, width: 40, height: 35 }],
@@ -44,4 +66,33 @@ assert.deepEqual([...inBox(areas, start, end, original, true)], ["c", "a"]);
 assert.deepEqual([...inBox(areas, start, end, original, false, true)], ["b", "c", "a"]);
 assert.deepEqual([...inBox(areas, start, { x: 3, y: 20 }, original, true)], original);
 assert.deepEqual(original, ["b", "c"]);
+// A Ctrl drag starts from the array-like selection when it crosses QML.
+assert.deepEqual([...inBox(areas, start, end, arrayLike(original), true)], ["c", "a"]);
+assert.deepEqual([...inBox(areas, start, end, arrayLike(original), false, true)], ["b", "c", "a"]);
+
+// eight items in rows of three: 0 1 2 / 3 4 5 / 6 7
+const at = (index, move) => step(8, index, 3, move, 2);
+assert.equal(at(-1, "down"), 0);
+assert.equal(at(-1, "up"), 7);
+assert.equal(at(0, "left"), 0);
+assert.equal(at(2, "right"), 3);
+assert.equal(at(1, "up"), 1);
+assert.equal(at(1, "down"), 4);
+assert.equal(at(5, "down"), 7);
+assert.equal(at(7, "down"), 7);
+assert.equal(at(0, "pagedown"), 6);
+assert.equal(at(7, "pageup"), 1);
+assert.equal(at(4, "home"), 0);
+assert.equal(at(4, "end"), 7);
+assert.equal(step(0, -1, 3, "down", 2), -1);
+
+const named = ["alpha", "Beta", "bin", "Zed"];
+assert.equal(typed(named, "b", -1), 1);
+assert.equal(typed(named, "b", 1), 2);
+assert.equal(typed(named, "bb", 2), 1);
+assert.equal(typed(named, "bi", 1), 2);
+assert.equal(typed(named, "q", 0), -1);
+assert.equal(typed(["IMG_4100", "IMG_4237", "scan 4237"], "4237", 0), 1);
+assert.equal(typed(["IMG_4237", "4237 copy"], "4237", 0), 1);
+assert.equal(typed([], "a", -1), -1);
 console.log("ok selection");

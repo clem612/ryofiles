@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"strconv"
 )
 
 // Resource ceilings for one thumbnail render. The address-space cap is 1 GiB:
@@ -15,8 +16,14 @@ import (
 // fail with EAGAIN even with -threads 1. Everything else is deliberately tight.
 const (
 	sandboxMemory = "1073741824"
-	sandboxFiles  = "8388608"
 	sandboxCPU    = "10"
+	// An archive may be large and packed tightly: bsdtar needs the whole
+	// dictionary in memory. It is stopped by the reader, not by the clock.
+	archiveMemory = "4294967296"
+	archiveCPU    = "86400"
+	// git maps whole packs of a history into memory without reading them.
+	gitMemory = "68719476736"
+	gitCPU    = "20"
 	// Each tmpfs mount is capped separately; bwrap's default /dev/shm is
 	// several GiB.
 	sandboxTmpfsBytes = "67108864"
@@ -52,11 +59,25 @@ func sandboxReady(tool string) *APIError {
 //
 // It is separate from sandboxCommand so the isolation test can run a probe
 // program through the exact same sandbox a real decoder uses.
-func sandboxProcess(ctx context.Context, program string, args []string, source, outputDir string) (*exec.Cmd, error) {
+func sandboxProcess(ctx context.Context, program string, args []string, source, outputDir string, largest int64) (*exec.Cmd, error) {
+	// twice what is accepted, so a file over the cap is seen as one
+	return sandboxWith(ctx, program, args, source, outputDir, sandboxLimits{memory: sandboxMemory, cpu: sandboxCPU, fileSize: 2 * largest})
+}
+
+type sandboxLimits struct {
+	memory, cpu string
+	fileSize    int64
+	calls       []int    // system calls besides the shared list
+	more        []string // what else the sandbox shows, as options of bwrap
+}
+
+// sandboxWith is the sandbox with other ceilings. Without an output directory
+// the program can write nowhere but its own small /tmp.
+func sandboxWith(ctx context.Context, program string, args []string, source, outputDir string, limits sandboxLimits) (*exec.Cmd, error) {
 	if err := seccompSupported(); err != nil {
 		return nil, fmt.Errorf("%s", err.Message)
 	}
-	filter, err := seccompFilterFile()
+	filter, err := seccompFilterFile(limits.calls...)
 	if err != nil {
 		return nil, fmt.Errorf("seccomp filter: %w", err)
 	}
@@ -82,9 +103,9 @@ func sandboxProcess(ctx context.Context, program string, args []string, source, 
 
 	argv := []string{
 		prlimitBin,
-		"--as=" + sandboxMemory,
-		"--fsize=" + sandboxFiles,
-		"--cpu=" + sandboxCPU,
+		"--as=" + limits.memory,
+		"--fsize=" + strconv.FormatInt(limits.fileSize, 10),
+		"--cpu=" + limits.cpu,
 		"--",
 		bwrapBin,
 		"--unshare-all",
@@ -113,6 +134,8 @@ func sandboxProcess(ctx context.Context, program string, args []string, source, 
 		"--size", sandboxTmpfsBytes,
 		"--tmpfs", "/tmp",
 		"--setenv", "PATH", sandboxPATH,
+		// names in an archive are UTF-8, and bsdtar asks the locale
+		"--setenv", "LC_ALL", "C.UTF-8",
 		"--setenv", "HOME", "/out",
 		"--setenv", "XDG_CACHE_HOME", "/out",
 		// fd 3 is the allowlist, fd 4 blocks terminal ioctls and fd 5 pins
@@ -121,11 +144,15 @@ func sandboxProcess(ctx context.Context, program string, args []string, source, 
 		"--add-seccomp-fd", "3",
 		"--add-seccomp-fd", "4",
 		"--add-seccomp-fd", "5",
-		"--ro-bind", source, "/in",
-		"--bind", outputDir, "/out",
-		"--",
-		program,
 	)
+	if source != "" {
+		argv = append(argv, "--ro-bind", source, "/in")
+	}
+	if outputDir != "" {
+		argv = append(argv, "--bind", outputDir, "/out")
+	}
+	argv = append(argv, limits.more...)
+	argv = append(argv, "--", program)
 	argv = append(argv, args...)
 
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
@@ -149,6 +176,8 @@ var fhsBinds = []string{
 	"--symlink", "usr/sbin", "/sbin",
 	"--ro-bind-try", "/etc/ld.so.cache", "/etc/ld.so.cache",
 	"--ro-bind-try", "/etc/fonts", "/etc/fonts",
+	// where Debian-family Ghostscript keeps its settings
+	"--ro-bind-try", "/etc/ghostscript", "/etc/ghostscript",
 }
 
 func closeSandboxExtras(cmd *exec.Cmd) {
@@ -163,11 +192,11 @@ func runSandbox(cmd *exec.Cmd) error {
 	return cmd.Run()
 }
 
-// sandboxCommand only allows the two pinned decoders and runs them by
+// sandboxCommand only allows the pinned decoders and runs them by
 // absolute path, so the sandbox never depends on the inherited PATH.
-func sandboxCommand(ctx context.Context, tool string, args []string, source, outputDir string) (*exec.Cmd, error) {
+func sandboxCommand(ctx context.Context, tool string, args []string, source, outputDir string, largest int64) (*exec.Cmd, error) {
 	if err := sandboxReady(tool); err != nil {
 		return nil, fmt.Errorf("%s", err.Message)
 	}
-	return sandboxProcess(ctx, decoderPath(tool), args, source, outputDir)
+	return sandboxProcess(ctx, decoderPath(tool), args, source, outputDir, largest)
 }

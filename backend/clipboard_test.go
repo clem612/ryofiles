@@ -13,6 +13,7 @@ import (
 
 type fakeClipboardBackend struct {
 	avail    bool
+	own      bool
 	payloads map[string][]byte
 	cleared  bool
 	offer    desktopOffer
@@ -21,22 +22,30 @@ type fakeClipboardBackend struct {
 
 func (f *fakeClipboardBackend) available() bool { return f.avail }
 
-func (f *fakeClipboardBackend) set(payloads map[string][]byte) (bool, error) {
+func (f *fakeClipboardBackend) set(payloads map[string][]byte, ifOwned bool) (bool, bool, error) {
 	if !f.avail {
-		return false, nil
+		return false, false, nil
+	}
+	if ifOwned && !f.own {
+		return true, false, nil
 	}
 	f.payloads = payloads
 	f.cleared = false
-	return true, nil
+	f.own = true
+	return true, true, nil
 }
 
-func (f *fakeClipboardBackend) clear() (bool, error) {
+func (f *fakeClipboardBackend) clear(ifOwned bool) (bool, bool, error) {
 	if !f.avail {
-		return false, nil
+		return false, false, nil
+	}
+	if ifOwned && !f.own {
+		return true, false, nil
 	}
 	f.payloads = nil
 	f.cleared = true
-	return true, nil
+	f.own = false
+	return true, false, nil
 }
 
 func (f *fakeClipboardBackend) readOffer() (desktopOffer, bool, error) {
@@ -49,7 +58,7 @@ func (f *fakeClipboardBackend) readOffer() (desktopOffer, bool, error) {
 	return f.offer, true, nil
 }
 
-func useFakeClipboard(t *testing.T, fake *fakeClipboardBackend) {
+func useFakeClipboard(t *testing.T, fake clipboardBackend) {
 	t.Helper()
 	prev := desktopClipboard
 	desktopClipboard = fake
@@ -224,8 +233,8 @@ func TestClipboardCommandsWithFakeBackend(t *testing.T) {
 	fake := &fakeClipboardBackend{avail: true}
 	useFakeClipboard(t, fake)
 
-	st, err := setClipboardCmd("copy", []string{"/tmp/demo.txt"})
-	if err != nil || !st.Available {
+	st, err := setClipboardCmd("copy", []string{"/tmp/demo.txt"}, false)
+	if err != nil || !st.Available || !st.Own {
 		t.Fatalf("setClipboard = %+v, %+v", st, err)
 	}
 	if string(fake.payloads[mimeURIList]) != "file:///tmp/demo.txt\r\n" {
@@ -238,8 +247,30 @@ func TestClipboardCommandsWithFakeBackend(t *testing.T) {
 		t.Fatalf("getClipboard own = %+v, %+v", got, err)
 	}
 
-	st, err = clearClipboardCmd()
-	if err != nil || !st.Available || !fake.cleared {
+	st, err = clearClipboardCmd(true)
+	if err != nil || !st.Available || st.Own || !fake.cleared {
 		t.Fatalf("clearClipboard = %+v, %+v, cleared=%v", st, err, fake.cleared)
+	}
+
+	// When another client owns the clipboard, ifOwned operations leave it alone.
+	external := map[string][]byte{mimeURIList: []byte("file:///tmp/external.txt\r\n")}
+	fake.payloads = external
+	fake.own = false
+	fake.cleared = false
+
+	st, err = setClipboardCmd("copy", []string{"/tmp/keep.txt"}, true)
+	if err != nil || !st.Available || st.Own {
+		t.Fatalf("ifOwned set while unowned = %+v, %+v", st, err)
+	}
+	if string(fake.payloads[mimeURIList]) != "file:///tmp/external.txt\r\n" {
+		t.Fatalf("external payloads modified: %+v", fake.payloads)
+	}
+
+	st, err = clearClipboardCmd(true)
+	if err != nil || !st.Available || st.Own || fake.cleared {
+		t.Fatalf("ifOwned clear while unowned = %+v, %+v, cleared=%v", st, err, fake.cleared)
+	}
+	if string(fake.payloads[mimeURIList]) != "file:///tmp/external.txt\r\n" {
+		t.Fatalf("external payloads cleared: %+v", fake.payloads)
 	}
 }

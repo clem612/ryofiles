@@ -12,14 +12,31 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// trashFilesRoot is the same desktop Trash the UI browses. It is derived from
-// HOME, not from a path the UI sends.
+// The home Trash lives under the XDG data directory. The base directory
+// specification ignores relative values, including an empty setting.
 func trashFilesRoot() (string, *APIError) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", apiError(errNoHome, msgNoHome)
+	data := os.Getenv("XDG_DATA_HOME")
+	if !filepath.IsAbs(data) {
+		home, err := os.UserHomeDir()
+		if err != nil || !filepath.IsAbs(home) {
+			return "", apiError(errNoHome, msgNoHome)
+		}
+		data = filepath.Join(home, ".local", "share")
 	}
-	return filepath.Join(home, ".local", "share", "Trash", "files"), nil
+	trash := filepath.Join(data, "Trash")
+	files := filepath.Join(trash, "files")
+	// GIO can create these on the first move. Never treat a redirected
+	// Trash or files directory as authority to delete its target.
+	for _, dir := range []string{trash, files} {
+		info, err := os.Lstat(dir)
+		if os.IsNotExist(err) {
+			break
+		}
+		if err != nil || !info.IsDir() {
+			return "", apiError(errBadTarget, msgTrashFolder)
+		}
+	}
+	return files, nil
 }
 
 // deleteTrashItem removes one item from the desktop Trash permanently. The
@@ -63,17 +80,25 @@ func deleteTrashItem(ctx context.Context, path string) *APIError {
 		return apiError(errOperation, msgOperation)
 	}
 	defer root.Close()
-	// OB-025: os.Root keeps the delete inside the opened root.
-	if err := root.RemoveAll(relative); err != nil {
-		return apiError(errOperation, msgOperation)
+	infoDir, _ := openTrashInfoDir(rootPath)
+	if infoDir != nil {
+		defer infoDir.Close()
 	}
-	// A top-level item's info record goes with it; a nested path inside a
-	// trashed folder keeps the folder's record intact.
-	if filepath.Base(relative) == relative {
-		if infoDir, infoErr := openTrashInfoDir(rootPath); infoErr == nil {
-			_ = unix.Unlinkat(int(infoDir.Fd()), relative+".trashinfo", 0)
-			infoDir.Close()
+	_, apiErr := removeTrashEntry(root, relative, infoDir)
+	return apiErr
+}
+
+// OB-025: both single and bulk deletion stay inside the opened root.
+// Nested entries keep their top-level folder's metadata. The boolean reports
+// whether the entry itself was removed, even if its metadata cleanup failed.
+func removeTrashEntry(root *os.Root, relative string, infoDir *os.File) (bool, *APIError) {
+	if err := root.RemoveAll(relative); err != nil {
+		return false, classifyOpError(err)
+	}
+	if infoDir != nil && filepath.Base(relative) == relative {
+		if err := unix.Unlinkat(int(infoDir.Fd()), relative+".trashinfo", 0); err != nil && err != unix.ENOENT {
+			return true, apiError(errOperation, msgTrashMetadata)
 		}
 	}
-	return nil
+	return true, nil
 }

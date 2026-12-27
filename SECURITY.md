@@ -280,6 +280,242 @@ the format stays familiar and auditable.
 
 ## Change log
 
+### 2026-12-27, PTP and AFC phone transfers copy from the device and refuse writes
+
+PTP/gphoto2 and AFC endpoints now share the phone transfer path with MTP but
+with transport-aware rules. `backend/gvfs_devices.go` treats MTP and AFC
+house-arrest (`afc:host=...,port=3`) mounts as containers of storage roots,
+while gphoto2 and ordinary AFC mounts expose the mount itself as the storage
+root. `backend/gvfs_phone_path.go` classifies root and nested paths for both
+shapes, so permanent delete keeps refusing the mount or storage root.
+
+Writing to PTP or AFC storage is refused before any mutating call with the
+pinned `unsupported` code and `msgPhoneWriteUnsupported` message. The guard
+covers Copy and Move destinations, Create New, rename and renameAll, Link,
+Set Permissions, text save, archive extract/compress, shrink and Trash
+restore through `openDestinationFolder`, git mutations through `gitReady`,
+and job plans through `jobPlaceWhy`. Trash already refused phone storage.
+Copy and Move from PTP/AFC to local storage verify the bytes and complete tree
+as before. Because GVfs PTP rename is download plus upload plus delete and
+AFC no-replace rename semantics are unproven, a PTP/AFC Move retires its
+source with guarded in-place deletion after publication verification instead
+of a device-side rename. This is explicitly non-atomic and the UI reports a
+partial move if cleanup stops. PTP/AFC sources report synthetic or
+transport-dependent permissions, so local copies skip `copyMetadata` and use
+private `0600` file and `0700` folder defaults.
+
+`backend/gvfs_devices.go` and `backend/gvfs_volumes.go` now read friendly
+phone display names from top-level `Mount(N): Name -> uri` lines of
+`gio mount -li` for `mtp`, `gphoto2` and `afc`, keep a bounded validated
+cache, and fall back to the decoded mount spec, so a PTP row shows the device
+name instead of a percent-encoded USB address. PTP mounts expose synthetic
+`store_*` roots below the mount; `backend/gvfs_phone_path.go` treats those as
+storage roots too, so Copy, Move and permanent deletion refuse the mount and
+`store_*` roots while items inside them still work.
+
+`backend/phone_ptp_afc_test.go` covers mount-root path classification,
+gphoto2/ordinary AFC/AFC house-arrest Copy and Move from device, changed
+source preservation, refusal to copy or move the mount root or PTP store
+root, write refusals for every guarded command, and permanent deletion with
+root protection. `backend/gvfs_devices_test.go` covers scheme-aware device
+rows, `gvfsPhoneHasStorageDirs` and friendly mount labels.
+`backend/errors_test.go` pins the new message. Final backend Go tests
+(`-count=1`, pinned flags, umask 022, 49.002s), focused `-race`
+phone/GVFS/delete tests (2.945s), `go vet`, updater Go tests and vet, and all
+44 Node tests passed.
+
+Live PTP verification, 2026-12-27: a realme RMX3636 switched to Picture
+transfer mode exposed one `gphoto2` device row (`RMX3636`, 223.9G) across
+`store_00010001` and `store_00020001`, and browsing and refresh worked. In
+the installed package, Copy and Move of test images to the computer matched
+SHA-256 with private `0600` modes, confirmed permanent delete removed one
+image, and the phone kept only the copy source with no hidden stage. Copy and
+Move to PTP, Create New file/folder/document, rename, renameAll, Link, Set
+Permissions, text save, compress and git add were refused with
+`msgPhoneWriteUnsupported`, and deleting or moving the mount or `store_*`
+root was refused with no device changes. No iPhone/iPad was available, so
+AFC remains fixture-only and real AFC hardware, write support, metadata
+preservation and atomic moves remain deferred in
+[docs/phone-transfer-plan.md](docs/phone-transfer-plan.md#ptp-and-afc-coverage-2026-12-27).
+Committed locally as `a5080ef` on `rebase/on-ryoku-dev-unstable-dev`; nothing
+was pushed.
+
+### 2026-12-27, microSD storage uses the same verified phone path
+
+A second mounted phone storage root such as `SD card` needs no separate
+write path. `backend/phone_storage.go` treats every validated storage root
+under the MTP mount as its own phone storage, with its own per-root size,
+and the phone transfer, delete, gate and containment checks already use
+that storage root. GVfs reports each root's own capacity through MTP.
+
+`backend/phone_transfer_test.go` now covers copying between internal
+storage and the SD card root and moving back from the SD card.
+`backend/phone_delete_test.go` covers permanent deletion of an SD-card file
+and nested folder while refusing deletion of the SD card root itself.
+`tests/DeviceGvfs.qml` requires the SD card row to show a size, SD-card
+paths to count as phone storage, and cross-storage requests to count as
+phone work.
+
+Full backend Go tests (`-count=1`, pinned flags, umask 022), focused
+`-race` phone tests, `go vet`, all 44 Node test files and
+`tests/device-gvfs.sh` passed. On the connected realme RMX3636 with the
+microSD card mounted, the installed package
+`/nix/store/4gcf1vjqxd6wp6zx4k7l27grnid17plz-ryofiles-0.36.1` listed
+Internal shared storage at 223.9G and SD card at 29.1G. A disposable wire
+matrix against the installed backend passed all 22 cases: Copy and Move
+of files, empty files and folders between the desktop and the SD card,
+Copy and Move across internal storage and the SD card in both directions,
+Keep Both on the SD card, permanent deletion of a card file and folder,
+and refusal to delete the SD card root. Copy, Move, source retention,
+metadata notices, SHA-256 checks and stage cleanup matched; one pre-existing
+hidden phone folder from 25 December was left untouched. A visible installed
+window on native Wayland passed four transfer cases and a 3-item permanent
+delete through the phone-storage confirmation dialog, with distinct row
+sizes and matching source and destination snapshots. No test leftovers
+remained. Evidence is in `/tmp/opencode/ryofiles-sd-qa/`.
+
+### 2026-12-27, very large phone transfers stream, pause and show verification
+
+Copies now use one pooled 1 MiB buffer per active copy instead of a fresh
+32 KiB buffer per file. Every chunk still checks cancellation and pause, and
+byte totals stay 64-bit through the backend and safe integers in the window,
+including values past 4 GiB. Single regular-file copies set their total from
+the pinned source stamp instead of a background directory walk that would
+touch MTP again; directory copies keep the background measurement.
+
+Phone read-back verification now reports an optional `phase: "verifying"`
+progress event and the job's pause-aware context. Post-publication
+verification and move source retirement use that context: Stop is still
+refused after publication because the `committing` flag blocks cancel, while
+Pause holds the read-back and the work row can say **Verifying**. Source
+cleanup uses `context.WithoutCancel` so a late cancellation cannot interrupt
+it and leave a duplicate; shutdown releases a paused gate so committed
+cleanup can finish. Protocol 10 raises both sides for the optional phase;
+unknown phases are ignored by the window.
+
+`backend/large_payload_test.go` covers 1 MiB streaming, a synthetic count
+past 4 GiB, pausing one large file, known single-file totals, verifying phase
+events, pause during phone publication verification and pause during phone
+move source cleanup. `quickshell/lib/files.test.mjs`,
+`progress.test.mjs` and `protocol.test.mjs` cover GB/TB formatting, progress
+past 4 GiB, phase parsing and protocol 10. Full backend Go tests
+(`-count=1`), focused `-race` tests and `go vet`, all 44 Node test files,
+`tests/pause.sh` and `tests/device-gvfs.sh` passed. The rebuilt package at
+`/nix/store/4gcf1vjqxd6wp6zx4k7l27grnid17plz-ryofiles-0.36.1` matches
+`quickshell/` and passed a live installed-window run on the realme RMX3636
+with disposable 64 MiB files: copy to phone took 14.98 s with Pause during
+Verifying and a phone metadata notice; copy from phone took 6.45 s with Pause
+holding bytes steady; move from phone took 15.43 s with Pause during
+Verifying and an empty source folder. All SHA-256 checks matched and no
+hidden stages remained. Evidence is in `/tmp/opencode/ryofiles-large-qa/`.
+
+### 2026-12-27, phone transfers share one MTP session
+
+Phone transfers now take the serialized phone gate immediately after path
+expansion when either endpoint is lexically inside an MTP mount, before
+source existence, destination and symlink checks can touch GVfs. A later
+post-resolution check still covers endpoints that reach MTP through a
+symlink, and every return path releases the gate once. The single-item
+verification, staging, no-replace publication, tree checks, source
+retirement and recovery rules are unchanged.
+
+The window counts active batches whose source or target is on a phone volume.
+While any is active, device scans from the two-second poll, the 80 ms
+monitor-event timer and manual refresh wait until the last batch ends, and a
+pending live-folder refresh waits instead of listing the slow phone folder
+again. Phone batches run one request at a time. The deferred device scan and
+live refresh run after completion. This adds no path authority, relaxes no
+check, and introduces no network or shell use.
+
+`backend/phone_transfer_test.go` holds the phone gate before both a phone
+source and a phone destination and proves both transfers wait before path
+checks and then fail honestly after release. `tests/DeviceGvfs.qml` checks
+phone source and destination detection, deferred device scans and deferred
+live refresh during a marked phone operation, plus their automatic
+resumption. Backend Go tests (`-count=1`, focused race tests, `go vet`),
+Node `quickshell/lib/operations.test.mjs`, and focused QML suites
+(`device-gvfs`, `device-polling-overlap`, `live-refresh`, `pause`, `conflict`)
+passed. The rebuilt Nix package at
+`/nix/store/g8sbkbav46mdmg0fbb09wivm7zxdfx7s-ryofiles-0.36.1` matches
+`quickshell/` and passed the full 12-case visible installed-window matrix on
+the realme RMX3636. The 72-file paste dropped from 338 seconds to 44.25
+seconds (about 0.61 seconds per file), the 72-file return copy took 3.04
+seconds, and every source and destination structure and SHA-256 check passed
+with no new hidden stage. Evidence is in `/tmp/opencode/ryofiles-speed-qa/`.
+
+### 2026-12-27, phone storage transfers follow a verified MTP policy (OB-038, OB-039)
+
+Transfers touching a local GVfs MTP storage no longer apply POSIX metadata
+blindly or retire a move source on a bare rename result. Ordinary filesystems
+keep the strict POSIX path. A phone endpoint is recognized from the owner-only
+GVfs root, the mounted storage identity and the MTP scheme. Phone operations
+are serialized so a queued transfer or delete can still be cancelled.
+
+When copying to MTP storage, Ryofiles stages under an app-owned sibling name,
+uses the phone's projected `0600`/`0700` defaults and dates, skips redundant
+`chmod` and attribute writes that the transport rejects, and reports metadata
+differences once per action. A source needing executable bits, restrictive
+modes, ACLs or extra attributes requires explicit **Copy File Contents**
+confirmation; a Move refuses and keeps the source. Symbolic links are refused.
+Replace is not offered on phone storage because it has no verified Trash; Skip
+and Keep Both remain. The UI offers no Undo entry for phone arrivals and
+keeps the clipboard when a transfer fails.
+[GVfs FUSE mode handling](https://github.com/GNOME/gvfs/blob/1.60.3/client/gvfsfusedaemon.c#L2154-L2172)
+[GIO copy flags](https://docs.gtk.org/gio/flags.FileCopyFlags.html)
+
+Every published file is reopened and verified by byte count and SHA-256 after
+the write and close, with the complete tree checked for names and empty
+directories before a no-replace publish. Before removing any Move source,
+Ryofiles verifies both trees and the pinned object identity. A GVfs MTP root
+timestamp change after the app's own staging rename is accepted only after
+that full independent verification; descendants and bytes are rechecked before
+each unlink. If cleanup cannot finish, Ryofiles tries to restore the public
+name without overwriting a new item, reports a partial result with the
+verified recovery path when one remains, and never claims the source was
+removed. Hidden staging directories are cleaned on success.
+
+Protocol 9 adds the `phone_copy_metadata` reply and structured partial
+transfer results. Older helpers keep their previous refusal and the window
+shows the existing update notice where a new command is unavailable.
+`backend/phone_transfer_test.go` covers endpoint policy, metadata consent,
+damaged stages, writable-stage cleanup, disconnected destinations, changed
+trees and rename-time root updates, refused Replace and links, and cancelled
+waits. `backend/errors_test.go`, `backend/conflict_test.go` and
+`backend/transfer_hardlink_test.go` cover protocol and transfer regressions;
+QML protocol tests cover the new fields and dialog. Installed-build live
+verification with the realme RMX3636 and package
+`1dgxpf4laybwky29mfhga9x0cflg8sdi` passed all 12 visible-window cases, including
+72-file paste and return copy, nested moves both ways, Keep Both, contents-only
+Cancel/Confirm and attribute-move refusal; all source and destination bytes
+matched, no new hidden stages remained, and disposable fixtures were removed.
+The 72-file paste took 338 seconds, so reducing repeated MTP verification round
+trips is a follow-up performance change. Details are in
+[docs/phone-transfer-plan.md](docs/phone-transfer-plan.md).
+
+### 2026-12-26, asking from the window
+
+The window can ask Oni Helper about what it shows (`jobAsk`, `ask context`) and
+hears of the plans that come of it. No change is made without the same yes as
+before; Redo in the window (`jobAgain`) is that yes, and only for the very files
+the job was planned with.
+
+- The snapshot of folder and choice lies only in `$XDG_RUNTIME_DIR/ryofiles`
+  (0700), written beside and renamed, 0600, and is removed when the
+  window closes. One a killed window left goes at a later start, after a day.
+- The window's token is no secret and gives no right. The token a window reports
+  to `ask context` must look like one before it names a file.
+- `jobView`, `jobUndo` and `jobAgain` answer only for plans with this window's
+  token. No event and no view comes from a file that does not read as a plan. A
+  view names nothing outside the plan's folder.
+- `oni-helper`, `ryoku-shell` and `qs` get fixed argument lists and time limits.
+  The context goes on stdin and stays under 64 KB.
+
+- Error answers of the tools name places as `~/x`, without the account's name
+  (`nameless`), like every other answer.
+
+Verified: `go test ./...` in `backend/` (`job_window_test.go`, with a fake
+`oni-helper`, `ryoku-shell` and `qs`), `tests/jobs.py`, `tests/jobs-killed.py`.
+
 ### 2026-12-01, small stills decode in process under fixed caps
 
 PNG, JPEG, GIF, BMP and static WebP that fit the caps now decode in the
@@ -1012,7 +1248,7 @@ unchanged.
 only against gio's own help text, whose `--list` documents one merged trash
 with original locations; how GLib treats a planted symlink inside a mount
 trash while emptying stays UNVERIFIED (existing residual below). The
-shared `$mount/.Trash/$uid` form of the spec is not enumerated; PENDING
+shared `$mount/.Trash/$uid` form of the spec is not enumerated (it is since 2026-12-26); PENDING
 VERIFICATION that gio, the only writer this app relies on, writes only
 `.Trash-$uid`.
 
@@ -1806,6 +2042,1534 @@ The latter used a disposable local remote to verify branch selection, version
 validation and that the helper never pushed to either protected branch.
 The updater still accepts numeric pre-releases. A separate stable update
 channel is needed before stable promotion.
+
+### 2026-12-22, data loss in moves, replace, names and eject
+
+A full scan of the backend found four ways to lose data without an attacker:
+
+- a move across filesystems deleted the source tree by path after the copy,
+  including files written there meanwhile. It now removes only entries whose
+  size and time still match what it copied, after a `syncfs`.
+- Replace could trash a folder that contained the source of the same move.
+- a name with invalid bytes arrives from JSON as U+FFFD and could match
+  another file. Paths holding U+FFFD are refused.
+- eject checked the partition, not the drive, so it could power off the drive
+  that holds `/`.
+
+The request limit is now 4 MiB and 16384 clipboard paths, still bounded, so a
+large selection is not refused. `backend/dataloss_test.go` covers each one and
+was seen to fail without its fix. The updater also refuses an install root
+whose folder name does not start with `ryofiles`, since the swap replaces the
+whole folder.
+
+### 2026-12-22, a folder from the command line
+
+`ryoku-ryofiles-lock` takes one path after `--` and makes it absolute. The
+first launch reads it from `RYOFILES_OPEN`, a later one receives it over
+Quickshell's per-user socket. The app only accepts an absolute path and only
+lists or selects it, through the same backend checks as a typed path. It never
+opens a file. `tests/open-folder.sh` covers both ways in.
+
+### 2026-12-23, the text reader and larger previews
+
+`readText` returns the content of a file to QML for the first time, so it is
+held to these rules:
+
+- The path goes through the same checks as every command. The file is opened
+  without blocking and must be a regular file, so a pipe or a device never
+  hangs the backend. At most 1 MiB, 20,000 lines and 2,000 characters a line
+  are read, and the request can be cancelled.
+- Bytes that are not text are refused. Control and bidirectional marks become
+  U+FFFD, so a file cannot reorder what its reader sees.
+- Highlighting is a linear lexer in Go with no regular expressions and no
+  subprocess. `FuzzHighlightKeepsTheText` proves the pieces always join back
+  to the text (983,298 runs), and hostile input stays under the test's limit.
+- QML escapes every piece before it becomes rich text (`lib/reader.js`), so a
+  file cannot bring markup of its own. Only the palette and the desktop's own
+  font reach the markup.
+- A link opens only when clicked, and only `http` and `https`. Nothing is
+  fetched. A picture in a page is a local file under the same path rules and
+  goes through the thumbnail sandbox like any other.
+- No content is logged or stored.
+
+Previews may now be up to 1024 pixels (512 before). They come from the same
+decoders under the same caps. Verified with `go test ./...`,
+`node quickshell/lib/reader.test.mjs` and `tests/preview-pane.sh`.
+
+### 2026-12-23, a look into a folder for its icon
+
+New backend command `peekFolder`: one path in; the number of visible entries
+and the paths of the first three pictures out. It reads names only, at most
+513 of them, and opens no file in the folder.
+
+- The folder is opened with `O_NOFOLLOW` and refused when it is a link, not a
+  folder, or on another file system than its parent, so drawing an icon cannot
+  mount an automount point or wake a network share.
+- The pictures it names go through the existing thumbnail command and its
+  sandbox. The reply is validated in `protocol.js`: absolute paths, three at
+  most. A failure draws a plain folder and says nothing.
+- Text tiles use the existing `readText`, 24 lines, asked only for tiles near
+  the screen.
+
+Verified with `go test -run TestPeekFolder ./...` (links, files, `/proc`, a
+missing path, a folder past the limit) and `protocol.test.mjs`.
+
+### 2026-12-23, shapes of pictures and what Home says
+
+Two new backend commands, both read-only.
+
+`shapes`: at most 256 paths in, their width and height out, so rows of pictures
+can be laid out before any is decoded.
+
+- Each path goes through the same checks as every command. Files open without
+  blocking and must be regular, so a pipe with a picture's name cannot hold
+  the reply up.
+- Only Go's own header readers see the bytes, behind the signature check and
+  `safeDecode`, and at most 1 MiB of a file. No C decoder runs and no pixel is
+  decoded. A file nobody can read is 0 by 0 and keeps a plain shape.
+
+`overview`: one folder in; the size and free space of its disk out, with the
+count and size of what has not changed there for 30 days.
+
+- It reads names, sizes and dates of at most 4096 entries, opens no file and
+  enters no folder. Hidden names are left out. It also names the six entries
+  that changed last and the eight largest old files, as path, kind and number.
+- Home shows the paths through the existing thumbnail command and its sandbox.
+  What fills the disk comes from the existing `folderSize`, one folder at a
+  time and at most every ten minutes.
+- Home keeps one new setting on this computer, the last folder and file that
+  were open (`leftOff` in `view.json`), beside the session that already holds
+  them. Nothing is sent anywhere.
+
+What is typed in the find bar is read by plain rules in `lib/ask.js`. It is
+never run, and only becomes the fields the search command already checks.
+
+Replies are validated in `protocol.js`. A failure of either command, or of
+`peekFolder`, draws something plain and puts nothing in the notice. Verified
+with `go test -run 'Shapes|Overview' ./...`, `protocol.test.mjs` and
+`tests/home.sh`.
+
+### 2026-12-23, pictures for the whole window, folder cards and the protocol's age
+
+An opened picture was a preview of 1024 pixels at the most. `thumbnail` now
+takes sizes up to 4096 for a picture that fills the window. The path of the
+bytes has not changed: Go decodes a still that fits its caps, everything else
+runs in the bwrap sandbox, and Qt only loads a PNG that Go has checked.
+
+- Nothing is made larger than the source, so a small file cannot ask for a
+  large result.
+- Results over 1024 pixels lie in a cache area of their own, `view`, private
+  like the others, with 64 entries and 256 MiB. One PNG there may be 48 MiB
+  (4 MiB for tiles). The sandbox's file limit is twice the cap that applies.
+  Memory, time and process limits are as before.
+- Clearing the cache and changing a file clear that area too.
+
+`peekFolder` returns up to three entries of any kind, as a path and a kind from
+the fixed list, where it returned pictures only. It still reads names alone, at
+most 513, behind the same `O_NOFOLLOW` and file system checks. The window reads
+the first lines of a text file through `readText`, and only once the pointer is
+on its folder. `protocol.js` checks each card. After the first 512 entries it
+counts the names of up to 9,488 more, so a card says 900 and not "512+"; those
+names are not kept and no file is asked about.
+
+A search that asks only for a date leaves out folders that tools fill: known
+names such as `node_modules`, and any that holds a `CACHEDIR.TAG`. The mark is
+looked up with `lstat` and never opened.
+
+`ping` answers with the number of the protocol. The window asks it before
+anything else, so new window files never talk to a process that is older than
+they are: it is started anew once, and if it stays old the window says so.
+
+Verified with `go test -run 'View|Reduced|PeekFolder' ./...`,
+`protocol.test.mjs`, `tests/old-backend.sh` and `tests/layout.sh`.
+
+### 2026-12-23, a drag through a change of the list
+
+Any new list of the open folder ended a drag, so a folder that something was
+writing to could not be dragged from. A watched change now waits until the drag,
+the drop menu or the selection box is done. A list that still arrives ends the
+drag only if a dragged path is gone from it. The rest is as it was: the paths
+come from this window's own selection, the choice in the drop menu compares them
+with the selection once more, moves need Move Here, and drags out offer copies.
+
+Verified with `tests/file-gestures.sh`, which changes the folder in mid-drag.
+
+### 2026-12-23, drops without a question, and covered secrets
+
+A drop inside the window on the same disk now moves at once. The rule that made
+it ask was there because a move could lose files; since then a move never
+replaces anything without the conflict question, and Undo puts it back. Before
+it runs, the backend tells the disk of every dragged path and of the folder
+(`stat` replies carry `disk`). Anything else asks as before: another disk, an
+error in one of the stats, Alt held, and every drop that comes from another app.
+
+A preview can be seen by whoever looks at the screen, or by a shared one.
+`readText` now answers the form `secret`, without a single word of the file, for
+key files, `.env` files, VPN profiles, credential stores and settings that hold
+a password or a token (`backend/secret.go`). Only a request with the mode
+`reveal`, which the button in the large view sends, gets the words. This hides
+words from a glance. It is not a protection against a program of the same user.
+
+Verified with `TestSecretsStayCovered`, `lib/drop.test.mjs` and
+`tests/file-gestures.sh`.
+
+### 2026-12-23, saving a text
+
+The backend can now write into a file of the reader: `saveText`, sent only by
+the save key and button of the drawer. `editText` gives the words together with
+a stamp (inode, size, time of the last change). `saveText` writes only
+if the file still has that stamp. Otherwise it answers `changed`, and only the
+reader's own choice sends the mode `force`.
+
+- Regular files only, opened without following a link swap, at most 480 KiB.
+  A text with a NUL byte, broken UTF-8, mixed line ends or a very long line is
+  refused, because it would not come back byte for byte.
+- The new text goes to a private temporary file beside the old one, is flushed,
+  gets the old mode and takes its place by a rename. A file with several names,
+  extended attributes or another owner, or in a folder that cannot be written,
+  is written in place, since a rename would lose those.
+- A covered file (above) needs `reveal` for `editText` as well. `inkText` colours
+  the words it is sent and touches no file.
+- Nothing of the text goes into a log, a message or the session file.
+
+Verified with `edit_test.go` and `tests/text-editor.sh`, which compares the files
+on disk byte for byte.
+
+### 2026-12-23, archives
+
+`listArchive` and `extract` read archives with libarchive's `bsdtar` and `bsdcat`,
+C code on hostile bytes, so both run only in the decoder sandbox (hard rules 4
+and 5): pinned binaries, no network, a cleared environment and the archive as
+the one input. The listing has no place to write at all.
+
+- `extract` can write into one place: a new folder `.ryofiles-<random>`, mode
+  0700, beside where the result goes. Only a whole result is renamed out of it,
+  without replacing anything, and the folder is removed in every other case.
+  Owners, setuid bits, ACLs, extended attributes and file flags of the archive
+  are not taken over. Names with `..` and paths through links are refused by
+  `bsdtar`, and there is nothing else in the sandbox they could reach.
+- The unpacker gets its own limits (`sandboxLimits`) and a few more system calls,
+  all of them about names and modes of files (`unpackSyscalls`). The thumbnail
+  decoders keep the list they had.
+- An archive that unpacks to far more than it is stops before it fills the disk:
+  256 MiB, or a fiftieth of a small disk, always stay free.
+- A password goes to the tool's standard input, never into an argument, a log, a
+  message, the session or the undo history. A redo asks for it again.
+- `compress` is Go's own zip and tar on the reader's files. Links stay links, and
+  a tar holds no user or group names.
+
+Verified with `archive_test.go` (round trip, `..` and links that lead out,
+folders nobody may write in, locked and broken archives, a stop halfway, names
+that are taken) and `tests/archive.sh`.
+
+### 2026-12-23, git
+
+A repository can name programs in its own files: hooks, filters, a diff or a
+file watcher, a signing tool. Looking into a downloaded folder must start none of
+them, and the backend must stay without a network.
+
+- What the window asks by itself (`gitStatus`, `gitDiff`) runs the pinned `git`
+  in the sandbox: no network, a cleared environment, the repository and its git
+  folder read-only, a limit on time and memory. The settings of the system and
+  of the reader are left out, but for the ones about line ends and the list of
+  ignored files. If the sandbox is missing there is no git, never one without.
+- A repository of another user is not opened, as git itself has it, and neither
+  is `/`. Every name from the window must lie inside the repository, and git
+  takes it as a name, never as a pattern (`GIT_LITERAL_PATHSPECS`).
+- `gitAdd`, `gitDrop`, `gitCommit` and `gitUncommit` write, as the reader, and only
+  after a click. Before, the backend looks for all the programs the repository
+  would start and answers with their names and nothing done. The window asks, for
+  each repository once, and only then sends the mode `trust`. Transport is off
+  there too (`GIT_ALLOW_PROTOCOL=none`), and git never asks for a password.
+- Names and words go to git's standard input, not into arguments. The words of a
+  check that refused are bounded, plain text, and no error message of ours.
+- Lines of a difference go through the same cleaning as the text reader, so
+  marks that turn the order of the words around are visible signs.
+- `gitUncommit` moves only the branch, and only if the named commit is still the
+  last one and no remote branch holds it. Files are never touched.
+- One more folder is watched: the one git keeps its state in.
+
+Verified with `git_test.go` (`TestGitRunsNothingUnasked` plants a hook, a filter,
+a file watcher and a diff tool, and none of them runs; names that lead out;
+linked work trees) and `tests/git.sh`.
+
+### 2026-12-23, the shelf
+
+- The shelf is a list of paths in the settings file, at most 500, each checked
+  like a pinned place when it is read. It opens and copies nothing by itself.
+- A move may now act on files that are not chosen in the open folder: only on
+  those that lie on the shelf. A drag of anything else still has to match the
+  selection. The backend checks every path again and never overwrites.
+- `stat` says of a plain file what the listing would (`type`), by its name alone.
+
+Verified with `shelf.test.mjs` and `tests/shelf.sh`.
+
+### 2026-12-23, a second folder
+
+- `watchBeside` keeps one more inotify watch, with the same checks as
+  `watchDir`; an empty path ends it. No other command is new.
+- A move may act on what is chosen in the second folder. The dropped paths must
+  be exactly that choice, or the one of the open folder.
+
+Verified with `TestServeWatchesTwoFolders` and `tests/beside.sh`.
+
+### 2026-12-23, many new names
+
+- `renameAll` takes up to 16384 paths and as many names. Every name passes the
+  check a single rename has, so it cannot lead out of its folder. The folders
+  are opened first, without following a link, and each step is a rename on that
+  handle that never replaces a file.
+- A name one item gives up may go to another. In a ring one item waits under a
+  hidden random name. When a step fails the ones before it are undone; if that
+  fails too, the message says that the folder has to be looked at.
+- The pattern to find is a regular expression of the reader's own, run in the
+  window over names only.
+
+Verified with `TestRenameAll`, `TestRenameAllIsAllOrNothing`, `names.test.mjs`
+and `tests/names.sh`.
+
+### 2026-12-23, what fills a folder
+
+- `space` and `copies` only read. Both walk down from one folder, follow no link
+  and stay off other mounts. `space` asks for sizes and opens no file. `copies`
+  opens files of 1 MiB and more that have the same length, without following a
+  link, only if they are plain files, and hashes them with SHA-256 in memory. No
+  hash is kept or shown.
+- Both can be cancelled, and are when the drawer closes. They tell at most 200
+  parts, 60 large files and 200 groups of copies.
+- Taking a file away from there is the ordinary move to the Trash.
+
+Verified with `TestSpace*`, `TestCopies*`, `protocol.test.mjs` and
+`tests/space.sh`.
+
+### 2026-12-23, branches, a file inside an archive, files under another name
+
+- `gitBranches` reads the names of the branches in the sandbox, like `gitStatus`.
+- `gitSwitch` and `gitBranch` run `git switch` as the reader, after a click. They
+  look for the programs of the repository first, as a commit does; the hook
+  `post-checkout` and the `smudge` side of a filter are among them now. A name may
+  not begin with `-`, is at most 200 bytes and has to pass `git check-ref-format`.
+  Submodules are left alone, no option that throws changes away is ever passed,
+  and a branch that is only known from a server is made from what is already
+  here: nothing is fetched.
+- `lookInto` takes one file out of an archive through the same sandbox and limits
+  as `extract`, into `ryofiles/looks/<random>/` in the cache, mode 0700. Only a
+  plain file is handed on, never a link, and it gets the mode 0400. The folder is
+  locked (`flock`) while its backend runs. It is removed when the window closes,
+  and one that a killed window left is removed by the next start.
+- A password for that takes the way it has for `extract`.
+- `alike` takes the paths of files the window compares and reads only plain files
+  of the same length, without following a link. It tells which are the same and
+  shows no hash.
+- `space` counts a part of the same disk mounted elsewhere (a btrfs home) in, but
+  no snapshots and nothing twice. It still stays
+  off other disks and off what is no real disk.
+
+Verified with `TestGitBranches`, `TestLookInto`, `TestAlikeAmong`, `TestOtherDisks`,
+`tests/git.sh`, `tests/archive.sh` and `tests/beside.sh`.
+
+### 2026-12-24, kept searches and workspaces
+
+- `kept.json` beside the settings holds what the reader keeps under a name: at
+  most 1 MiB, at most 60 of a kind. It is read as far as it goes: a broken file,
+  a wrong shape or a name that is not text is nothing, never an error and never
+  a command. Kept words are shown as text only. A file that says more than was
+  understood, damaged or from a newer window, is copied to `kept.json.old` before
+  the first change is written over it.
+- A kept search is read back through one tolerant function: the line, the names
+  and the filters are cut to fixed lengths, a folder has to be an absolute path,
+  and a scope that is not known is "here". Its folder is asked with `stat` before
+  it is used, and when it is gone the window says so and does nothing else.
+- A kept workspace is read back through the same path checks as the session file
+  and the shelf (absolute, no NUL, at most 500 paths). Folders that are gone are
+  left out and counted, never made, and the open window is not touched when none
+  is left. Opening one runs no search and no command; no backend command is new.
+
+Verified with `kept.test.mjs`, `search.test.mjs`, `session.test.mjs` and
+`tests/kept.sh`.
+
+### 2026-12-24, pausing running work
+
+- `pause` and `resume` name a running or waiting job by the `cancelId` it was
+  sent with, like `cancel`. Only copy, move, extract and compress say yes; any
+  other job answers no and is left alone. A paused job gives up its place in the
+  long pool and waits for one again when it goes on, so paused work never holds
+  up other work.
+- Extract runs `bsdtar` in the sandbox. To stop it, SIGSTOP and SIGCONT go to
+  the process groups led by descendants of the sandbox launcher we started,
+  found by reading `/proc`. The group of the backend itself is never signalled,
+  and nothing is signalled once the launcher has been reaped, so a reused pid
+  cannot be hit. No command or path is built from a name.
+- Stop of a paused job always gets through, ends the stopped tool and removes
+  what was half written. A paused move across disks removes nothing at the
+  source before every copy is done. When the window is gone (stdin ends), paused
+  jobs end as if stopped. A job paused before its first step has not moved the file
+  it replaces to the Trash yet. Known limit: a backend that is killed (SIGKILL, power
+  cut) while it unpacks leaves its hidden `.ryofiles-*` folder behind. It is not
+  swept later, since a name is no proof of whose folder it is.
+- A window beside an older backend gets `unknown_command` for its first `pause`
+  and hides the button; no error is shown.
+
+Verified with `TestPauseHoldsACopy`, `TestPausedCopyCancelsClean`,
+`TestPausedMoveAcrossDrivesKeepsTheOriginal`, `TestPauseFreezesTheSandboxedTool`,
+`TestPausedJobEndsWhenTheWindowIsGone`, `protocol.test.mjs`, `tests/pause.sh`
+and `tests/old-backend.sh`.
+
+### 2026-12-24, recipes and pictures made smaller
+
+- A recipe is a few steps kept in `kept.json`, a file anybody may write. It is
+  read back by `recipe.js`, which drops a step that is not understood, a path
+  without a leading `/` or with `..`, a name with a slash or a control sign and
+  a number outside its limits. There is no step that runs a program. Every step
+  is an operation the window had already: rename, copy, move, compress, extract,
+  trash and a new one, `shrink`. A recipe asks for `keep-both` when a name is
+  taken, never `replace`, moves only on one disk and ends at the first step that
+  fails. What it did is one entry in the history, and one Undo runs it backwards.
+- `shrink` (apiVersion 5) takes `path`, `longest` (16 to 8192) and `quality`
+  (40 to 95) and makes a smaller copy beside the picture, never over anything. The
+  picture is opened without following a link and has to be a plain file of at most
+  64 MiB and 64 megapixels, of a type its magic bytes agree with. A still that fits
+  the preview caps (2 megapixels, 1 for JPEG) is decoded in process by Go's own
+  decoders; any other goes to the same ffmpeg sandbox the previews use, asked for
+  the size it is to get and never more than 4096, and what comes back is a PNG that
+  Go checks and decodes in full. If the sandbox cannot start the picture is refused,
+  never decoded without it. The copy holds only pixels, no EXIF, place or colour
+  profile. It is written under a hidden random name in the same folder, synced, and
+  put in place with a rename that cannot replace; a stop or a failure removes it.
+  It has the access and the date of the first picture, as a copy has. The folder may
+  be reached through a link; it is resolved once and then opened without following
+  any. A JPEG without its end mark is refused, since the decoder would fill in the
+  lost part with grey and call it done.
+- `copy` and `move` without a conflict choice take `name` as well, checked like the
+  name of a rename: the item lands under it or is refused. Undo uses it to give a
+  file the name back that it lost where its own was taken.
+- New words on the wire, all fixed: a size or a quality out of range, a picture that
+  is too large, and a type that cannot be made smaller.
+
+Verified with `TestShrink*`, `recipe.test.mjs`, `history.test.mjs`,
+`protocol.test.mjs` and `tests/recipe.sh`.
+
+### 2026-12-24, after the test users
+
+- The name that `copy` and `move` take for an undo may be one a rename would refuse,
+  such as a blank or `a\b.txt`, since the file had it before. It still has to stay in
+  the folder: not empty, not `.` or `..`, no slash, no NUL, at most 255 bytes, and only
+  where nothing is replaced.
+- `no_folder` is a new error code of `listDir` for a folder that does not exist. It says
+  nothing that `not found` did not say. The window then lists the nearest folder above.
+- The settings of the window moved from `view.ini` to `view.json` in the same folder,
+  written whole through a file beside it. The old file is read once and stays.
+
+Verified with `conflict_test.go`, `ob009_test.go`, `tests/live-refresh.sh` and
+`tests/disk.sh`.
+
+### 2026-12-25, Office documents in search
+
+- `backend/model.go` maps Office document extensions (`.doc`, `.docx`, `.xls`,
+  `.xlsx`, `.ppt`, `.pptx`, `.odt`, `.ods`, `.odp`, `.rtf`) to `KindDocument`
+  in `kindByExtension`, so `search` with `filterType: "document"` includes
+  created Word and Excel files alongside PDFs. `decoderFor` in
+  `backend/thumbnails.go` stays restricted to `.pdf` (`pdftoppm`) and
+  media/still extensions, so Office extensions never reach
+  `sourceMatchesDecoder` or `pdftoppm` even when carrying PDF magic bytes.
+- `Prefetch.eligible(kind, nameOrPath)` in `quickshell/lib/prefetch.js` gates
+  document thumbnail requests on `.pdf`, and the fork's thumbnail call sites
+  pass each entry's name or path. `iconFor(kind, name)` and
+  `glyphFor(kind, name)` in `quickshell/lib/files.js` give Office document,
+  spreadsheet and presentation entries distinct icons and glyphs separate from
+  `application-pdf`. No new path authority, decoder or network code is added.
+
+Verified with backend tests, race tests, vet, updater tests, all Node tests,
+`tests/search.sh` with a pinned fake `pdftoppm` that must never see Office
+files, and offscreen plus native private Wayland checks in the fork styles.
+### 2026-12-26, file jobs
+
+A model may now ask for changes through `ryofiles --ask mcp`. It gets read-only
+tools only: a tool looks or keeps a plan (0600, `$XDG_STATE_HOME/ryofiles/jobs`),
+and `ask apply` is run by the person's yes, once, within 15 minutes, after every
+file is checked again. Plans stay below the home folder and the person's drives,
+out of the Trash and hidden files, never rename, move or trash a standard folder
+or a folder that holds a mounted drive, never write over a name and never delete.
+The large selection is read only from a file of the person's own below
+`$XDG_RUNTIME_DIR/ryofiles/`. File names reach the model as data; a tool never
+reads out what a file says. Proof: `go test -count=1 -run 'Job|Rename|Ask' ./...`.
+A job is locked while it runs, also by the `gio` it started, so an undo right after a
+crash waits for the Trash to settle. Still trusted: any process of the same user can
+run `ask apply` itself.
+
+### 2026-12-26, smaller copies
+
+`files_smaller` makes copies small enough to send. The decoders and encoders
+are the sandbox's as before: no network, one input file, one folder to write
+in, the same seccomp lists. Two limits are longer for this job alone: 4 GiB of
+address space, since libx264 does not start in 1 GiB, and 8 hours of CPU,
+since a long film takes that. The output file cap is the size asked for plus
+1 GiB for the notes of a first pass. A run stops when its job is cancelled.
+
+Ghostscript (`/usr/bin/gs`) is a new pinned tool, used only here, for PDFs.
+It reads untrusted files with a large parser that has had escapes before, so
+it runs only in that sandbox, with `-dSAFER`. It is not a dependency: without
+it, and in the Nix build, PDFs are not made smaller. The FHS sandbox also
+binds `/etc/ghostscript` read only.
+
+### 2026-12-26, files_find reads documents
+
+`files_find` (`backend/job_find.go`) looks into documents for words a person
+describes. PDFs are parsed by the pinned `pdftotextBin` inside the decoder
+sandbox, with no output directory and at most 1 MiB of its output kept. Office
+files are read in the backend with Go's `archive/zip` and `encoding/xml`, both
+memory safe, with limits on file size, entries, parts and unpacked bytes, so a
+zip bomb costs 4 MiB. Files are opened through `os.Root` with `O_NOFOLLOW`,
+links are skipped. No answer quotes a file, but it does say which of the words
+asked for a document holds, 20 at a time and without a yes from the person. An
+independent review showed that this could spell out a text, because the start of a
+word counted too. Now only whole words count, and what hangs together with a digit
+in it counts only in full (`standsAlone`). Left: whole words can still be guessed,
+so a four-digit number takes at most 500 calls.
+
+Files that sound like a secret are never opened (`soundsSecret`: password, PIN, key,
+login, wallet and the like, in the name or a folder above, in about 25 languages).
+Others are read here and dropped when they show one (`keepsSecret`, `showsSecret`).
+This is a net with holes: a password in a text that does not call it one is not
+recognised. The window's own cover (`keepsSecret`) is unchanged. Tests:
+`job_find_test.go`, `job_private_test.go`.
+
+### 2026-12-26, the Trash of sticks and shared drives
+
+An independent review found that a Trash job on a FAT or exFAT stick could not be
+undone. `trashRoots` asked for mode 0700, which such a drive cannot keep, and it did
+not look into the shared `$mount/.Trash/$uid` that was pending since 2026-12-03. Now:
+
+- On FAT and exFAT (`statfs`), a `.Trash-$uid` of this user counts when group and
+  others may not write. Everywhere else it still has to be 0700.
+- `$mount/.Trash/$uid` counts when `.Trash` is a real directory with the sticky bit.
+- The Trash view, restore and delete use the same list, so they see these items too.
+- `files_trash` is refused, in the plan and again before it is done, where gio would
+  use a Trash that is not in that list (`trashInSight`). When gio took a file and it
+  is not found afterwards, no undo is offered.
+- One Trash reached by two names, through a link at `~/.local/share`, is listed once.
+- Undo no longer trusts inode numbers on FAT and exFAT, where they are given anew at
+  each mount: name, size and date decide (`isIt`).
+
+Tests: `job_proof_test.go`, and by hand in a virtual machine with real vfat, exFAT and
+ext4 drives, unmounted and mounted again between job and undo.
+
+### 2026-12-26, second review of the file jobs
+
+- **A record on a stick could lead home.** Whoever had the stick before can write a
+  file `holiday.jpg` into its Trash whose record says it came from
+  `~/.config/autostart/evil.desktop`; Restore put it there. A record in the Trash of a
+  drive now counts only when it leads back to that drive (`readTrashInfoAt`), for the
+  view, Restore, Undo and file jobs alike, on every file system. Restore checks the
+  real folder and its device once more, against links on the stick.
+- **Names in a ring on FAT and exFAT.** Files with the same size and date that took
+  each other's names could not be told apart after a cut, and undo called wrong names
+  put back. Such a plan is refused (`swapsAlike`). Files that differ, and rows of
+  names, are told apart; every stop of a job and of its undo was tried on both.
+- **Documents are opened only after the person's yes** (`job_documents.go`), asked for
+  by the backend and not by what a model is told.
+- **The account's name left in `structuredContent`.** Every place a tool answers with
+  now goes through `placeName`, in one spot for all tools (`runTool`).
+- `listTrash` no longer reads the records: 5,000 on a slow stick took 24 seconds.
+  `stat` answers `originalPath` for up to 100 paths at a time.
+- Known: FAT keeps no owners, so another person's `.Trash-$uid` with the same number
+  shows as one's own.
+
+Tests: `job_proof_test.go`, `job_documents_test.go`, `job_private_test.go`,
+`tests/slow-trash.sh`.
+
+### 2026-12-25, backend exits and recovery
+
+- `quickshell/Singletons/Backend.qml` keeps the restart count across process
+  starts and clears it only after a successful reply from the running backend
+  or five seconds of stable running. Automatic restarts back off at 250, 500
+  and 1000 ms and stop after three attempts (`restartStopped`,
+  `restartExhausted`) with a manual `retryRestart()`.
+- Requests that change files (`operation`, mount/unmount/eject, clipboard
+  writes, fork git writes and `saveText`) submitted while the backend is not
+  running fail immediately with `backend_exit` / "Backend exited" instead of
+  sitting in the queue to be replayed after a restart. Read requests may still
+  queue. On recovery `recovered()` lets `MainWindow.qml` reissue only the
+  current listing or `startPath` read and clear the transient backend notice.
+- The fork's Retry controls live on the empty sheet (`Paper.qml`) and in the
+  bottom bar (`FindBar.qml`); no new path authority, decoder or network code is
+  introduced.
+
+Verified with `tests/backend-exit-recovery.sh` (normal startup, repeated early
+exits with backoff and Retry, refused mutation not replayed, and reset after
+successful replies) plus `tests/live-refresh.sh` and `tests/old-backend.sh`
+offscreen in Lithic dark.
+
+### 2026-12-25, Undo and Redo file identity guard (`7eda6b3`)
+
+- `backend/history.go` verifies `statx` device, inode, file type and birth time
+  (`STATX_INO | STATX_TYPE | STATX_BTIME`) across `rename`, `renameAll`,
+  `move`, `copy`, `link`, `setPermissions`, `trash`, `restoreTrashItem`,
+  `createFile`, `createFolder`, `createDocument`, `extract`, `compress`, and
+  `shrink` when `recordHistory` is requested, and verifies the expected identity
+  on the guarded `history` wire command before mutating.
+- `quickshell/lib/history.js`, `quickshell/Singletons/Backend.qml`,
+  `quickshell/MainWindow.qml`, `quickshell/CreateDialog.qml`,
+  `quickshell/RecipeRun.qml`, and `quickshell/lib/recipe.js` carry `historyId`,
+  `historySourceId`, and `historyIds` from backend replies and retain only
+  verified inverse items on the Undo/Redo stacks. Older backends without
+  `history` refuse replay with an update notice instead of silently skipping
+  the identity check. No new path authority, decoder or network code is added.
+
+Verified with `go test -count=1 ./...`, `go test -count=1 -race ./...`,
+`go vet ./...`, all 41 Node tests, offscreen QML tests (`undo-redo.sh`,
+`recipe.sh`, `names.sh`, `archive.sh`, `conflict.sh`, `permissions-edit.sh`,
+`file-creation.sh`, `old-backend.sh`), and a private headless Weston Wayland
+run of `tests/UndoRedo.qml`.
+
+### 2026-12-25, staged transfers and hard link preservation (`584f770`)
+
+- Replaced the un-staged `operations.go` copy/move tree walkers with the staged
+  transfer pipeline (`backend/transfer*.go`, `backend/copy_tree.go`,
+  `backend/copy_metadata.go`, `backend/move_cleanup.go`,
+  `backend/transfer_hardlink.go`) across `copy`, `move`, and cross-device
+  `restoreTrashItem`.
+- Preserves hard links within a single staged tree via `linkat` from a pinned
+  `openat2` descriptor under the private stage and re-verifies exact link-count
+  and `ctime` transitions (`afterLinkChange`) on both creation and cleanup.
+- Stages replacements before calling `gio trash` and marks publication
+  non-cancellable at the `beginPublication` cutoff (`serve.go`), rolling back
+  only a Trash item verified against its recorded inode and `.trashinfo`.
+- Preserved fork `waitWhilePaused`, `measure`/byte-progress reporting,
+  `staysInFolder` undo destination names, and `msgReplaceHoldsSource`.
+
+Verified with `backend` Go tests (`-count=1`, `-count=1 -race`, `go vet`),
+`updater` Go tests/vet, `tests/transfer-storage.sh`, all 41 Node tests,
+QML transfer/undo tests (`undo-redo.sh`, `conflict.sh`, `pause.sh`,
+`file-gestures.sh`, `recipe.sh`), and private headless Weston Wayland testing.
+
+### 2026-12-25, configured home Trash and Empty Trash (`e368b3d`)
+
+- `backend/trash_item.go` resolves the home Trash strictly from an absolute
+  `XDG_DATA_HOME` (falling back to `~/.local/share` when missing, empty, or
+  relative) and refuses symlinked/non-directory `Trash` or `files` roots.
+- `backend/trash.go` passes `XDG_DATA_HOME` explicitly to `gio trash` so GIO
+  and the Trash listing agree even with spaces or a custom data directory.
+- `backend/trash_empty.go` empties the exact Trash roots listed by
+  `trashRootsFor`, verifies no nested mount points beneath each opened
+  `os.Root`, snapshots entries and rejects non-UTF-8 names before permanent
+  deletion, and re-checks entry identity and root stability during removal.
+- `backend/list.go`, `backend/search.go`, `backend/trash_roots.go`,
+  `quickshell/lib/protocol.js`, `quickshell/Singletons/Backend.qml`, and
+  `quickshell/MainWindow.qml` surface `unsupportedNames`, block Empty Trash
+  when unsupported names exist, refuse unmapped Trash paths for Undo/Redo,
+  and show affected paths in `OperationDialog.qml` / `ConfirmationPaths.qml`.
+
+Verified with `backend` and `updater` Go tests (`-count=1`, `-race`,
+`go vet`), all 41 Node tests, `tests/undo-redo.sh` (with spaces in
+`XDG_DATA_HOME`), `tests/keyboard.sh`, `tests/file-gestures.sh`,
+`tests/search.sh`, and private headless Weston Wayland testing.
+
+### 2026-12-25, Keep Both names in Undo and Redo (`c6b525d`)
+
+- `quickshell/lib/history.js` now sends `historyCmd` as `copyNamed` or
+  `moveNamed` with `historyName` when the source and destination basenames
+  differ, keeping older backends from silently ignoring a chosen name, and
+  `nextItem` refuses any reply whose result path does not match `step.dest`.
+- `backend/history.go` and `backend/protocol.go` validate `HistoryName` on
+  `copyNamed` / `moveNamed` (rejecting missing, extra, or invalid names with
+  `history_changed`) and set `conflictKeepBoth` + `Name = HistoryName`.
+- `backend/transfer_destination.go` applies explicit `chosen` names before the
+  initial `stampAt` lookup and rejects an occupied explicit name with `exists`
+  instead of auto-numbering, while preserving the fork's `staysInFolder`
+  allowance for `conflictRefuse`.
+
+Verified with `backend` and `updater` Go tests (`-count=1`, `-race`, `go vet`),
+all 41 Node tests, all 8 style/mode combinations of `tests/conflict.sh`,
+`tests/undo-redo.sh`, and private headless Weston Wayland testing.
+
+## 2026-12-22 Clipboard ownership and Trash pruning
+
+[RF-QA-007](BUG_REPORT.md#rf-qa-007) showed that Empty Trash cleared an
+unrelated desktop clipboard selection. Empty Trash now returns the Trash
+paths it actually removed, and the frontend prunes only those paths from
+the app clipboard and undo history. Removed folders also prune copied
+descendants, while partial failures keep their surviving paths. The
+frontend no longer clears the clipboard when Empty Trash succeeds with no
+overlap.
+
+Desktop clipboard set and clear requests now accept an `ifOwned` flag.
+The Wayland backend flushes pending events before checking ownership and
+refuses to replace or clear another client's selection. If ownership was
+lost, the UI refreshes its clipboard state from the current offer. Requests
+without the flag keep the previous behavior, so an older frontend remains
+compatible. No new network or path authority is introduced.
+
+Tests also cover [RF-QA-008](BUG_REPORT.md#rf-qa-008): Empty Trash
+snapshots its supported roots and mounts once, verifies the same roots after
+removal, and reports partial results with pinned messages when items remain
+or verification fails. Error replies retain that structured result only for
+Empty Trash, so clipboard and Undo pruning still follows the paths actually
+removed without broadening deletion to new mounts or unsupported roots.
+
+Backend tests cover the real data-control wire format with a second client,
+including mixed selections, cancelled ownership and both ifOwned commands.
+They also cover remaining items, failed verification scans, a later root
+failing after an earlier removal, and metadata cleanup failing after the
+item itself was removed. The full ordinary and race backend suites, `go vet`,
+all 24 JavaScript tests, the undo/redo UI suite and the desktop clipboard UI
+suite in all four designs passed. The maintainer confirmed the fix works in
+the installed build. The physical removable-media retest remains pending.
+
+<a id="rf-qa-005-keep-both"></a>
+## 2026-12-23 Honor the chosen Keep Both name on the standalone fixes branch
+
+[RF-QA-005](BUG_REPORT.md#rf-qa-005) reported that a custom Keep Both name
+was ignored when the original destination disappeared while the conflict
+dialog stayed open. `selectDestination` in `backend/transfer_destination.go`
+already validates and selects the chosen name before checking the source
+basename, and local commit `c6b525d` carried that correction. This pass adds
+explicit regressions, a new live hand-test launcher and documentation; no
+production source changed.
+
+The chosen destination keeps Ryofiles' existing policy. The backend validates
+the name, checks it for occupation before publication, and returns the pinned
+`msgExists` error instead of auto-numbering or replacing when it is taken. If
+another writer claims the path during publication, the no-overwrite publish
+step preserves the other writer's file. This matches the prior research into
+[KIO's CopyJob](https://github.com/KDE/kio/blob/master/src/core/copyjob.cpp)
+and [GNOME Files conflict handling](https://github.com/GNOME/nautilus/blob/main/src/nautilus-file-conflict-dialog.c),
+which honor the user's chosen destination and check occupation before
+publishing.
+
+`backend/conflict_test.go` adds `TestKeepBothCustomNameAfterOriginalDisappears`
+for copy and move with a free chosen name after the original destination was
+renamed away and with an occupied chosen name returning `msgExists`.
+`backend/transfer_race_test.go` adds `TestLateChosenNameClaimPreservesOtherWriter`
+for a late writer claiming the chosen path during copy and move publication.
+`tests/Conflict.qml` adds flows 15 and 16, and `tests/conflict.sh` verifies the
+fixtures and bytes, including an occupied chosen name reopening the dialog and
+a corrected chosen name completing the move.
+
+On NixOS with the pinned test tools and linker flags, all of these passed:
+
+```sh
+go test -count=1 -ldflags "$RYOFILES_TEST_LDFLAGS" ./...
+go test -race -count=1 -ldflags "$RYOFILES_TEST_LDFLAGS" ./...
+go vet ./...
+node --test quickshell/lib/*.test.mjs
+for design in lithic material adwaita fluent; do
+  for mode in dark light; do
+    LITHIC_DESIGN="$design" LITHIC_MODE="$mode" tests/conflict.sh || exit 1
+  done
+done
+```
+
+The full Backend and race suites passed, `go vet` was clean, all 24
+JavaScript tests passed, and all eight conflict UI runs printed
+`Conflict passed` with the byte assertions satisfied. The installed checkout
+build already contained the behavior from `c6b525d`. The live disposable hand
+test at `/home/ryoku/Ryofiles-005.57qBhY69/try-vanished-clash` passed both the
+copy and move flows on the installed build, including an occupied chosen name
+reopening the dialog without changing `taken.txt`. Its launcher watches the
+filesystem transitions while the conflict dialog is open and fails early if
+the app uses the source basename or auto-numbers. No personal files or Trash
+are used. Regression coverage and documentation are committed locally with
+this change; nothing was pushed.
+
+<a id="rf-qa-008-exfat-trash"></a>
+## 2026-12-23 Physical RF-QA-008 retest on an exFAT removable volume
+
+The pending physical retest found that the 0700 top-directory gate skipped a
+real removable Trash. On the exFAT drive mounted at
+`/run/media/ryoku/PASSPORT`, `gio trash` created and used `.Trash-1000` with
+mode 0755, and `chmod 700` had no effect because the kernel synthesizes
+permissions from the mount's `uid`, `fmask` and `dmask` options. The app
+therefore listed only the home Trash and never deleted the drive Trash,
+recreating the visibility gap RF-QA-008 fixed for permission-supporting
+filesystems.
+
+`mountTrashModeAllowed` keeps the exact 0700 requirement on ordinary
+filesystems. On exFAT and FAT (`EXFAT_SUPER_MAGIC` and `MSDOS_SUPER_MAGIC`
+from the Linux statfs interface), it also accepts a top directory owned by
+the running uid when it is owner-rwx and no group or other user can write it.
+The real-directory, non-symlink, owner and `files` subdirectory checks are
+unchanged. This avoids trusting an arbitrary loose mode while matching the
+only mode GIO can create on those volumes. No network or new path authority
+is introduced.
+
+Tests add `TestTrashRootsPermissionSynthesizedMounts` (exFAT and vfat accepted;
+group/world-writable, owner-read-only and ext4 0755 rejected) and
+`TestEmptyTrashOnPermissionSynthesizedMount`. On NixOS with the pinned test
+tools, the full backend and race suites, `go vet` and all 24 JavaScript tests
+passed. On the physical drive, a direct backend run with a disposable home
+listed both the home and drive entries, Empty Trash returned and removed both
+paths and verified no remaining items, and the follow-up listing was empty.
+Restore and single permanent deletion also worked on the drive. The exFAT
+volume cannot store symlinks, so the shortcut-target case remains covered
+only on the private temporary filesystem. The local Nix package was rebuilt
+with this change, installed at `.nix-ryofiles`, and its backend passed the
+same physical list, Empty Trash and follow-up listing check. Committed
+locally; nothing was pushed.
+
+## 2026-12-23 Keep failed recursive statistics explicit (RF-QA-009)
+
+The recursive size reply carries validity with a pinned read-failure cause.
+Go keeps the readable part of the walk when a child cannot be read.
+Properties, the preview and the selection status report the result without
+using the directory's inode size. Empty folders remain exact. Older reply
+rows use the existing pinned error to identify a failed walk. The permission
+editor refreshes recursive totals when updated access can change readability.
+
+The backend suite and race suite ran with the Nix tool pins and `umask 022`.
+`TestSandboxIsolation`, `go vet ./...`, all 24 Node tests and the package
+checks passed. See [RF-QA-009](BUG_REPORT.md#rf-qa-009) for the permission
+fixtures, reference implementations and UI coverage.
+
+## 2026-12-26 Revalidate device identity and serialize actions (d2036ed)
+
+Mount, unmount, and eject requests now carry an optional `deviceExpected`
+identity snapshot (`kind`, `label`, `size`, `model`, `fsType`, `uuid`,
+`partUuid`, `serial`, `removable`, and `mounted` for mount/unmount) sourced from
+`lsblk` (`backend/devices.go`, `backend/protocol.go`,
+`quickshell/lib/devices.js`). In `backend/device_actions.go`, all three actions
+acquire `deviceActionMu`, re-read `lsblk`, and verify `deviceExpected` against
+the live listed device before invoking the pinned `udisksctl` helper. If the
+block node was swapped or changed identity, the backend refuses with pinned
+error `device_changed` (`"That device changed before the action could run"`) and
+includes the refreshed `devices` list on the error reply so QML clears stale
+rows without ever running `udisksctl` against the wrong drive. No new path
+authority or network code is introduced.
+
+## 2026-12-26 Hide boot mountpoints while keeping full eject safety checks (b5aef7f)
+
+`backend/devices.go` adds `bootMount(mount)` for `/boot`, `/efi` and their
+descendants (reused by `systemMount`), adds GPT XBOOTLDR
+(`bc13c2ff-59e6-4262-a352-b275fd6f7172`) and MBR `0xea` to `bootPartition`,
+and excludes mounted devices whose preferred mountpoint is a boot mountpoint
+from `devicesFromTree` while retaining multi-subvolume root `/` partitions and
+user mounts such as `/mnt/boot`. `backend/device_actions.go` checks every
+partition on the target removable drive in `ejectDeviceExpected` before running
+`udisksctl`, refusing with `device_system_mount` when any partition holds a
+system mount such as `/boot` or `/efi`. Hidden boot and system partitions remain
+refused for direct mount, unmount and eject with `device_system`. No new path
+authority or network code is introduced.
+
+A pre-port probe confirmed the fork did not already cover generic ext4 `/boot`
+or `/efi` mounts, XBOOTLDR partitions, or removable drives carrying a hidden
+`/boot` partition. Verified with focused and full backend Go tests
+(`-count=1`, `-count=1 -race`, `go vet` with `$RYOFILES_TEST_LDFLAGS`),
+updater Go tests and vet, all 42 Node test files, all eight style/mode
+combinations of `tests/device-boot-filter.sh`, `tests/device-polling-overlap.sh`,
+`tests/device-mount.sh`, `tests/devices-state.sh`, `tests/device-eject.sh`,
+`tests/tabs.sh`, and `tests/navigation.sh`. The local Nix package was rebuilt at
+`/nix/store/2g9vqfbz72b6y0a7yr8apj5afr17n5ww-ryofiles-0.36.1` and passed the
+real `devices` wire probe, private headless Weston Wayland runs of
+`tests/DeviceBootFilter.qml` in `lithic/dark` and `material/dark` for workspace
+and installed files, and an installed `.nix-ryofiles/bin/ryofiles` smoke launch.
+
+## 2026-12-26 Verify full source identity for cached previews (a9575fe)
+
+`backend/thumbnails.go` now keys and validates cached PNGs with the full source
+stat identity: size, nanosecond modification and change times, device and
+inode. A same-size replacement with a preserved nanosecond mtime, whether
+rewritten in place or renamed over the path, gets a new cache entry, and
+legacy metadata without the full identity is rejected instead of trusted.
+`refreshThumbnail` invalidates all cached sizes for the replaced source. In
+QML, `quickshell/lib/urls.js` adds `versionedFileUrl`, and
+`quickshell/Singletons/Backend.qml` tracks a per-key revision and reset epoch
+so regenerated images reload even when the backend cache path stays the same.
+`quickshell/PreviewPane.qml` and `quickshell/FilePreview.qml` load the
+versioned URLs, and `quickshell/MainWindow.qml` reloads the open preview pane
+when Settings refreshes a preview or clears the cache. `Backend.qml` also
+emits explicit invalidation and reset signals handled by `FilePreview.qml`, so
+listing tiles reload even when live refresh keeps identical row metadata. The
+fork's view-size cache entries and fallback paths are preserved. No new path
+authority, decoder or network code is introduced.
+
+Verified with focused and full backend Go tests (`-count=1`, `-count=1 -race`,
+`go vet` with `$RYOFILES_TEST_LDFLAGS` and `umask 022`), updater Go tests and
+vet, all 42 Node test files, all eight style/mode combinations of
+`tests/thumbnail-replacement.sh`, `tests/preview-pane.sh`,
+`tests/settings-and-menu.sh`, `tests/live-refresh.sh`, `tests/tabs.sh`,
+`tests/navigation.sh`, `tests/session.sh` and `tests/search.sh`. The rebuilt
+local Nix package at
+`/nix/store/icchvb78wfj9z5ya0pda0jvrnblxprpd-ryofiles-0.36.1` passed private
+headless Weston Wayland runs of `tests/ThumbnailReplacement.qml` in
+`lithic/dark` and `material/dark` for both workspace and installed files, plus
+an installed `.nix-ryofiles/bin/ryofiles` smoke launch. No `BUG_REPORT.md`
+changes were added.
+
+## 2026-12-26 Zoom with Ctrl+wheel in long folders (ef3ef32)
+
+`quickshell/DetailsView.qml` now handles Ctrl+wheel directly on its scrolling
+`ListView` through a `WheelHandler` that emits `sizeWheel` to
+`quickshell/MainWindow.qml`, where it calls the existing
+`listingPane.applySizeWheelDelta`. This stops ordinary wheel scrolling from
+swallowing the shortcut in overflowing Details lists while preserving ordinary
+scrolling, the seven-step size limits and the listing-pane fallback. A pre-port
+probe showed the fork's custom `Board` (`Flickable`) already forwards
+Ctrl+wheel for List, Grid and Days to the existing listing-pane handler, so
+only Details needed the in-view handler. No new path authority, network code,
+decoder or file operation is introduced.
+
+Verified with backend Go tests (`-count=1`, `-count=1 -race`, `go vet` with
+`$RYOFILES_TEST_LDFLAGS` and `umask 022`), updater Go tests and vet, all 42
+Node test files, all eight style/mode combinations of
+`tests/ctrl-wheel-zoom.sh` and `tests/scroll.sh`, and default
+`tests/preview-pane.sh`, `tests/tabs.sh`, `tests/navigation.sh` and
+`tests/settings-and-menu.sh`. The pre-port base failed the Details layout
+check while List, Grid and Days passed. The rebuilt local Nix package at
+`/nix/store/1nfglgaa4m7sjrzpjxy4jlqjg42xdyy0-ryofiles-0.36.1` passed private
+headless Weston Wayland runs of `tests/CtrlWheelZoom.qml` in `lithic/dark` and
+`material/dark` for both workspace and installed files, plus an installed
+`.nix-ryofiles/bin/ryofiles` smoke launch. No `BUG_REPORT.md` changes were
+added.
+
+## 2026-12-26 Keep shortcuts identifiable with missing theme icons (RF-QA-022)
+
+`quickshell/Singletons/Icons.qml` uses `lib/icons.js` for both lookup and
+availability checks. A missing theme entry can select only the bundled
+`file.svg`, `folder.svg` or `link.svg` from the trusted QML tree. The resolver
+accepts explicit paths and file URLs as before. An `image://icon/` value
+supplies only an index key. Inherited properties, relative paths and
+non-string index values cannot supply an icon. The fork keeps its existing
+thumbnail, folder cover and text rendering paths. This adds no decoder or
+backend operation.
+
+`quickshell/lib/icons.test.mjs` covers lookup order and malformed entries.
+`tests/icon-fallback.sh` exercises shortcuts, a damaged image, drag snapshots
+and a valid thumbnail through two theme changes. All eight style and mode
+combinations passed offscreen and on private Wayland for the source and
+installed package. The full backend suite and `TestSandboxIsolation` passed.
+
+## 2026-12-26 Keep Home folder covers and preview invalidation in sync
+
+The follow-up to `1a23a0f` keeps the stale thumbnail reply guard. When a
+visible request takes priority for the same path and size, it also takes
+the waiting callbacks. A late reply cannot publish an old image or notify
+those callers twice. After deleting cached images, the frontend discards
+their paths before requesting new previews. The backend's source identity
+checks, decoder isolation and size limits are unchanged.
+
+`tests/thumbnail-replacement.sh` covers completion, cancellation and
+discarding deleted image paths. `tests/layout.sh` checks that Home shows
+its folder tiles. Both passed on the corrected build.
+
+## 2026-12-26 Distinguish package-managed updates from opt-out (6f5b504)
+
+`updater/info.go` adds a local `info` command that reuses the existing install
+gates without network access and classifies the install as a user tree or a
+permanent reason code. `Updater.qml` runs `info` before polling, stops update
+checks for package-managed copies, NixOS installs and `RYOFILES_AUTOUPDATE=0`,
+and falls back to the previous startup behavior for older helpers without
+`info`. `SettingsWindow.qml` shows "Package managed" with package-manager
+guidance and disables the update controls while a genuine opt-out stays
+"Opted out". `quickshell/lib/update.js` validates the local result. This adds
+no network code to the backend and no broadened path authority.
+
+Verified with updater Go tests (`-count=1`, `-count=1 -race`), updater `go vet`,
+backend Go tests (`-count=1`, `-count=1 -race`, `go vet` with
+`$RYOFILES_TEST_LDFLAGS` and `umask 022`), all Node test files, all eight
+style/mode combinations of `tests/update-install-type.sh`,
+`tests/settings-and-menu.sh` and `tests/session.sh`, and private headless
+Weston Wayland checks for the source and installed package. The rebuilt local
+Nix package lives at
+`/nix/store/zv2bbgzvjvvsa41xph5xrw22vpyi1naq-ryofiles-0.36.1`. Its installed
+helper classifies the package tree as `system_install` locally without network
+access, and the package passed an installed launcher smoke launch. No
+`BUG_REPORT.md` changes were added.
+
+## 2026-12-26 Act on every drag-selected item (e745941)
+
+`SelectionBox.finished(var paths)` delivers a QML `var` list as an array-like
+`QVariantList` rather than a JavaScript `Array`. `quickshell/lib/selection.js`
+adds `toArray` with bounded index copying and uses it in `toggle`, `range`,
+`pick`, `all`, `visibleOnly` and `inBox`. Before this, `visibleOnly` and
+adjacent helpers rejected a drag selection, so Delete, Move to Trash and other
+actions fell back to one path while appearing to act on the whole dragged
+group. `quickshell/MainWindow.qml`, `BesidePane.qml`, `FileDrag.qml`,
+`FileDropMenu.qml` and `TransferDialog.qml` normalize path lists at QML
+property and signal boundaries, including the fork's shelf, recipe, preview,
+rename, permission and side-by-side paths. `quickshell/lib/clipboard.js`,
+`drop.js`, `conflict.js` and `operations.js` accept array-like inputs. The
+backend remains the sole path validator; no path authority, network code,
+decoder or sandbox change is introduced.
+
+Verified with Node assertions in `selection.test.mjs`, `clipboard.test.mjs`,
+`drop.test.mjs`, `conflict.test.mjs` and `operations.test.mjs`, all 43 Node
+test files, all eight style/mode combinations of
+`tests/drag-selection-actions.sh`, offscreen QML tests (`file-gestures`,
+`conflict`, `undo-redo`, `desktop-clipboard`, `permissions-edit`, `beside`,
+`shelf`, `space`, `recipe`, `preview-pane`, `session`, `tabs`, `navigation`,
+`kept`, `names`, `live-refresh`), backend Go tests (`-count=1`,
+`-count=1 -race`, `go vet` with `$RYOFILES_TEST_LDFLAGS` and `umask 022`),
+and updater Go tests and vet. Private headless Weston Wayland runs of
+`tests/DragSelectionActions.qml` in `lithic/dark` and `material/dark` passed
+for both workspace and installed files, with the four shortcut key presses
+replaced by direct action calls because headless Weston does not activate
+windows (the offscreen run keeps the shortcut checks), and an installed
+launcher smoke launch passed. The rebuilt local Nix package is at
+`/nix/store/in1kxck5764avyjzpa7ks96pqxn8bxa1-ryofiles-0.36.1`. No
+`BUG_REPORT.md` changes were added.
+
+## 2026-12-26 Open empty files with desktop handlers (9eb8dae)
+
+`backend/operations.go` in the fork now ports upstream `9eb8dae` while
+keeping the fork's existing guards. A zero-byte header probe is accepted as a
+regular empty file, and the desktop extension, header-marker and GIO
+content-type checks still run before anything is opened. When GIO reports
+`application/x-zerosize`, `backend/open_app.go` asks pinned `gio mime` for the
+desktop's empty-file handler and launches it with fixed argv
+`gio launch -- <desktop> <file>`. If no empty-file handler is set,
+`backend/mime_glob.go` and `backend/xdg_data.go` resolve the extension through
+shared-mime-info `globs2` and `aliases` under the XDG data directories with
+bounded reads, then launch that type's default app; extensions mapped to a
+desktop type are still refused. Desktop IDs are validated (`.desktop` suffix,
+at most 1024 bytes, no separators, controls or NUL), and the matching desktop
+file is found with regular-file checks and a bounded XDG directory walk.
+`backend/gio_command.go` prepends only the pinned `xdg-terminal-exec`
+directory to `PATH` for `gio open` and `gio launch`, so `Terminal=true` apps
+open in the desktop terminal without a shell. It captures stderr with a 16 KiB
+cap, drains it in the background so a launched child inheriting stderr cannot
+block the backend, and waits at most 100 ms for a diagnostic on failure. Open
+failures map to the pinned `msgNoDefaultApp`, `msgOpenAppMissing`,
+`msgOpenTerminal` and `msgOpenFailed` messages without exposing paths or raw
+helper stderr. The Nix package pins `xdg-terminal-exec` at link time. No
+network code, new path authority, decoder or sandbox change is introduced.
+
+The fork already opened regular and empty files on double-click through
+`MainWindow.activateEntry`, so upstream's `Files.activates(kind)` gate fix from
+the RF-QA-028 work was not added. That source work remains preserved as local
+commit `d93dd15` on `fix/bug-findings`, with its focused Node test and
+`tests/double-click-open.sh` passing on the source worktree; it awaits
+maintainer hand testing there. The new `tests/DoubleClickOpen.qml` and
+`tests/double-click-open.sh` are adapted to the fork and turn off the fork's
+default in-app `Config.openHere` path so they exercise the guarded backend
+`stat` and `open` path across List, Grid and Details, modifier double-clicks,
+folders, folder links and file links. `tests/keyboard.sh` now writes a
+non-empty `notes.txt` because its mock `gio open` expects a plain text file
+rather than the new zero-size handler path. `BUG_REPORT.md` stays absent.
+
+Verified with `backend/open_app_test.go`, `backend/mime_glob_test.go`,
+`backend/gio_command_test.go` and `backend/xdg_data_test.go`, including real
+pinned-GIO tests for default lookup, preferring a configured
+`application/x-zerosize` handler over the extension default, extension
+fallback and a `Terminal=true` entry through a fake terminal executor. Backend
+Go tests (`-count=1`, `-count=1 -race`, `go vet` with `$RYOFILES_TEST_LDFLAGS`
+and `umask 022`), updater Go tests and vet, and all 43 Node test files passed.
+All eight style and mode combinations of `tests/double-click-open.sh` passed
+offscreen. The broader offscreen QML batch passed, including `keyboard` after
+the fixture change; `archive.sh` could not run because `bsdtar` is not
+installed in this environment. Private headless Weston Wayland runs of
+`tests/double-click-open.sh` passed in `lithic/dark` and `material/dark` for
+both workspace and installed QML
+(`/tmp/opencode/wayland-9eb8dae-dco-{ws,inst}-{lithic,material}-dark.log`).
+The rebuilt Nix package at
+`/nix/store/bbz39hnk25wrm36fpjkxw9q2cjafji8m-ryofiles-0.36.1` passed its
+package checks and `diff -rq` matched `quickshell/`. An installed-backend wire
+probe opened an empty `.txt` through a configured `application/x-zerosize`
+fixture and a non-empty `.txt` through `text/plain`; the empty-file handler
+ran and the text handler did not run for the empty file
+(`/tmp/opencode/port-9eb8dae-installed-probe.log`). An installed
+`.nix-ryofiles/bin/ryofiles` smoke launch passed with `Configuration Loaded`
+under private Wayland (`/tmp/opencode/wayland-installed-9eb8dae-smoke.log`).
+Approved by the maintainer and committed locally on
+`rebase/on-ryoku-dev-unstable-dev`; nothing was pushed.
+
+## 2026-12-26 Reject non-UTF-8 names in backend paths and JSON (88e1adf)
+
+`backend/json_unicode.go` adds `unmarshalIdentityJSON`, which validates raw
+UTF-8 and rejects unpaired UTF-16 surrogate escapes after `encoding/json`
+parsing, so a malformed request cannot be silently turned into a different
+path containing U+FFFD. `parseRequest` and the `lsblk` JSON parsers use it.
+`backend/paths.go` rejects invalid UTF-8 before and after path resolution
+while keeping the fork's existing U+FFFD refusal; `backend/operations.go`
+validates new names and resolved source directories; `backend/stat.go` drops
+invalid UTF-8 symlink targets; `backend/thumbnails.go` and
+`backend/userdirs.go` reject invalid UTF-8 cache and home paths;
+`backend/trash_info.go` refuses invalid UTF-8 Trash original paths;
+`backend/watch.go` filters invalid UTF-8 event names; `backend/devices.go`
+decodes the first rune when capitalizing mount names. No network code,
+decoder, sandbox or path authority change is introduced.
+
+Verified with new `backend/filename_identity_test.go` and
+`backend/json_unicode_test.go` (adapted to the fork's `listDir(path, dates)`
+signature and its existing U+FFFD path guard), plus backend Go tests
+(`-count=1`, `-count=1 -race`, `go vet` with `$RYOFILES_TEST_LDFLAGS` and
+`umask 022`), updater Go tests and vet, all 43 Node test files, offscreen QML
+tests (`navigation`, `search`, `live-refresh`, `undo-redo`,
+`desktop-clipboard`, `names`, `file-creation`, `device-mount`), and private
+headless Weston Wayland runs of `tests/live-refresh.sh` in `lithic/dark` and
+`material/dark` for workspace and installed QML. The rebuilt Nix package at
+`/nix/store/cash5bxr2mhy0npwdffsn5nck49nkp34-ryofiles-0.36.1` passed an
+installed-backend wire probe (valid Unicode listing with one skipped invalid
+name, raw invalid UTF-8 and unpaired surrogate rejected as `bad_json` with the
+request id preserved, valid surrogate pair accepted) and an installed launcher
+smoke launch. Committed locally on `rebase/on-ryoku-dev-unstable-dev`; nothing
+was pushed.
+
+## 2026-12-26 Rebase the 32 port commits onto fork tip 2efd426
+
+The 32 ported commits were replayed onto `ryoku-dev/unstable-dev` at `2efd426`
+on branch `rebase/on-ryoku-dev-unstable-dev`. The backup branch
+`backup/rebase-20261226-before-fork-2efd426` was left untouched. Every conflict
+was resolved as a union of fork features and ported fixes and recorded in
+`/tmp/opencode/rebase-2efd426-conflicts.md`.
+
+Security-relevant resolutions:
+
+- `gio` calls keep the fork's `gioLock` `ExtraFiles` handoff while routing
+  through the ported `runGioCommand`; `XDG_DATA_HOME` stays pinned for
+  `gio trash`. Both `gsBin` and `terminalExecBin` remain pinned.
+- The ported `openTarget` struct was renamed `openTargetInfo` so the fork's
+  `openTarget(ctx, path)` job helper stays intact.
+- The fork's on-demand Trash identity loading (`OriginalPath` through `stat`
+  and `statPaths`) remains in place; ported tests were adapted
+  (`backend/trash_data_home_test.go`, `backend/filename_identity_test.go`,
+  `tests/DragSelectionActions.qml`) instead of restoring per-entry Trash
+  record reads.
+- Fork-only file jobs, recipes, shelves, drawer, mount Trash discovery and
+  multi-step history operations are preserved, with the ported identity guards
+  extended across the fork's extra operations.
+- No conflict resolution added network code, a decoder, a sandbox change or
+  new path authority.
+
+Verified on the rebased tree: backend Go tests (`-count=1`, `-count=1 -race`,
+`go vet` with `$RYOFILES_TEST_LDFLAGS` and `umask 022`), updater Go tests and
+vet, all 44 Node test files, offscreen QML tests including all eight style and
+mode combinations for the UI-heavy suites, `tests/release.sh`,
+`tests/archive.sh` with pinned `bsdtar`, and `tests/transfer-storage.sh` with
+its NixOS branch forced under pinned tools
+(`/tmp/opencode/rebase-2efd426-full-go.log`,
+`/tmp/opencode/rebase-2efd426-race-vet.log`,
+`/tmp/opencode/rebase-2efd426-updater-node.log`). `tests/style-gate.sh` fails
+at `lithic dark` identically on untouched `2efd426` because its isolated home
+does not seed `langs.json` for the Arabic mirroring fixture; this is a
+pre-existing test fixture gap, not a rebase regression. `tests/licensing.sh`
+and `tests/open-folder.sh` hit the missing `/usr/bin/flock` on this NixOS host
+when their FHS branch runs. The Nix package rebuilt after the rebase is
+`/nix/store/azis4yiqnmzxkkwqgmmf5ankih6fdfyc-ryofiles-0.36.1`, linked from
+`.nix-ryofiles` and `~/.local/bin/ryofiles`, with packaged QML matching
+`quickshell/`. Installed backend probes passed for empty-file opening and
+UTF-8 identity, and private headless Weston Wayland runs passed for the
+installed launcher smoke launch, `double-click-open` and `live-refresh`
+(workspace and installed QML, `lithic/dark` and `material/dark`) and
+installed `drag-selection-actions` in both designs with direct action calls
+for headless Weston's inactive-window shortcut checks. Nothing was pushed.
+
+## 2026-12-26 Keep ACL-protected items read-only in Properties (ddc3673)
+
+Approved by the maintainer and committed locally on 2026-12-26.
+`backend/acl.go` adds `aclState`, which treats missing and unsupported ACL
+attributes as absent and anything else as unknown. `backend/stat.go` reports
+`hasACL` and `aclUnknown` for regular files and directories through
+`Lgetxattr`, and `backend/model.go` carries the fields. `backend/permissions.go`
+checks the pinned proc fd before chmod and refuses ACL-protected items with
+`errUnsupported` and `msgACLProtected`, or unknown ACL status with
+`errOperation` and `msgACLUnknown`. Those two pinned messages are restored in
+`backend/errors.go` and `backend/errors_test.go` because the earlier `e368b3d`
+fork port had dropped them. `quickshell/lib/protocol.js` forwards the two
+fields, `quickshell/lib/properties.js` makes the basic permission editor
+read-only for ACL and unknown-ACL items, and `quickshell/PropertiesDialog.qml`
+names the reason.
+
+`backend/copy_metadata_test.go` covers copying ACLs, default ACLs, user
+attributes and mtimes, blocking chmod on access and default ACLs, telling
+unknown apart from absent ACL status, refusing replacement under an
+incompatible inherited ACL before touching the destination, and copying a
+read-only file with attributes. No network code, decoder, sandbox or path
+authority change is introduced.
+
+Verified with backend Go tests (`-count=1`, `-count=1 -race`, `go vet` with
+`$RYOFILES_TEST_LDFLAGS` and `umask 022`), updater Go tests and vet, all 44
+Node test files, and all eight style and mode combinations of
+`tests/permissions-edit.sh`. Private headless Weston Wayland runs passed in
+`lithic/dark` and `material/dark` for workspace and installed QML
+(`/tmp/opencode/wayland-ddc3673-perm-{ws,inst}-{lithic,material}-dark.log`),
+including the ACL read-only hint with a real filesystem ACL. The rebuilt Nix
+package `/nix/store/8wvzz91c8qy742jyvl1y8nxp312ijhs9-ryofiles-0.36.1`
+matches `quickshell/`, passed the installed backend ACL probe
+(`/tmp/opencode/port-ddc3673-installed-probe.log`: `hasACL` set, ACL edits
+refused, plain edits allowed), and passed the installed launcher smoke launch
+under private Wayland. The desktop entry and `~/.local/bin/ryofiles` target
+that package. Committed locally on `rebase/on-ryoku-dev-unstable-dev`; nothing was pushed.
+
+## 2026-12-26 Keep literal escape text distinct in confirmation paths (1cf7937)
+
+The upstream `1cf7937` port is committed locally after maintainer approval.
+`quickshell/lib/drop.js` now escapes literal backslashes as well as additional
+invisible and bidirectional characters in `displayPath`, so escape text cannot
+look like the character it represents. `quickshell/ConflictDialog.qml` and
+`quickshell/TransferDialog.qml` render source and destination paths through
+the shared `ConfirmationPaths` list with plain text formatting, while the
+fork's side-by-side conflict comparison, for-all handling and undo stay in
+place. `ConflictDialog.qml` no longer trims a chosen Keep Both name, so
+leading and trailing spaces survive.
+
+`quickshell/lib/drop.test.mjs` adds assertions for literal escape text,
+bidirectional and invisible characters. `tests/Conflict.qml` and
+`tests/conflict.sh` add a regression that a chosen name with leading and
+trailing spaces is kept. No backend, network, decoder, sandbox or path
+authority change is introduced.
+
+Verified with all 44 Node test files, backend Go tests (`-count=1`,
+`-count=1 -race`, `go vet` with `$RYOFILES_TEST_LDFLAGS` and `umask 022`),
+updater Go tests and vet, and all eight style and mode combinations of
+`tests/conflict.sh` and `tests/desktop-clipboard.sh`. Private headless Weston
+Wayland runs passed in `lithic/dark` and `material/dark` for workspace and
+installed QML on the conflict flow and a transfer-dialog path check covering
+literal backslash versus bidirectional filenames, copy, move and link
+(`/tmp/opencode/wayland-1cf7937-{conflict,transfer}-{ws,inst}-{lithic,material}-dark.log`).
+The rebuilt Nix package
+`/nix/store/s3b0ps9razi0lrpmsfb5pg7k4660a3hf-ryofiles-0.36.1` matches
+`quickshell/`, passed the installed launcher smoke launch under private
+Wayland (`/tmp/opencode/wayland-installed-1cf7937-smoke.log`), and is linked
+from `.nix-ryofiles` and `~/.local/bin/ryofiles`. Live hand testing of the
+installed package on the Ryoku desktop with isolated temporary config and cache
+verified the conflict dialog's whitespace-preserving Keep Both name and
+distinct literal-backslash and bidirectional transfer paths while copying both
+files with exact names. The test app closed cleanly, the disposable fixture
+was removed and the previous desktop clipboard was restored. Committed
+locally; nothing was pushed.
+
+## 2026-12-26 Update Go toolchain and module dependencies (39d54b1)
+
+The upstream `39d54b1` port updates the backend Go directive to 1.26.0 and
+upgrades `golang.org/x/sys` from v0.27.0 to v0.51.0 and
+`golang.org/x/image` from v0.30.0 to v0.49.0, with matching `go.sum`
+checksums. The fork's pinned Nix package updates its `vendorHash` to
+`sha256-MEUaQvpi1fapdqp7DH+VQEm5+dgGyi1aJmx07A4cnPI=` so the package builds
+with the new module graph. `updater/go.mod` remains at Go 1.25 as upstream
+left it. No network, decoder sandbox, path authority or protocol change is
+introduced; in-process still decoding stays under the existing fixed caps and
+x/sys is still used for the same unix syscalls.
+
+Verified with `go mod verify`, all 44 Node test files, backend Go tests
+(`-count=1`, `-count=1 -race`, `go vet` with `$RYOFILES_TEST_LDFLAGS` and
+`umask 022`) on Go 1.27.3 and Go 1.26.10, updater Go tests and vet, and
+offscreen `tests/thumbnail-replacement.sh` and `tests/preview-pane.sh`. The
+Nix package built with Go 1.26.10 and passed its backend Go and Node checks at
+`/nix/store/3x6qid991xcd4rhaa1n5hj082mm59f98-ryofiles-0.36.1`, matching
+`quickshell/` and linked from `.nix-ryofiles` and `~/.local/bin/ryofiles`.
+Private headless Weston Wayland runs of `Search` passed in `lithic/dark` and
+`material/dark` for workspace and installed QML
+(`/tmp/opencode/port-39d54b1-wayland-search-{ws,inst}-{lithic,material}-dark.log`),
+and an installed launcher smoke launch passed
+(`/tmp/opencode/port-39d54b1-wayland-installed-smoke.log`). Live hand testing
+of the installed package on the Ryoku desktop with isolated temporary config
+and cache confirmed the `sample.png` orange/blue thumbnail and its 256x192
+cached PNG with expected pixel colours, plus recursive search finding the
+nested file, with no QML errors. Screenshots and log:
+`/tmp/opencode/port-39d54b1-live-{listing,thumbnail,search}.png` and
+`/tmp/opencode/port-39d54b1-live.log`. The test app closed cleanly, the
+disposable fixture was removed and the real session stayed untouched. A
+targeted live hand test on 2026-12-26
+(`/tmp/opencode/port-39d54b1-targeted-live.sh`) confirmed the packaged backend
+reports `go1.26.10`, `golang.org/x/image v0.49.0` and
+`golang.org/x/sys v0.51.0`; the lossless WebP fixture decoded to a 256x256
+cached PNG with expected orange top and blue bottom pixels visible on the
+desktop, and an externally created `zebra-refresh.txt` appeared via inotify
+live refresh. The app closed cleanly with a clean log; evidence is
+`/tmp/opencode/port-39d54b1-targeted-*`. Committed locally on 2026-12-26 after
+maintainer approval; nothing was pushed.
+
+## 2026-12-26 Build local binaries as PIE with trimpath (1b06e83)
+
+The upstream `1b06e83` port builds both local binaries from `run.sh` with
+`-buildmode=pie -trimpath`, and `backend/ob016_test.go` asserts those exact
+arguments for `ryofiles-backend` and `ryofiles-updater`. Position-independent
+executables harden the local backend and updater against memory-corruption
+exploits, and `-trimpath` removes absolute source paths from the binaries.
+The fork's `install.sh` FHS branch and pinned Nix build flags were left
+unchanged. No network, decoder sandbox, path authority or protocol change is
+introduced.
+
+Verified with `go test -count=1`, `go vet`, `go test -count=1 -race` with
+`$RYOFILES_TEST_LDFLAGS` and `umask 022`, updater Go tests and vet, all 44
+Node test files, and all eight style and mode combinations of offscreen
+`tests/launch.sh`. A direct build with the same flags produced DYN (PIE)
+binaries for both modules with no absolute checkout path. The Nix package
+rebuilt at
+`/nix/store/7n53gaip7cz2va8r7ydzfq89rkvf13iz-ryofiles-0.36.1`, matching
+`quickshell/` and linked from `.nix-ryofiles` and `~/.local/bin/ryofiles`.
+Private headless Weston Wayland runs of `Search` passed in `lithic/dark` and
+`material/dark` for workspace and installed QML
+(`/tmp/opencode/port-1b06e83-wayland-search-{ws,inst}-{lithic,material}-dark.log`),
+and an installed launcher smoke launch passed
+(`/tmp/opencode/port-1b06e83-wayland-installed-smoke.log`). Live hand testing
+of the installed package on the Ryoku desktop with isolated temporary config
+and cache confirmed the fixture listing showed `notes.txt`, the orange/blue
+`sample.png` thumbnail and `sub`, wrote a 128x96 cached PNG with expected
+pixel colours, and search for `deep` found `deep.txt`, with no QML errors.
+Screenshots and log: `/tmp/opencode/port-1b06e83-live-{listing,search}.png`
+and `/tmp/opencode/port-1b06e83-live.log`. The test app closed cleanly, the
+disposable fixture was removed and the real session stayed untouched. A
+targeted live hand test on 2026-12-26
+(`/tmp/opencode/port-1b06e83-targeted-live.sh`) launched the checkout through
+`run.sh` and confirmed both rebuilt local binaries are DYN PIE with
+`build -buildmode=pie` and `build -trimpath=true`, with no checkout or
+`/home/ryoku` path in `strings`. The running window's backend executable was
+the checkout's `backend/ryofiles-backend`; the UI listed the fixture, found
+`deep-local` by search, and closed cleanly with a clean log. Evidence is
+`/tmp/opencode/port-1b06e83-targeted-*`. Committed locally on 2026-12-26 after
+maintainer approval; nothing was pushed.
+
+## 2026-12-26 Split packaging and add the NixOS desktop build (3c974bb)
+
+The upstream `3c974bb` port splits release packaging into
+`packaging/staging.sh` (symlink, alias and occupied-prefix checks),
+`packaging/make-source.sh` (committed-tree source archive with vendored Go
+modules and a verified `REVISION`, refusing module-file changes), and
+`packaging/build-release.sh` (offline extraction and deterministic PIE binary
+builds with checksum checks). `package.sh` uses those helpers and keeps the
+fork's `--ask` fast path and `--` launcher arguments. `nix/build-desktop.sh`
+and `nix/desktop.nix` add the guarded NixOS desktop build against the running
+generation's Ryoku QML modules, and `install.sh` uses it on NixOS. The fork's
+pinned tools, `nix/package.nix` launcher behavior and decoder isolation are
+unchanged; the package gains PIE builds and the `qsBin` override. The
+workflow publishes both binary and source tarballs. No backend network code,
+path authority or decoder sandbox rule changes.
+
+One adaptation was required after the installed launcher smoke test exposed a
+real compatibility regression: the running generation's Quickshell 0.3.0
+(Qt 6.11) lacks `Accessible.expanded`, which the fork's `RecipeStep.qml` uses,
+so the installed app logged QML errors. The NixOS desktop build therefore
+keeps the checkout's locked Quickshell 0.3.2 (Qt 6.12) while still pinning the
+running generation's Ryoku QML runtime; the installed launcher then loaded
+cleanly. README.md states this behavior.
+
+Verified with `tests/nix-desktop.sh`, `tests/release.sh`, `tests/app-icon.sh`,
+`tests/package-release.sh`, `tests/licensing.sh` with
+`RYOKU_FLOCK=$(command -v flock)`, `./nix/build-desktop.sh --dry-run` (only
+the launcher and Ryofiles derivations), and `./nix/build-desktop.sh`. The
+rebuilt package
+`/nix/store/0qnqvxh8hdkpnp6f9xm1w0f1rbqgn45w-ryofiles-0.36.1` matches
+`quickshell/`, has DYN PIE backend and updater binaries, is linked from
+`.nix-ryofiles` and `~/.local/bin/ryofiles`, and passed the installed launcher
+smoke test under private headless Weston
+(`/tmp/opencode/port-3c974bb-wayland-installed-smoke.log`). Private Wayland
+`tests/Search.qml` runs passed in `lithic/dark` and `material/dark` for
+workspace and installed QML. `./install.sh` completed the FHS build and wrote
+the desktop entry. Live hand testing of the installed package on the Ryoku
+desktop with isolated temporary config and cache confirmed the fixture listing
+showed `notes.txt`, the orange/blue `sample.png` thumbnail and `sub`, wrote a
+128x96 cached PNG with expected pixel colours, and search for `deep` found
+`deep.txt` with no QML errors. Screenshots and log:
+`/tmp/opencode/port-3c974bb-live-{listing,search}.png` and
+`/tmp/opencode/port-3c974bb-live.log`. The test app closed cleanly, the
+disposable fixture was removed and the real session stayed untouched. A
+targeted live hand test on 2026-12-26
+(`/tmp/opencode/port-3c974bb-targeted-live.sh`) passed the
+`./nix/build-desktop.sh --dry-run` guard, confirmed packaged QML matches
+`quickshell/` and packaged binaries are DYN PIE, staged the split package with
+`./package.sh --destdir ... --prefix /opt/ryofiles`, and verified
+`./install.sh` wrote only scratch-home FHS artifacts while the real launcher
+and desktop entry stayed unchanged. The staged package launcher ran on the
+desktop with isolated config and cache, loaded its packaged QML, listed the
+fixture with a 256x256 thumbnail, found `deep-file` by search, and closed
+cleanly with a clean log. Evidence is
+`/tmp/opencode/port-3c974bb-targeted-*`.
+
+## 2026-12-26 Enumerate and mount GVfs phone storage as read-only devices (RF-QA-025)
+
+`backend/gvfs_devices.go` adds local MTP, PTP/gphoto2 and AFC storage
+discovery below `$XDG_RUNTIME_DIR/gvfs` (or `/run/user/<uid>/gvfs`). It
+accepts only the current user's owner-only directory or FUSE mount point as
+the root and reads only validated, non-hidden real storage directories below
+`mtp:`, `gphoto2:` and `afc:` mount entries. Symlinks, control characters,
+path traversal and other GVfs schemes such as network shares and Trash are
+ignored. Each storage unit becomes a mounted `kind: "phone"` row with a
+`gvfs:` identifier and statfs size; a scan that times out, finds an unsafe
+root, cannot read a phone mount or is still waiting for an auto-mount reports
+`phoneScanComplete: false`, so the UI never mistakes an incomplete scan for a
+disconnect. `backend/gvfs_volumes.go` asks the pinned `gio mount -li` helper
+for local phone and camera activation roots, keeps the session environment
+and supplies the trusted NixOS `GIO_EXTRA_MODULES` directory only when the
+variable is missing or empty, accepts only validated local `mtp`, `gphoto2`
+and `afc` roots with printable ASCII, bounds output at 256 KiB and parses
+only structured `Volume` blocks. Connected but unmounted phone volumes are
+mounted in the background through fixed-argv `gio mount -- <uri>` with
+single-flight per URI, bounded concurrency, a retry delay and pruning when
+the volume disappears. The cached volume snapshot keeps `phoneScanComplete`
+false until discovery and mounts settle. `backend/gvfs_monitor.go` keeps one
+pinned fixed-argv `gio mount -o -i` monitor child with a bounded 4 KiB line
+scanner, `Pdeathsig` SIGKILL and idempotent stop. It validates
+`activation_root` before starting a mount, bypasses the retry window for a
+fresh added Volume, triggers discovery on volume, drive or mount events, and
+pushes only the exact fixed id-0 `devicesChanged` event to the UI. Raw
+helper output never reaches it.
+
+`listDevices` and device action replies merge those rows with the block
+inventory. Mount, unmount and eject still accept only `/dev/` kernel names
+and reject every `gvfs:` identifier as `bad_path` before any helper runs;
+phone rows are read-only in the sidebar and offer only Open in New Tab.
+`quickshell/lib/protocol.js` validates the phone kind, GVfs identifiers,
+completeness flag and exact `devicesChanged` event envelope.
+`quickshell/Singletons/Backend.qml` forwards that event,
+`quickshell/MainWindow.qml` coalesces it into an 80 ms refresh while keeping
+the two-second poll fallback and uses two complete scans before returning or
+marking affected tabs on a disconnect, and `quickshell/Sidebar.qml` shows a
+smartphone glyph with no block actions. No new path authority, network code,
+decoder or sandbox change is introduced.
+
+Verified on 2026-12-26 with full backend Go tests (`-count=1`, `-count=1
+-race`, `go vet` with `$RYOFILES_TEST_LDFLAGS` and `umask 022`), updater Go
+tests and vet, all 44 Node tests, all eight style/mode combinations of
+`tests/device-gvfs.sh` offscreen (including fixture auto-mount and reconnect
+through monitor events without a manual refresh), and the related
+`devices-state`, `device-mount`, `device-eject`, `device-boot-filter` and
+`device-polling-overlap` suites across all 48 style/mode runs with zero
+failures. `tests/DevicePollingOverlap.qml` now writes its fixture state
+synchronously through a `Process` instead of asynchronous
+`FileView.setText()`, and passed 24/24 parallel Fluent dark stress runs.
+Private headless
+Weston native Wayland runs of `DeviceGvfs.qml` passed in `lithic/dark` and
+`material/dark` for workspace and installed QML. After Nix store GC removed
+cached dependencies, 17 paths were prefetched from `cache.nixos.org` without
+building from source, and `./nix/build-desktop.sh` built only the four
+expected Ryofiles derivations. `./install.sh` completed its FHS build and
+wrote the desktop entry. The local Nix package at
+`/nix/store/sl4vyf3w0wjs402qqz3x17jn22yip8qs-ryofiles-0.36.1` (linked from
+`.nix-ryofiles` and `~/.local/bin/ryofiles`) has packaged QML matching
+`quickshell/` and passed the installed launcher smoke launch. On the live
+Ryoku desktop with the connected realme RMX3636 phone (`22d9:2764`), the
+installed backend probe auto-mounted
+`mtp://realme_RMX3636_69SCXGNNPJWO6LCQ/` within about 1.5 s and returned one
+ready row, `Internal shared storage` at `223.9G` with
+`phoneScanComplete: true`; the installed app showed the phone row and opened
+its storage. The pre-existing
+`.ryofiles-copy-6O4DCWDXRRPLLX67YYLF72SN32` folder on the phone was left
+untouched. Logs and evidence are under `/tmp/opencode/port-88c9db6-*`,
+including `port-88c9db6-installed-live-probe.log` and
+`port-88c9db6-live-desktop.png`. The port is prepared on
+`rebase/on-ryoku-dev-unstable-dev` and awaits maintainer approval; nothing
+was pushed.
+
+## 2026-12-26 Update docs for unsupported names and ACL rules (2afd863)
+
+The upstream `2afd863` port is documentation only. `POLICIES.md` P2 records
+that a byte string that cannot survive JSON is never replaced by another
+filename, omitted names are reported and Empty Trash is blocked while such
+names remain, and confirmation escapes ambiguous characters while keeping the
+original path for the operation. P4 records staged copy/cross-device move with
+metadata checks and sync before replacement, a recheck before Trash and safe
+rollback, the publication cancellation cutoff, source retirement after syncing
+the published entry, recorded-only cleanup on failure, and refusing transfers
+or permission edits when required metadata or ACL state cannot be preserved.
+The enforcement list was adapted to the fork's existing `transfer*_test.go`,
+`copy_metadata_test.go` and `tests/transfer-storage.sh`; it does not name the
+not-yet-ported `tests/file-preservation.sh`. `AGENTS.md` records the upstream
+RF-QA-005 handoff without restoring `BUG_REPORT.md`. No source, test or
+behavior changed.
+
+Verified with backend Go tests (`-count=1`, `-count=1 -race`, `go vet` with
+`$RYOFILES_TEST_LDFLAGS` and `umask 022`), focused transfer/ACL/name/Trash
+tests, updater Go tests and vet, all 44 Node tests, and offscreen
+`tests/names.sh`. `./nix/build-desktop.sh --dry-run` and
+`./nix/build-desktop.sh` reported the package already built at
+`/nix/store/0qnqvxh8hdkpnp6f9xm1w0f1rbqgn45w-ryofiles-0.36.1`, `./install.sh`
+completed its FHS build, packaged QML matched `quickshell/`, and both packaged
+binaries remained DYN PIE. Private headless Weston Wayland `tests/Search.qml`
+passed in `lithic/dark` and `material/dark` for workspace and installed QML,
+and the installed launcher smoke test loaded cleanly. A live desktop check of
+the installed build with isolated temporary config and cache showed the
+fixture listing and search with no QML errors; screenshots and logs:
+`/tmp/opencode/port-2afd863-live-{listing,search}.png` and
+`/tmp/opencode/port-2afd863-live.log`. The app closed cleanly, the fixture was
+removed and the real session stayed untouched. A targeted live hand test on
+2026-12-26 (`/tmp/opencode/port-2afd863-targeted-live.sh`) verified on the
+desktop with isolated config and cache that a raw non-UTF-8 filename is
+omitted from the listing with the skipped-entry warning, an ACL-protected
+file's Properties stays read-only with the ACL cause shown, Rename gives
+distinct titles for a literal `L\u200b.txt` and a filename containing a real
+U+200B zero-width space and renames each exactly on disk, and Trash with an
+unsupported name shows the warning while disabled toolbar and context-menu
+Empty Trash clicks change nothing. The app closed cleanly with a clean log;
+evidence is `/tmp/opencode/port-2afd863-targeted-*`.
+
+## 2026-12-27 Confirm permanent deletion on phone storage (RF-QA-029)
+
+Phone storage uses a separate `deletePhoneItem` command. The Delete key and
+file menu list the selected paths and require explicit confirmation. An
+ordinary Trash request refuses with `trash_unsupported`. Pinned GIO runs
+Trash in the C locale so its system-internal-mount refusal can map to that
+same safe message. Nautilus asks before deleting when GIO cannot trash an
+item. Dolphin uses KIO, which forces a separate confirmation when no Trash
+is available. Ryofiles uses its existing confirmation dialog for a selection
+on a recognized local GVfs phone volume.
+[Nautilus](https://raw.githubusercontent.com/GNOME/nautilus/main/src/nautilus-file-operations.c)
+[Dolphin](https://github.com/KDE/dolphin/blob/master/src/views/dolphinview.cpp)
+[KIO](https://github.com/KDE/kio/blob/master/src/widgets/deleteortrashjob.cpp)
+[GIO](https://raw.githubusercontent.com/GNOME/glib/main/gio/glocalfile.c)
+
+The backend identifies local GVfs MTP, gphoto2 and AFC storage, refuses the
+mount or storage root itself, verifies the storage directory identity, and
+opens the target's parent without following symlinks or crossing a mount.
+`os.Root.RemoveAll` then receives a single name under that pinned parent.
+The serve loop allows cancel until removal begins. The UI stops submitting
+remaining items when requested, refreshes after partial failure, prunes
+successfully deleted paths from the clipboard, and records no Undo entry.
+Protocol 8 identifies the new command. An older helper continues to browse
+and shows an update message if asked to delete a phone item.
+
+`backend/phone_delete_test.go` covers refusal of roots and non-phone paths,
+symlinked parents inside and outside storage, missing devices, early and late
+cancellation, serial deletion, recursive removal and Trash errors. Run the
+Go suites with `go test -count=1 -ldflags "$RYOFILES_TEST_LDFLAGS" ./...`
+and `-race`, and the device UI test with `bash tests/device-gvfs.sh`.
+See [REBASE.md](REBASE.md#featurephone-storage-plan) for the port checks.
+
+## 2026-12-27 Keep experimental snapshots tied to their source
+
+The snapshot helper reads `VERSION` from the archived commit and records
+that commit in `REVISION`. The normal and experimental source builders share
+the same module verification and refuse changes to committed dependency
+inputs. The snapshot uses a private staging directory under the checked
+distribution path and atomically creates the archive name, preserving any
+existing archive. Explicit publishing uses the selected push remote and
+asks GitHub CLI to verify the tag already exists before it creates a release.
+[GitHub CLI `release create`](https://cli.github.com/manual/gh_release_create)
+
+`tests/experimental-release.sh` checks version selection, revision numbering,
+archive preservation and publishing through a stub. `tests/package-release.sh`
+checks the normal source archive and offline build after sharing the vendoring
+step. An updater test also checks that an `.rN` release is skipped.
+
+## 2026-12-27 Rebase 54 port commits onto fork tip 76a9e0a
+
+The port branch was replayed onto `ryoku-dev/unstable-dev` at `76a9e0a`
+(15 commits after `2efd426`) and committed locally at `98867c6`; nothing
+was pushed. The fork update confines every file-job tool path and told name
+to one resolved place, takes back every place name told to a model, refuses
+ambiguous places and other-account drives, treats only `*` as a wildcard,
+and maps `~` in the middle of longer names (such as `Mail/NAME CV.pdf` told
+as `Mail/~ CV.pdf`) back to the account name only when one place fits. It
+also delivers saved job plans the window has not heard of and keeps a folder
+click made during recovery.
+
+The rebase had one textual conflict in
+`quickshell/Singletons/Backend.qml` at `4e778af`. The fork's `_jobsHeard`
+property and the port's `recovered()` and `restartExhausted()` signals all
+remain. The ported phone and camera storage guard in `jobPlaceWhy` remains
+beside the fork's path and name resolution. All 54 patch IDs match the
+pre-rebase branch; no commit was dropped or changed beyond the conflict
+context. The backup branch
+`backup/rebase-20261227-before-fork-76a9e0a` stays at `c5f4448`.
+
+Verification used the pinned environment and `umask 022`. Backend Go tests
+(`-count=1`, `-count=1 -race`, `go vet`), updater Go tests and vet, and all
+44 Node tests passed. The 376-run offscreen QML matrix completed across 47
+suites and eight style/mode combinations with 370 passes; the six failures
+were pre-existing: the two Adwaita `search` runs also failed on the original
+port, and the other four passed on repeat or on baseline builds. Private
+headless Weston checks passed for restart, exit recovery and navigation,
+and headless Sway focus checks passed on the installed package. Packaging,
+release, archive, launcher, low-space and NixOS transfer-storage checks
+passed; source-tree and one package `live-refresh` runs had pre-existing
+dark-mode timing misses that passed on repeat. The Nix package is
+`/nix/store/m2s1g4j400y3wq8zbfb6xw2n7gh38ymz-ryofiles-0.36.1`, packaged QML
+matches the worktree, mixed-version checks passed in both directions, and
+a visible installed-build live test on native Wayland with an isolated
+profile and disposable fixture passed open, preview, rename, recovery, Undo
+and second-launch selection without touching real user data or settings.
+Pre-existing findings from the probes are recorded as OB-040 through OB-043
+in `OPEN-BUGS.md`; they were not fixed in the rebase.
 
 ## Still open after the 2026-11-29 pass
 

@@ -19,6 +19,13 @@ function parseLine(line) {
     // Id 0 is reserved for protocol notices and unsolicited events. Accept
     // only the known shapes, so a forged id cannot retire a pending callback.
     if (value.id === 0) {
+        if (value.event === "devicesChanged") {
+            if (Object.keys(value).length !== 2) return null;
+            return {
+                id: 0, ok: true, code: "", error: "", source: "", crossDevice: false,
+                result: null, event: "devicesChanged"
+            };
+        }
         if (value.event === "dirChanged") {
             if (typeof value.path !== "string" || value.path === "") return null;
             const names = [];
@@ -31,8 +38,23 @@ function parseLine(line) {
             return {
                 id: 0, ok: true, code: "", error: "", source: "", crossDevice: false,
                 result: null, event: "dirChanged", path: value.path, names: names,
-                listing: value.listing === true, content: value.content === true
+                listing: value.listing === true, content: value.content === true,
+                lost: value.lost === true,
+                beside: value.beside === true,
+                watchId: Number.isSafeInteger(value.watchId) && value.watchId > 0 ? value.watchId : 0
             };
+        }
+        if (value.event === "gitChanged") return { id: 0, ok: true, event: "gitChanged" };
+        if (value.event === "job") {
+            return typeof value.job === "string" && value.job !== "" && ["planned", "running", "done", "back", "gone"].includes(value.state)
+                ? { id: 0, ok: true, event: "job", job: value.job, state: value.state, old: value.old === true } : null;
+        }
+        if (value.event === "progress") {
+            const whole = number => Number.isSafeInteger(number) && number >= 0;
+            if (value.phase !== undefined && typeof value.phase !== "string") return null;
+            return whole(value.request) && whole(value.done) && whole(value.total) && value.total > 0
+                ? { id: 0, ok: true, event: "progress", request: value.request, part: Math.min(1, value.done / value.total), done: Math.min(value.done, value.total), total: value.total,
+                    phase: value.phase === "verifying" ? "verifying" : "" } : null;
         }
         if (value.ok !== false || value.code !== codes.requestTooLarge) return null;
     }
@@ -49,7 +71,49 @@ function parseLine(line) {
         error: typeof value.error === "string" ? value.error : "",
         source: typeof value.source === "string" ? value.source : "",
         crossDevice: value.crossDevice === true,
+        phoneMetadataChanged: value.phoneMetadataChanged === true,
+        phoneDestination: value.phoneDestination === true,
+        historyId: typeof value.historyId === "string" ? value.historyId : "",
+        historySourceId: typeof value.historySourceId === "string" ? value.historySourceId : "",
+        historyIds: Array.isArray(value.historyIds) && value.historyIds.every(id => typeof id === "string")
+            ? value.historyIds.slice() : [],
         result: value.result === undefined ? null : value.result
+    };
+}
+
+function validateTransferDetails(result) {
+    if (!result || typeof result !== "object" || Array.isArray(result)) return null;
+    const path = value => typeof value === "string" && value.startsWith("/")
+        && !value.includes("\0") && value.slice(1).split("/").every(part => part && part !== "." && part !== "..");
+    if (result.publishedPath !== undefined && !path(result.publishedPath)
+        || result.recoveryPath !== undefined && !path(result.recoveryPath)) return null;
+    return {
+        publishedPath: result.publishedPath || "",
+        recoveryPath: result.recoveryPath || "",
+        destinationChanged: result.destinationChanged === true,
+        cleanupIncomplete: result.cleanupIncomplete === true
+    };
+}
+
+// What became of the ask button's press.
+function validateJobAskResult(result) {
+    if (!result || !["open", "off", "missing", "failed"].includes(result.status)) return null;
+    return { status: result.status, said: typeof result.said === "string" ? result.said : "" };
+}
+
+// A plan to draw on the files. Its names are as they are: the window escapes them.
+function validateJobViewResult(result) {
+    const whole = value => Number.isSafeInteger(value) && value >= 0;
+    const path = value => typeof value === "string" && value.charAt(0) === "/";
+    const text = value => typeof value === "string" ? value : "";
+    if (!result || typeof result.id !== "string" || result.id === "" || !["planned", "running", "done", "back"].includes(result.state)
+        || !path(result.folder) || !whole(result.total) || !whole(result.left) || !Array.isArray(result.stays) || !result.stays.every(path)
+        || !Array.isArray(result.marks) || !result.marks.every(mark => mark && path(mark.path) && ["rename", "move", "trash", "make"].includes(mark.do))) return null;
+    return {
+        id: result.id, state: result.state, tool: text(result.tool), says: text(result.says), yes: text(result.yes), folder: result.folder,
+        total: result.total, frees: whole(result.frees) ? result.frees : 0, left: result.left, stays: result.stays.slice(),
+        marks: result.marks.map(mark => ({ path: mark.path, do: mark.do, name: text(mark.name), into: text(mark.into),
+            isNew: mark.isNew === true, note: text(mark.note), like: text(mark.like) }))
     };
 }
 
@@ -65,39 +129,29 @@ function validateListResult(result) {
         entries.push({
             name: entry.name, path: entry.path, kind: entry.kind,
             linkKind: typeof entry.linkKind === "string" ? entry.linkKind : "",
-            originalPath: typeof entry.originalPath === "string" ? entry.originalPath : ""
+            relative: typeof entry.relative === "string" ? entry.relative : ""
         });
+        // only a listing that was asked for the dates has them, and then for all
+        if (result.dated === true) entries[i].modified = Number(entry.modified) || 0;
     }
-    return { path: typeof result.path === "string" ? result.path : "", entries: entries };
+    return {
+        path: typeof result.path === "string" ? result.path : "",
+        entries: entries,
+        unsupportedNames: Number.isSafeInteger(result.unsupportedNames) && result.unsupportedNames >= 0
+            ? result.unsupportedNames : 0
+    };
 }
 
 // A recursive search result into entries with their relative paths, or null
 // when malformed. Missing optional fields default to false and zero so an
 // older reply shape cannot break the search bar.
 function validateSearchResult(result) {
-    if (!result || !Array.isArray(result.entries)) return null;
-    if (typeof result.path !== "string") return null;
-
-    var entries = [];
-    for (var i = 0; i < result.entries.length; i++) {
-        var entry = result.entries[i];
-        if (!entry || typeof entry.name !== "string" || typeof entry.path !== "string"
-            || typeof entry.kind !== "string") return null;
-        entries.push({
-            name: entry.name, path: entry.path, kind: entry.kind,
-            linkKind: typeof entry.linkKind === "string" ? entry.linkKind : "",
-            originalPath: typeof entry.originalPath === "string" ? entry.originalPath : "",
-            relative: typeof entry.relative === "string" ? entry.relative : ""
-        });
-    }
-    return {
-        path: result.path,
-        entries: entries,
-        truncated: result.truncated === true,
-        contentSkipped: typeof result.contentSkipped === "number"
-            && Number.isInteger(result.contentSkipped) && result.contentSkipped >= 0
-            ? result.contentSkipped : 0
-    };
+    const listing = validateListResult(result);
+    if (!listing || typeof result.path !== "string") return null;
+    listing.truncated = result.truncated === true;
+    listing.contentSkipped = Number.isSafeInteger(result.contentSkipped) && result.contentSkipped >= 0
+        ? result.contentSkipped : 0;
+    return listing;
 }
 
 // A batched stat result into plain rows, or null when malformed.
@@ -112,16 +166,21 @@ function validateStatResult(result) {
         stats.push({
             path: stat.path,
             kind: typeof stat.kind === "string" ? stat.kind : "",
+            type: typeof stat.type === "string" ? stat.type : "",
             size: stat.size,
             modified: stat.modified,
             owner: typeof stat.owner === "string" ? stat.owner : "",
             group: typeof stat.group === "string" ? stat.group : "",
             permissions: typeof stat.permissions === "string" ? stat.permissions : "",
             mode: typeof stat.mode === "number" ? stat.mode : -1,
+            hasACL: stat.hasACL === true,
+            aclUnknown: stat.aclUnknown === true,
             files: typeof stat.files === "number" ? stat.files : 0,
             folders: typeof stat.folders === "number" ? stat.folders : 0,
             target: typeof stat.target === "string" ? stat.target : "",
             targetKind: typeof stat.targetKind === "string" ? stat.targetKind : "",
+            disk: typeof stat.disk === "number" ? stat.disk : 0,
+            originalPath: typeof stat.originalPath === "string" ? stat.originalPath : "",
             error: typeof stat.error === "string" ? stat.error : ""
         });
     }
@@ -134,6 +193,181 @@ function validateThumbnailResult(result) {
         || typeof result.file !== "string" || result.file === ""
         || !result.file.endsWith(".png")) return null;
     return { path: result.path, file: result.file };
+}
+
+// What is in an archive: whole paths, and the totals of all of them.
+function validateArchiveResult(result) {
+    const size = value => Number.isSafeInteger(value) && value >= -1;
+    if (!result || typeof result.path !== "string" || result.path === "" || !Array.isArray(result.entries)
+        || !Number.isInteger(result.files) || result.files < 0 || !size(result.size)
+        || !result.entries.every(entry => entry && typeof entry.name === "string" && entry.name !== "" && entry.name.charAt(0) !== "/"
+            && typeof entry.kind === "string" && size(entry.size))) return null;
+    return { path: result.path, files: result.files, size: result.size, partial: result.partial === true,
+        entries: result.entries.map(entry => ({ name: entry.name, kind: entry.kind, size: Math.max(0, entry.size) })) };
+}
+
+// One file of an archive, where it can be read.
+function validateLookResult(result) {
+    if (!result || typeof result.path !== "string" || result.path.charAt(0) !== "/" || typeof result.name !== "string" || result.name === "" || typeof result.kind !== "string") return null;
+    return { path: result.path, name: result.name, kind: result.kind };
+}
+
+// What fills a folder. The largest parts come first; count is how many there are.
+function validateSpaceResult(result) {
+    const whole = value => Number.isSafeInteger(value) && value >= 0;
+    const part = value => value && typeof value.name === "string" && value.name !== "" && !value.name.includes("/") && typeof value.kind === "string"
+        && whole(value.size) && whole(value.files) && whole(value.count) && (value.parts === undefined || Array.isArray(value.parts) && value.parts.every(part));
+    const file = value => value && typeof value.path === "string" && value.path.charAt(0) === "/" && typeof value.kind === "string" && whole(value.size);
+    if (!result || typeof result.path !== "string" || result.path.charAt(0) !== "/" || !["size", "files", "folders", "unread", "apart", "count"].every(name => whole(result[name]))
+        || !Array.isArray(result.parts) || !result.parts.every(part) || !Array.isArray(result.largest) || !result.largest.every(file)) return null;
+    const told = value => ({ name: value.name, kind: value.kind, most: typeof value.most === "string" ? value.most : "", size: value.size, files: value.files, count: value.count,
+        parts: (value.parts || []).map(told) });
+    return { path: result.path, size: result.size, files: result.files, folders: result.folders, unread: result.unread, apart: result.apart,
+        count: result.count, parts: result.parts.map(told), largest: result.largest.map(_spaceFile) };
+}
+function _spaceFile(value) {
+    return { path: value.path, name: value.path.slice(value.path.lastIndexOf("/") + 1), kind: value.kind, size: value.size, modified: Number(value.modified) || 0 };
+}
+
+// Files that are the same byte for byte, two and more to a group.
+function validateCopiesResult(result) {
+    const whole = value => Number.isSafeInteger(value) && value >= 0;
+    if (!result || typeof result.path !== "string" || result.path.charAt(0) !== "/" || !whole(result.spare) || !Array.isArray(result.groups)
+        || !result.groups.every(group => group && whole(group.size) && Array.isArray(group.files) && group.files.length > 1
+            && group.files.every(file => file && typeof file.path === "string" && file.path.charAt(0) === "/" && typeof file.kind === "string"))) return null;
+    return { path: result.path, spare: result.spare, groups: result.groups.map(group => ({ size: group.size,
+        files: group.files.map(file => _spaceFile(Object.assign({}, file, { size: group.size }))) })) };
+}
+
+// Which of the files that were asked about are the same byte for byte.
+function validateAlikeResult(result) {
+    if (!result || !Array.isArray(result.groups) || !result.groups.every(group => Array.isArray(group) && group.length > 1
+        && group.every(path => typeof path === "string" && path.charAt(0) === "/"))) return null;
+    return { groups: result.groups.map(group => group.slice()) };
+}
+
+// What a repository says about its files. An empty root is no repository.
+function validateGitStatusResult(result) {
+    const whole = value => Number.isInteger(value) && value >= 0;
+    const how = value => ["changed", "new", "gone", "moved", "clash"].includes(value) ? value : "";
+    if (!result || typeof result.path !== "string" || result.path === "" || typeof result.root !== "string"
+        || result.root !== "" && result.root.charAt(0) !== "/" || typeof result.inside !== "string" || typeof result.branch !== "string"
+        || !whole(result.ahead) || !whole(result.behind) || !Array.isArray(result.entries)
+        || !result.entries.every(entry => entry && typeof entry.name === "string" && entry.name !== "" && entry.name.charAt(0) !== "/"
+            && typeof entry.kind === "string" && how(entry.staged) + how(entry.work) !== "")) return null;
+    return {
+        path: result.path, root: result.root, inside: result.inside, branch: result.branch,
+        detached: result.detached === true, upstream: result.upstream === true, ahead: result.ahead, behind: result.behind,
+        partial: result.partial === true,
+        entries: result.entries.map(entry => ({ name: entry.name, from: typeof entry.from === "string" ? entry.from : "",
+            kind: entry.kind, staged: how(entry.staged), work: how(entry.work) }))
+    };
+}
+
+// The lines of a file that went and came, in coloured pieces like readText's.
+function validateGitDiffResult(result) {
+    const whole = value => value === undefined || Number.isInteger(value) && value >= 0;
+    if (!result || typeof result.name !== "string" || !whole(result.added) || !whole(result.removed) || !Array.isArray(result.lines)
+        || !result.lines.every(line => line && [" ", "+", "-", "@"].includes(line.sign) && whole(line.old) && whole(line.new)
+            && Array.isArray(line.pieces) && line.pieces.every(piece => typeof piece === "string" && piece.length > 1))) return null;
+    return { name: result.name, added: result.added || 0, removed: result.removed || 0, binary: result.binary === true, partial: result.partial === true,
+        lines: result.lines.map(line => ({ sign: line.sign, old: line.old || 0, now: line.new || 0, pieces: line.pieces })) };
+}
+
+// The branches of a repository, the last used first.
+function validateGitBranchesResult(result) {
+    if (!result || !Array.isArray(result.branches) || !result.branches.every(one => one && typeof one.name === "string" && one.name !== "")) return null;
+    return { branches: result.branches.map(one => ({ name: one.name, when: Number(one.when) || 0, words: typeof one.words === "string" ? one.words : "", remote: one.remote === true })) };
+}
+
+// Programs that wait for the reader's word mean nothing was done.
+function validateGitDoneResult(result) {
+    if (!result || result.programs !== undefined && !(Array.isArray(result.programs) && result.programs.every(name => typeof name === "string"))) return null;
+    return { commit: typeof result.commit === "string" ? result.commit : "", programs: result.programs || [],
+        said: typeof result.said === "string" ? result.said : "" };
+}
+
+// A whole file for the editor. One that keeps a secret comes without its words.
+function validateEditTextResult(result) {
+    if (!result || typeof result.path !== "string" || result.path === "" || typeof result.text !== "string") return null;
+    const form = ["code", "markdown", "secret"].includes(result.form) ? result.form : "text";
+    if (form !== "secret" && (typeof result.stamp !== "string" || result.stamp === "")) return null;
+    return {
+        path: result.path,
+        form: form,
+        language: typeof result.language === "string" ? result.language : "",
+        text: result.text,
+        stamp: result.stamp || "",
+        tidy: result.tidy === true,
+        writable: result.writable === true
+    };
+}
+
+function validateSaveTextResult(result) {
+    return result && typeof result.path === "string" && typeof result.stamp === "string" && result.stamp !== ""
+        ? { path: result.path, stamp: result.stamp } : null;
+}
+
+function validateInkTextResult(result) {
+    const pieces = list => Array.isArray(list) && list.every(piece => typeof piece === "string" && piece.length > 1);
+    return result && Number.isInteger(result.from) && Array.isArray(result.lines) && result.lines.every(pieces)
+        ? { from: result.from, lines: result.lines } : null;
+}
+
+// A readText result, or null when malformed. A piece is a string whose first
+// character names its kind, so one that is empty cannot be drawn.
+function validateReadTextResult(result) {
+    if (!result || typeof result.path !== "string" || result.path === "" || !Array.isArray(result.lines)) return null;
+    const pieces = list => Array.isArray(list) && list.every(piece => typeof piece === "string" && piece.length > 1);
+    const lines = list => Array.isArray(list) && list.every(pieces);
+    if (!lines(result.lines)) return null;
+    const blocks = Array.isArray(result.blocks) ? result.blocks : [];
+    for (const block of blocks) {
+        if (!block || typeof block.kind !== "string"
+            || (block.pieces !== undefined && !pieces(block.pieces))
+            || (block.lines !== undefined && !lines(block.lines))
+            || (block.rows !== undefined && !(Array.isArray(block.rows) && block.rows.every(lines)))) return null;
+    }
+    return {
+        path: result.path,
+        form: ["code", "markdown", "secret"].includes(result.form) ? result.form : "text",
+        language: typeof result.language === "string" ? result.language : "",
+        lines: result.lines,
+        blocks: blocks,
+        tidied: result.tidied === true,
+        partial: result.partial === true
+    };
+}
+
+// A look into a folder, for its icon: how much is inside and what looks out.
+function validatePeekResult(result) {
+    if (!result || typeof result.path !== "string" || result.path === ""
+        || !Number.isInteger(result.count) || result.count < 0
+        || !Array.isArray(result.cards)
+        || !result.cards.every(card => card && typeof card.path === "string" && card.path.charAt(0) === "/" && typeof card.kind === "string")) return null;
+    return { path: result.path, count: result.count, more: result.more === true,
+        cards: result.cards.slice(0, 3).map(card => ({ path: card.path, kind: card.kind })) };
+}
+
+// The sizes of pictures, read from their headers. Zero means nobody could tell.
+function validateShapesResult(result) {
+    if (!result || !Array.isArray(result.shapes)) return null;
+    const whole = value => Number.isInteger(value) && value >= 0;
+    if (!result.shapes.every(shape => shape && typeof shape.path === "string" && whole(shape.width) && whole(shape.height))) return null;
+    return { shapes: result.shapes.map(shape => ({ path: shape.path, width: shape.width, height: shape.height })) };
+}
+
+// The disk a folder is on, and what has lain in that folder for a month.
+function validateOverviewResult(result) {
+    const size = value => typeof value === "number" && Number.isFinite(value) && value >= 0;
+    if (!result || typeof result.path !== "string" || !size(result.total) || !size(result.free) || !result.old
+        || !Number.isInteger(result.old.count) || result.old.count < 0 || !size(result.old.size) || !Array.isArray(result.old.largest)
+        || !result.old.largest.every(file => file && typeof file.path === "string" && file.path.charAt(0) === "/" && typeof file.kind === "string" && size(file.size))
+        || !Array.isArray(result.newest)
+        || !result.newest.every(file => file && typeof file.path === "string" && file.path.charAt(0) === "/" && typeof file.kind === "string" && Number.isInteger(file.modified))) return null;
+    return { path: result.path, total: result.total, free: result.free,
+        newest: result.newest.slice(0, 6).map(file => ({ path: file.path, kind: file.kind, modified: file.modified })),
+        old: { count: result.old.count, size: result.old.size, largest: result.old.largest.slice(0, 8).map(file => ({ path: file.path, kind: file.kind, size: file.size })) } };
 }
 
 // A mediaInfo result into plain numbers and EXIF text, or null when
@@ -167,7 +401,37 @@ function validateMediaInfoResult(result) {
 // cannot be named, navigated or acted on. An older backend omits mounted,
 // removable and unmountable, so a path still implies a mounted row but no
 // device actions are offered.
-var deviceKinds = ["computer", "partition", "ssd", "hdd", "drive"];
+var deviceKinds = ["computer", "partition", "ssd", "hdd", "drive", "phone"];
+
+// GVfs rows are identified by gvfs:<mount>/<storage> without allowing path
+// traversal or control characters in the identifier.
+function validGVFSDeviceId(device) {
+    if (!device.startsWith("gvfs:")) return false;
+    const rest = device.slice(5);
+    if (rest === "" || rest.charAt(0) === "/" || rest.charAt(rest.length - 1) === "/") return false;
+    const parts = rest.split("/");
+    if (parts.length < 1 || parts.length > 2) return false;
+    if (!/^(mtp|gphoto2|afc):[^/]+$/.test(parts[0])) return false;
+    const mountRest = parts[0].slice(parts[0].indexOf(":") + 1);
+    if (mountRest === "." || mountRest === "..") return false;
+    for (let i = 0; i < parts.length; i++) {
+        const part = parts[i];
+        if (part === "" || part === "." || part === "..") return false;
+        if (/[\u0000-\u001f\u007f]/.test(part)) return false;
+    }
+    return true;
+}
+
+function validateDevicesReply(result) {
+    const devices = validateDevicesResult(result);
+    if (!devices) return null;
+    if (result.phoneScanComplete !== undefined && typeof result.phoneScanComplete !== "boolean")
+        return null;
+    return {
+        devices: devices,
+        phoneScanComplete: result.phoneScanComplete !== false
+    };
+}
 
 function validateDevicesResult(result) {
     if (!result || !Array.isArray(result.devices)) return null;
@@ -180,33 +444,52 @@ function validateDevicesResult(result) {
         if (mounted && item.path.charAt(0) !== "/") return null;
         if (!mounted && item.path !== "") return null;
         const device = typeof item.device === "string" ? item.device : "";
-        if (device !== "" && !device.startsWith("/dev/")) return null;
+        if (device !== "" && !device.startsWith("/dev/") && !validGVFSDeviceId(device)) return null;
         if (!mounted && device === "") return null;
-        out.push({
+        const entry = {
             name: item.name,
             label: typeof item.label === "string" ? item.label : "",
             path: item.path,
             kind: deviceKinds.indexOf(item.kind) >= 0 ? item.kind : "drive",
             size: typeof item.size === "string" ? item.size : "",
+            free: typeof item.free === "string" ? item.free : "",
             device: device,
             mounted: mounted,
             removable: item.removable === true,
             unmountable: item.unmountable === true
-        });
+        };
+        if (typeof item.model === "string" && item.model !== "") entry.model = item.model;
+        if (typeof item.fsType === "string" && item.fsType !== "") entry.fsType = item.fsType;
+        if (typeof item.uuid === "string" && item.uuid !== "") entry.uuid = item.uuid;
+        if (typeof item.partUuid === "string" && item.partUuid !== "") entry.partUuid = item.partUuid;
+        if (typeof item.serial === "string" && item.serial !== "") entry.serial = item.serial;
+        out.push(entry);
     }
     return out;
 }
 
-// A mount or eject reply refreshes the sidebar and carries the mount point
-// after a mount.
+// A mount, unmount or eject reply refreshes the sidebar, carries the mount
+// point after a mount, and optionally lists mount points detached by the action.
 function validateDeviceActionResult(result) {
     if (!result || !Array.isArray(result.devices)) return null;
     if (result.path !== undefined && typeof result.path !== "string") return null;
+    if (result.removedMounts !== undefined && !Array.isArray(result.removedMounts)) return null;
     const devices = validateDevicesResult({ devices: result.devices });
     if (!devices) return null;
     const path = typeof result.path === "string" ? result.path : "";
     if (path !== "" && path.charAt(0) !== "/") return null;
-    return { path: path, devices: devices };
+    const out = { path: path, devices: devices };
+    if (result.removedMounts !== undefined) {
+        const removed = [];
+        for (var i = 0; i < result.removedMounts.length; i++) {
+            var mount = result.removedMounts[i];
+            if (typeof mount !== "string" || mount === "" || mount.charAt(0) !== "/")
+                return null;
+            removed.push(mount);
+        }
+        out.removedMounts = removed;
+    }
+    return out;
 }
 
 // Recursive folder sizes into plain rows, or null when malformed.
@@ -216,14 +499,24 @@ function validateFolderSizeResult(result) {
     var sizes = [];
     for (var i = 0; i < result.sizes.length; i++) {
         var size = result.sizes[i];
-        if (!size || typeof size.path !== "string" || typeof size.size !== "number"
-            || typeof size.files !== "number" || typeof size.folders !== "number") return null;
+        if (!size || typeof size.path !== "string"
+            || !Number.isInteger(size.size) || size.size < 0
+            || !Number.isInteger(size.files) || size.files < 0
+            || !Number.isInteger(size.folders) || size.folders < 0
+            || (size.valid !== undefined && typeof size.valid !== "boolean")
+            || (size.error !== undefined && typeof size.error !== "string")) return null;
+        var error = typeof size.error === "string" ? size.error : "";
+        if (size.valid === false && !error) return null;
+        // Older backends only sent error. Treat a missing valid flag as exact
+        // only when they reported no error at all.
+        var valid = typeof size.valid === "boolean" ? size.valid && error === "" : error === "";
         sizes.push({
             path: size.path,
             size: size.size,
             files: size.files,
             folders: size.folders,
-            error: typeof size.error === "string" ? size.error : ""
+            valid: valid,
+            error: error
         });
     }
     return { sizes: sizes };
@@ -245,7 +538,22 @@ function validateStartPathResult(result) {
 function validateWatchResult(result) {
     if (!result || typeof result.path !== "string"
         || typeof result.watching !== "boolean") return null;
-    return { path: result.path, watching: result.watching };
+    var out = { path: result.path, watching: result.watching };
+    if (Number.isSafeInteger(result.watchId) && result.watchId > 0)
+        out.watchId = result.watchId;
+    return out;
+}
+
+// A pause reply says whether the job is paused now; a resume reply whether it
+// was and goes on.
+function validatePauseResult(result) {
+    if (!result || typeof result.paused !== "boolean") return null;
+    return { paused: result.paused };
+}
+
+function validateResumeResult(result) {
+    if (!result || typeof result.resumed !== "boolean") return null;
+    return { resumed: result.resumed };
 }
 
 // A cancel reply must say whether it stopped anything.
@@ -268,7 +576,9 @@ function validatePermissionsResult(result) {
 
 function validateClipboardStateResult(result) {
     if (!result || typeof result.available !== "boolean") return null;
-    return { available: result.available };
+    var out = { available: result.available };
+    if (typeof result.own === "boolean") out.own = result.own;
+    return out;
 }
 
 function validateClipboardResult(result) {
@@ -296,9 +606,13 @@ function validateClipboardResult(result) {
 
 // A JS string counts UTF-16 code units. One unit maps to at most three UTF-8
 // bytes (RFC 3629), so this cap guarantees a line stays below the backend's
-// 64 KiB byte limit without needing a Web API like TextEncoder in QML.
-var maxRequestCodeUnits = 16000;
-var codes = { requestTooLarge: "request_too_large" };
+// 4 MiB byte limit without needing a Web API like TextEncoder in QML.
+var maxRequestCodeUnits = 1000000;
+// The same number as apiVersion in backend/model.go: raise both together.
+var apiVersion = 10;
+// Metadata is asked for in small batches, so visible rows never wait for all.
+var statBatchCodeUnits = 16000;
+var codes = { requestTooLarge: "request_too_large", unknownCommand: "unknown_command", changed: "changed", password: "password", noFolder: "no_folder", phoneCopyMetadata: "phone_copy_metadata" };
 
 function requestFits(line) {
     return typeof line === "string" && line.length <= maxRequestCodeUnits;
@@ -318,11 +632,33 @@ var kinds = {
     search: "search",
     watchDir: "watchDir",
     unwatchDir: "unwatchDir",
+    watchBeside: "watchBeside",
     stat: "stat",
     folderSize: "folderSize",
     startPath: "startPath",
     thumbnail: "thumbnail",
     mediaInfo: "mediaInfo",
+    readText: "readText",
+    listArchive: "listArchive",
+    lookInto: "lookInto",
+    space: "space",
+    copies: "copies",
+    alike: "alike",
+    gitStatus: "gitStatus",
+    gitDiff: "gitDiff",
+    gitAdd: "gitAdd",
+    gitDrop: "gitDrop",
+    gitCommit: "gitCommit",
+    gitUncommit: "gitUncommit",
+    gitBranches: "gitBranches",
+    gitSwitch: "gitSwitch",
+    gitBranch: "gitBranch",
+    editText: "editText",
+    saveText: "saveText",
+    inkText: "inkText",
+    peekFolder: "peekFolder",
+    shapes: "shapes",
+    overview: "overview",
     devices: "devices",
     mountDevice: "mountDevice",
     unmountDevice: "unmountDevice",
@@ -330,23 +666,56 @@ var kinds = {
     setClipboard: "setClipboard",
     getClipboard: "getClipboard",
     clearClipboard: "clearClipboard",
+    jobAsk: "jobAsk",
+    jobView: "jobView",
     operation: "operation",
     ping: "ping",
-    cancel: "cancel"
+    cancel: "cancel",
+    pause: "pause",
+    resume: "resume"
 };
 
+// What the backend speaks. One from before the number existed sends none.
+function validatePingResult(result) {
+    const out = { api: result && Number.isInteger(result.api) ? result.api : 1 };
+    // the token the window's plans are asked under
+    if (result && typeof result.window === "string" && result.window !== "") out.window = result.window;
+    return out;
+}
+
 function validatorFor(kind) {
+    if (kind === kinds.ping) return validatePingResult;
     if (kind === kinds.listDir) return validateListResult;
+    if (kind === kinds.jobAsk) return validateJobAskResult;
+    if (kind === kinds.jobView) return validateJobViewResult;
     if (kind === kinds.listTrash) return validateListResult;
     if (kind === kinds.search) return validateSearchResult;
-    if (kind === kinds.watchDir || kind === kinds.unwatchDir) return validateWatchResult;
+    if ([kinds.watchDir, kinds.unwatchDir, kinds.watchBeside].includes(kind)) return validateWatchResult;
     if (kind === kinds.stat) return validateStatResult;
     if (kind === kinds.folderSize) return validateFolderSizeResult;
     if (kind === kinds.startPath) return validateStartPathResult;
     if (kind === kinds.cancel) return validateCancelResult;
+    if (kind === kinds.pause) return validatePauseResult;
+    if (kind === kinds.resume) return validateResumeResult;
     if (kind === kinds.thumbnail) return validateThumbnailResult;
     if (kind === kinds.mediaInfo) return validateMediaInfoResult;
-    if (kind === kinds.devices) return validateDevicesResult;
+    if (kind === kinds.readText) return validateReadTextResult;
+    if (kind === kinds.listArchive) return validateArchiveResult;
+    if (kind === kinds.lookInto) return validateLookResult;
+    if (kind === kinds.space) return validateSpaceResult;
+    if (kind === kinds.copies) return validateCopiesResult;
+    if (kind === kinds.alike) return validateAlikeResult;
+    if (kind === kinds.gitStatus) return validateGitStatusResult;
+    if (kind === kinds.gitDiff) return validateGitDiffResult;
+    if (kind === kinds.gitBranches) return validateGitBranchesResult;
+    if ([kinds.gitAdd, kinds.gitDrop, kinds.gitCommit, kinds.gitUncommit, kinds.gitSwitch, kinds.gitBranch].includes(kind)) return validateGitDoneResult;
+    if (kind === kinds.editText) return validateEditTextResult;
+    if (kind === kinds.saveText) return validateSaveTextResult;
+    if (kind === kinds.inkText) return validateInkTextResult;
+    if (kind === kinds.peekFolder) return validatePeekResult;
+    if (kind === kinds.shapes) return validateShapesResult;
+    if (kind === kinds.overview) return validateOverviewResult;
+    if (kind === kinds.devices) return validateDevicesReply;
     if (kind === kinds.mountDevice || kind === kinds.unmountDevice || kind === kinds.ejectDevice) return validateDeviceActionResult;
     if (kind === kinds.setClipboard) return validateClipboardStateResult;
     if (kind === kinds.getClipboard) return validateClipboardResult;
@@ -358,6 +727,11 @@ function validatorFor(kind) {
 if (typeof module !== "undefined" && module.exports) {
     module.exports = {
         parseLine: parseLine,
+        validateTransferDetails: validateTransferDetails,
+        apiVersion: apiVersion,
+        validatePingResult: validatePingResult,
+        validateJobAskResult: validateJobAskResult,
+        validateJobViewResult: validateJobViewResult,
         validateListResult: validateListResult,
         validateSearchResult: validateSearchResult,
         validateWatchResult: validateWatchResult,
@@ -365,9 +739,28 @@ if (typeof module !== "undefined" && module.exports) {
         validateFolderSizeResult: validateFolderSizeResult,
         validateStartPathResult: validateStartPathResult,
         validateCancelResult: validateCancelResult,
+        validatePauseResult: validatePauseResult,
+        validateResumeResult: validateResumeResult,
         validateThumbnailResult: validateThumbnailResult,
         validateMediaInfoResult: validateMediaInfoResult,
+        validateReadTextResult: validateReadTextResult,
+        validateArchiveResult: validateArchiveResult,
+        validateSpaceResult: validateSpaceResult,
+        validateCopiesResult: validateCopiesResult,
+        validateAlikeResult: validateAlikeResult,
+        validateGitStatusResult: validateGitStatusResult,
+        validateGitDiffResult: validateGitDiffResult,
+        validateGitDoneResult: validateGitDoneResult,
+        validateGitBranchesResult: validateGitBranchesResult,
+        validateLookResult: validateLookResult,
+        validateEditTextResult: validateEditTextResult,
+        validateSaveTextResult: validateSaveTextResult,
+        validateInkTextResult: validateInkTextResult,
+        validatePeekResult: validatePeekResult,
+        validateShapesResult: validateShapesResult,
+        validateOverviewResult: validateOverviewResult,
         validateDevicesResult: validateDevicesResult,
+        validateDevicesReply: validateDevicesReply,
         validateDeviceActionResult: validateDeviceActionResult,
         validatePermissionsResult: validatePermissionsResult,
         validateClipboardStateResult: validateClipboardStateResult,
@@ -377,6 +770,7 @@ if (typeof module !== "undefined" && module.exports) {
         trashLocation: trashLocation,
         requestFits: requestFits,
         maxRequestCodeUnits: maxRequestCodeUnits,
+        statBatchCodeUnits: statBatchCodeUnits,
         validatorFor: validatorFor,
         isStaleListing: isStaleListing
     };

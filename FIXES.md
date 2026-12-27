@@ -12,6 +12,72 @@ Each ID is used once in a one-line code comment at the line that carries the
 fix. The full story stays here. Line numbers are deliberately not used because
 lines move; file and function names stay useful.
 
+## OB-038 - Copies and moves to MTP phone storage failed during permission handling
+
+Source: live transfer testing on the installed package, 2026-12-27.
+
+Symptom: a 72-file paste from the computer to a realme phone over MTP
+reported that the file's permissions or extended attributes could not be
+preserved. Zero files were published and every original stayed intact. A
+plain file, an empty file and a folder also failed, and failed folder copies
+left hidden `.ryofiles-copy-*` stages on the phone.
+
+Cause: the transfer code applied POSIX permissions with `fchmod` and
+extended attributes with `fsetxattr` after copying each item. GVfs MTP
+rejects both with `EOPNOTSUPP` even when the file already has the requested
+`0600` mode. Folder cleanup retried `fchmod`, so the cleanup error replaced
+the original failure and the private stage stayed behind.
+
+Fix: `backend/phone_transfer.go` detects local GVfs MTP endpoints through the
+owner-only FUSE root and a pinned destination parent, serializes phone
+operations so cancellation can still stop queued work, and applies the
+phone's own projected `0600`/`0700` defaults and dates. Explicit attributes,
+ACLs, restrictive modes and executable bits require confirmation to copy
+file contents only; a Move refuses instead and keeps its original. Symbolic
+links are refused on phone storage. `backend/copy_tree.go` and
+`backend/transfer.go` stage phone writes at a sibling name, verify the
+complete tree, and report metadata differences once per action.
+`quickshell/PhoneCopyDialog.qml` asks before a contents-only copy.
+`quickshell/MainWindow.qml` offers only Skip and Keep Both for phone
+conflicts, keeps the clipboard on failure, records no Undo for phone
+arrivals, and shows the metadata notice.
+
+Proof: `backend/phone_transfer_test.go`, `backend/errors_test.go`,
+`backend/conflict_test.go`, `backend/transfer_hardlink_test.go`,
+`quickshell/lib/protocol.test.mjs`, and the installed live transfer matrix in
+[docs/phone-transfer-plan.md](docs/phone-transfer-plan.md). Commit: local
+commit on `rebase/on-ryoku-dev-unstable-dev`.
+
+## OB-039 - Moving a folder off MTP could leave the source in a hidden stage
+
+Source: live transfer testing on the installed package, 2026-12-27.
+
+Symptom: moving a folder from the phone to the computer copied every file
+correctly, then reported that the source could not be removed. The original
+folder remained under a hidden `.ryofiles-move-*` name on the phone, and a
+plain file move could also drop the clipboard entry for the recovered path.
+
+Cause: after the phone folder was renamed into the private source stage,
+GVfs MTP reported a new modification time for the same directory. The
+identity guard required the old timestamp, stopped before deleting the
+staged children, and the rollback name was already occupied.
+
+Fix: `backend/move_cleanup.go` and `backend/phone_transfer_verify.go`
+re-observe the renamed phone object with the same identity apart from GVfs
+times, independently verify every name, empty directory and SHA-256 file
+digest in both trees before removing any source entry, and recheck the
+source and destination before unlinking each item. If retirement still
+cannot finish, Ryofiles attempts to restore the public name, never
+overwrites a new item there, reports the partial result, and includes the
+verified hidden recovery path when one exists. `quickshell/MainWindow.qml`
+keeps the notice and source path honest and offers no Undo entry.
+
+Proof: `backend/phone_transfer_test.go` covers same-object time changes,
+changed children, destination replacement, cleanup collisions, cancellation
+and recovery-path validation. The installed live transfer matrix and repeated
+real-phone cases are recorded in [docs/phone-transfer-plan.md](docs/phone-transfer-plan.md).
+Commit: local commit on `rebase/on-ryoku-dev-unstable-dev`.
+
 ## OB-036 - The Trash view missed items trashed from other disks
 
 Source: user report, 2026-12-03.

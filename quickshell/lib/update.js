@@ -32,6 +32,15 @@ function validateCheckResult(result) {
     return { update: result.update, current: result.current, remote: result.remote };
 }
 
+// Local install classification: only a per-user release tree the helper may
+// update reports success. Package-managed, NixOS and checkout copies arrive
+// as permanent failure codes instead, so no network check is needed.
+function validateInfoResult(result) {
+    if (!result || result.install !== "user"
+        || typeof result.current !== "string" || result.current === "") return null;
+    return { install: "user", current: result.current };
+}
+
 var knownStates = { none: true, staged: true, done: true, failed: true };
 
 // One step of the detached apply run, read back from its state file.
@@ -44,6 +53,14 @@ function validateStatusResult(result) {
         code: typeof result.code === "string" ? result.code : "",
         error: typeof result.error === "string" ? result.error : ""
     };
+}
+
+// Whether the window should load its files again when they change. The updater
+// swaps a release tree under the window and counts on it, and so does work on a
+// checkout. A package is replaced file by file while its backend keeps running,
+// so a window there stays as it was opened.
+function reloads(shellDir, configHome) {
+    return !["/usr/", "/nix/", configHome + "/quickshell/"].some(root => (shellDir + "/").startsWith(root));
 }
 
 // Codes that mean the channel itself cannot work here, so polling stops
@@ -64,8 +81,10 @@ function isPermanent(code) {
 
 if (typeof module !== "undefined" && module.exports) {
     module.exports = {
+        reloads: reloads,
         parseEnvelope: parseEnvelope,
         validateCheckResult: validateCheckResult,
+        validateInfoResult: validateInfoResult,
         validateStatusResult: validateStatusResult,
         isPermanent: isPermanent
     };

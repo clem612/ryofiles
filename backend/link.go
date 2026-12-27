@@ -15,6 +15,10 @@ import (
 // intentionally records an absolute path outside the destination. Keep the
 // selected name (including a shortcut's own path) and never open its data.
 func linkEntry(path, target string) (string, *APIError) {
+	return linkEntryWithHistory(path, target, nil)
+}
+
+func linkEntryWithHistory(path, target string, h *historyGuard) (string, *APIError) {
 	source, apiErr := expandTargetPath(path)
 	if apiErr != nil {
 		return "", apiErr
@@ -38,8 +42,14 @@ func linkEntry(path, target string) (string, *APIError) {
 		return "", apiErr
 	}
 	defer root.Close()
+	if apiErr := refusePhoneWritePath(full); apiErr != nil {
+		return "", apiErr
+	}
 	if info.IsDir() && targetInsideSource(source, filepath.Dir(full)) {
 		return "", apiError(errBadTarget, msgOutsideSource)
+	}
+	if err := h.check(unix.AT_FDCWD, source); err != nil {
+		return "", err
 	}
 	// Symlink creates the leaf exclusively inside the pinned directory.
 	// A competitor claiming the name since destinationFor wins the race.
@@ -51,6 +61,16 @@ func linkEntry(path, target string) (string, *APIError) {
 			return "", apiError(errUnsupported, msgLinkUnsupported)
 		default:
 			return "", classifyOpError(err)
+		}
+	}
+	if h != nil {
+		h.sourceID, h.id = h.id, ""
+		if dir, err := root.Open("."); err == nil {
+			defer dir.Close()
+			h.created(int(dir.Fd()), name)
+			if link, err := root.Readlink(name); err != nil || link != source {
+				h.id = ""
+			}
 		}
 	}
 	return full, nil

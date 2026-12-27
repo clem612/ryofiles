@@ -57,6 +57,11 @@ requirement, not a final pass.
 - Fact-check claims that depend on an external API or protocol against primary
   documentation. If a behavior is shown only by a local probe, record it as
   pending verification, not verified.
+- Report everything you are doing as you do it, so the maintainer can read
+  what is going on: before each step or tool call, say in plain language what
+  you are about to do and why, then report what actually happened, including
+  failures, conflicts or unexpected changes. Do not wait until the end to
+  summarize.
 - When you finish, write a dated entry in `SECURITY.md` if security changed,
   and update the "current state" section below.
 
@@ -97,7 +102,1384 @@ did not follow all of them.
   changelog entry, and verify it on a running system before proposing it.
 - Do not push until the maintainer says to.
 
-## Current state, 2026-12-16
+## Current state of the Ryoku fork, 2026-12-27 topic branch split
+
+The combined branch `unstable` remains intact on the
+single worktree `/home/ryoku/Projects/ryofiles-app` with all 54
+port commits (48 code and tooling plus six docs-only) and the full handoff
+docs. The work was also split into topic
+branches for testing: `fix/search`, `fix/recovery`, `fix/transfers-trash`,
+`fix/views-navigation`, `fix/devices`, `fix/previews-styles`,
+`fix/selection-files`, `fix/security-protocol`, `fix/regressions` and
+`feature/phone-storage` form the main dependency stack from `76a9e0a`, while
+`fix/updater` and `chore/build-tooling` form a separate build/tooling stack.
+The topic copies carry the code and tests with markdown handoff changes
+stripped so they do not conflict across topics; the six docs-only commits
+stay on the integration branch.
+
+`feature/phone-storage` is a local branch ref at `00f476a` containing the
+seven phone commits on top of the main code fixes. It has no separate
+worktree; all topic branch refs share the repo with
+`/home/ryoku/Projects/ryofiles-app` and can be inspected or checked out
+from there. The combined `unstable` branch already contains the
+work from every topic branch. On 2026-12-27, old source and backup branches,
+the old stash and unreachable commits were removed, so only `unstable`
+and the 12 split topic branches remain. There are no other worktrees. The
+integration branch was renamed from `rebase/on-ryoku-dev-unstable-dev`, and
+the split work was consolidated from the former
+`ryofiles-app-rebase`/`ryofiles-app-port` worktrees into
+`/home/ryoku/Projects/ryofiles-app`.
+
+Every topic branch passed backend compile, `go vet`, the 44 Node test files
+and updater Go tests. `feature/phone-storage` also passed the full backend Go
+suite and offscreen `device-gvfs` and `device-polling-overlap` QML tests. The
+branch table, commit ranges and verification details are in
+[REBASE.md](REBASE.md). Nothing was pushed, and the installed package was not
+changed by the split.
+
+## Current state of the Ryoku fork, 2026-12-27 Rebase onto fork tip 76a9e0a
+
+All 54 port commits were rebased onto `ryoku-dev/unstable-dev` at `76a9e0a`
+and committed locally on `rebase/on-ryoku-dev-unstable-dev` at `98867c6`;
+nothing was pushed. The fork adds 15 commits after `2efd426`, including
+file-job name confinement, place resolution, old job event delivery and
+restart recovery. The single conflict at `4e778af` in
+`quickshell/Singletons/Backend.qml` kept the fork's `_jobsHeard` property
+and the port's `recovered()` and `restartExhausted()` signals. All 54 patch
+IDs and messages match the pre-rebase branch; no commit was dropped.
+
+Backend Go tests (`-count=1`, `-count=1 -race` with no races, `go vet` with
+`$RYOFILES_TEST_LDFLAGS`), updater Go tests and vet, all 44 Node tests, and
+pinned packaging, release, archive, launcher, low-space and NixOS
+transfer-storage checks passed. The 376-run offscreen QML matrix across 47
+suites and all eight style/mode combinations completed with 370 passes; the
+six failures were pre-existing: the two Adwaita `search` runs also failed on
+the original port, and the other four passed on repeat or on baseline
+builds. Private headless Weston checks passed for restart, exit recovery and
+navigation, and headless Sway focus checks passed on the installed package;
+source-tree and one package `live-refresh` runs had pre-existing dark-mode
+timing misses that passed on repeat. The local Nix package is at
+`/nix/store/m2s1g4j400y3wq8zbfb6xw2n7gh38ymz-ryofiles-0.36.1`, linked from
+`.nix-ryofiles` and `~/.local/bin/ryofiles`, with packaged QML matching the
+worktree. Mixed-version checks passed both ways. A visible installed-build
+test on the maintainer's native Wayland desktop with an isolated profile and
+disposable fixture passed open, preview, rename, recovery, Undo and
+second-launch selection; screenshots and logs are under
+`/tmp/opencode/rebase-76a9e0a.4h7eat/live-pkg3/` and `live-pkg3.log`. The
+test window, fixture and isolated profile were removed and the desktop was
+left on workspace `ws-28`.
+
+Pre-existing findings not fixed in the rebase are recorded as OB-040
+through OB-043 in [OPEN-BUGS.md](OPEN-BUGS.md) and in
+[REBASE.md](REBASE.md). `REBASE.md`, `SECURITY.md`, `CHANGELOG.md` and
+`OPEN-BUGS.md` are updated. Nothing was pushed.
+
+## Current state of the Ryoku fork, 2026-12-27 PTP and AFC coverage
+
+PTP/gphoto2 and AFC support is committed locally as `a5080ef` on
+`rebase/on-ryoku-dev-unstable-dev`; nothing was pushed. `backend/gvfs_devices.go`
+and `backend/gvfs_phone_path.go` now use scheme-aware storage roots: MTP and
+AFC house-arrest (`afc:host=...,port=3`) expose child storage/app rows, while
+gphoto2 and ordinary AFC mounts use the mount root as the storage root.
+`backend/phone_transfer.go`, `backend/transfer.go` and
+`backend/move_cleanup.go` reuse verified Copy and Move for sources from
+PTP/AFC, retire those move sources with guarded in-place deletion instead of
+a device-side rename, and skip synthetic source metadata so local copies use
+`0600` files and `0700` folders. All PTP/AFC writes are refused with the
+pinned `msgPhoneWriteUnsupported` message from Copy/Move destinations,
+Create New, rename and renameAll, Link, Set Permissions, text save, archive
+extract/compress, shrink, Trash restore, git mutations and job plans.
+Permanent deletion stays available after confirmation and refuses the mount
+or storage root. PTP synthetic `store_*` roots are protected as storage roots
+too, and `backend/gvfs_volumes.go` caches validated display names from
+`gio mount -li` so a PTP device row shows its device name instead of its
+encoded USB address.
+
+Live PTP verification passed on a realme RMX3636 in Picture transfer mode on
+2026-12-27 with the installed package: one `RMX3636` row at 223.9G across both
+PTP stores, browse and refresh, Copy and Move to the computer with matching
+SHA-256 and private `0600` modes, confirmed permanent delete, and every write
+and mount/store-root refusal left the device unchanged. No iPhone/iPad was
+available, so AFC hardware verification, write support, metadata preservation
+and atomic moves remain deferred in
+[docs/phone-transfer-plan.md](docs/phone-transfer-plan.md#ptp-and-afc-coverage-2026-12-27).
+
+`backend/phone_ptp_afc_test.go` covers scheme-aware path classification,
+gphoto2, ordinary AFC and AFC house-arrest Copy/Move from device, changed
+source retention, mount-root and PTP store-root refusal, all guarded write
+refusals and permanent deletion with root protection.
+`backend/gvfs_devices_test.go` covers device rows, `gvfsPhoneHasStorageDirs`
+and friendly mount labels; `backend/errors_test.go` pins the new message.
+Final backend Go tests (`-count=1`, pinned flags, umask 022, 49.002s),
+focused `-race` phone/GVFS/delete tests (2.945s), `go vet`, updater Go tests
+and vet, and all 44 Node tests passed. `CHANGELOG.md`, `SECURITY.md`,
+`REBASE.md`, `docs/known-limitations.md` and `docs/hand-test-v1.0.0.md` are
+updated. Committed locally as `a5080ef`; nothing was pushed.
+
+## Current state of the Ryoku fork, 2026-12-27 very large payloads
+
+The large-payload follow-up is committed locally as `f73d7a9` on
+`rebase/on-ryoku-dev-unstable-dev` after `43dec97`; nothing was pushed.
+`backend/operations.go` copies through a pooled 1 MiB buffer with pause and
+cancellation checks between chunks, and single regular-file copies take their
+total from the source stamp instead of a background `measure` walk that
+reaches MTP. `backend/progress.go`, `backend/phone_transfer_verify.go`,
+`backend/serve.go`, `quickshell/lib/progress.js`, `protocol.js`, `Backend.qml`,
+`MainWindow.qml` and `WorkRow.qml` carry an optional `phase: "verifying"`
+progress event and show **Verifying** while phone read-backs run, hiding copy
+speed. Protocol 9 rose to 10 on both sides; unknown phases are ignored.
+Post-publication verification and move source cleanup use the pause-aware job
+context; cleanup uses `context.WithoutCancel` so a late stop cannot interrupt
+it, and backend shutdown releases a paused gate so committed cleanup finishes.
+`backend/large_payload_test.go` and the Node tests cover streaming, totals
+past 4 GiB, phase parsing and pause during verification and cleanup.
+
+Full backend Go tests (`-count=1`, 73.827s), focused `-race` tests, `go vet`
+and all 44 Node test files passed, along with `tests/pause.sh` and
+`tests/device-gvfs.sh`. The rebuilt package at
+`/nix/store/4gcf1vjqxd6wp6zx4k7l27grnid17plz-ryofiles-0.36.1` matches
+`quickshell/` and passed the visible installed-window run on native Wayland
+with the realme RMX3636 using disposable 64 MiB files: copy to phone (14.98 s,
+Pause during **Verifying**), copy from phone (6.45 s, Pause held bytes) and
+move from phone (15.43 s, Pause during **Verifying**, empty source). All
+SHA-256 digests matched, no hidden stages remained, and both disposable
+trees were removed. Evidence is `/tmp/opencode/ryofiles-large-qa/`.
+`CHANGELOG.md`, `SECURITY.md`, `REBASE.md`, `POLICIES.md`,
+`docs/phone-transfer-plan.md`, `docs/known-limitations.md` and
+`docs/hand-test-v1.0.0.md` are updated. Committed locally as `f73d7a9`; the
+microSD storage pass below followed it.
+
+## Current state of the Ryoku fork, 2026-12-27 microSD storage
+
+The microSD storage pass is verified locally on
+`rebase/on-ryoku-dev-unstable-dev` after `f73d7a9`; nothing was pushed.
+No app code changed: the existing phone path already treats every mounted
+MTP storage root as its own phone storage, and GVfs reports each root's own
+capacity. `backend/phone_transfer_test.go` covers Copy between internal
+storage and the SD card root and Move back from it.
+`backend/phone_delete_test.go` covers permanent deletion of an SD-card file
+and nested folder and refuses deleting the SD card root.
+`tests/DeviceGvfs.qml` requires an SD card size, SD-card path recognition
+and cross-storage phone-work detection.
+
+Full backend Go tests (`-count=1`, pinned flags, umask 022, 61.532s),
+focused `-race` phone tests, `go vet`, all 44 Node test files and
+`tests/device-gvfs.sh` passed. On the connected realme RMX3636 with the
+microSD card mounted, the installed package at
+`/nix/store/4gcf1vjqxd6wp6zx4k7l27grnid17plz-ryofiles-0.36.1` listed
+Internal shared storage at 223.9G and SD card at 29.1G. A real-card wire
+probe against the installed backend passed all 22 disposable cases,
+including transfers and moves both ways between desktop and SD card and
+between internal storage and SD card, Keep Both, permanent delete of card
+files and folders, and refusal to delete the SD card root. A visible
+installed-window run on native Wayland passed four transfer cases and a
+3-item delete through the confirmation dialog, with matching snapshots and
+no new hidden stage. Evidence is `/tmp/opencode/ryofiles-sd-qa/`. The only
+hidden phone folder is the pre-existing
+`.ryofiles-copy-6O4DCWDXRRPLLX67YYLF72SN32` from 25 December, left
+untouched. The PTP/AFC pass above followed it; next is unplugging during an
+active transfer.
+
+## Current state of the Ryoku fork, 2026-12-27 phone transfer speed
+
+The phone transfer speed follow-up is committed locally on
+`rebase/on-ryoku-dev-unstable-dev` after `751ff87`; nothing was pushed.
+`backend/transfer.go` now takes the serialized phone gate before any source,
+destination or symlink check can touch MTP when either expanded endpoint is
+on an MTP mount, keeping the post-resolution gate for symlinked endpoints and
+releasing it once. `quickshell/MainWindow.qml` tracks active phone batches,
+defers device polling, monitor scans and live listing refreshes during them,
+resumes both after the last batch ends and schedules one device refresh.
+`quickshell/lib/operations.js` runs phone-related batches one at a time.
+`backend/phone_transfer_test.go`, `tests/DeviceGvfs.qml` and
+`quickshell/lib/operations.test.mjs` cover the serialization and deferral.
+The same verification model and byte/tree checks are unchanged.
+
+Backend Go tests (`-count=1`, focused `-race` phone and transfer tests,
+`go vet`), Node `operations.test.mjs` and focused QML suites (`device-gvfs`,
+`device-polling-overlap`, `live-refresh`, `pause`, `conflict`) passed. The
+rebuilt Nix package at
+`/nix/store/g8sbkbav46mdmg0fbb09wivm7zxdfx7s-ryofiles-0.36.1` matches
+`quickshell/` and passed all 12 visible installed-window transfer cases on
+the realme RMX3636 with matching structure and SHA-256 digests and no new
+hidden stage. The 72-file paste dropped from 338 seconds to 44.25 seconds
+(about 0.61 seconds per file) and the 72-file return copy took 3.04 seconds.
+Evidence is `/tmp/opencode/ryofiles-speed-qa/`. `CHANGELOG.md`,
+`SECURITY.md`, `REBASE.md`, `docs/phone-transfer-plan.md`,
+`docs/known-limitations.md` and `docs/hand-test-v1.0.0.md` are updated.
+Awaiting maintainer hand testing; nothing was pushed.
+
+## Current state of the Ryoku fork, 2026-12-27
+
+Live transfer testing on the installed package found OB-038 (phone
+destination metadata and cleanup failures) and OB-039 (partial folder moves
+off the phone). Both are fixed and committed locally on
+`rebase/on-ryoku-dev-unstable-dev`; the maintainer approved committing after
+the installed-window transfer matrix passed. Nothing was pushed. `backend/phone_transfer.go` applies an MTP endpoint
+policy with phone defaults, explicit contents-only consent, no phone Replace
+or symlinks, and a serialized cancellable phone gate.
+`backend/copy_tree.go`, `backend/transfer.go`, `backend/move_cleanup.go` and
+`backend/phone_transfer_verify.go` verify staged bytes, complete trees and
+identity before publishing and before removing a Move source, clean writable
+private stages without redundant `chmod`, and return validated partial
+recovery details when retirement cannot finish. `quickshell/PhoneCopyDialog.qml`,
+`ConflictDialog.qml`, `MainWindow.qml`, `Backend.qml` and `lib/protocol.js`
+handle consent, limited phone conflicts, honest notices, clipboard retention,
+no phone Undo and protocol 9. `CHANGELOG.md`, `FIXES.md`, `OPEN-BUGS.md`,
+`SECURITY.md`, `docs/phone-transfer-plan.md`, `docs/known-limitations.md` and
+`docs/hand-test-v1.0.0.md` are updated.
+
+Backend Go tests (`-count=1`, `-race`, `go vet`), updater Go tests and vet,
+all 44 Node tests, the 18-case installed-backend wire matrix, 36/36 repeated
+real-phone stress cases and focused QML checks (`device-gvfs`, `conflict`,
+`undo-redo`, `beside`, `old-backend`, `pause`) passed. The rebuilt package at
+`/nix/store/1dgxpf4laybwky29mfhga9x0cflg8sdi-ryofiles-0.36.1` matches the
+worktree QML and passed the visible installed-window matrix on the realme
+RMX3636 (12/12 cases, all source and destination byte checks true, including
+the 72-file paste and return copy, no new hidden stage). The 72-file paste
+took 338 seconds in the work panel; the phone transfer speed follow-up above
+reduced that to 44.25 seconds while keeping the same verification. Evidence is
+`/tmp/opencode/ryofiles-phone-fix.2UEmwT/live-paste-72-fixed.png`,
+`live-installed-results.json` and `live-installed.log`. See
+[the repair record](docs/phone-transfer-plan.md) and
+[REBASE.md](REBASE.md#phone-transfer-repair-ob-038-ob-039). Nothing was
+pushed.
+
+The `d2b3e3a` port adds `scripts/experimental-release.sh` for numbered tester
+snapshots. The helper labels archives from the chosen commit, reserves a new
+revision without overwriting earlier archives, and shares the normal verified
+Go vendoring step. The release, package, updater and simulated publish tests
+passed. A test run produced `ryofiles-0.36.1.r233.tar.gz`. Its app
+built offline, launched from a disposable install on the live desktop, and
+opened its test folder. See [REBASE.md](REBASE.md#featureexperimental-snapshot-helper-plan).
+
+RF-QA-029 is ported on top of `1434841` on `rebase/on-ryoku-dev-unstable-dev`
+and committed locally as `c73fc96`. The file menu and Delete key ask for
+permanent confirmation on phone storage. The backend refuses Trash,
+pins the phone directory and its target parent, and stops accepting cancel
+once a single item's removal begins. The UI prunes successful deletions and
+records no Undo. Protocol 8 retains browsing against older helpers. Go,
+JavaScript, the 48 device runs and private Wayland checks passed. The Nix
+package at `/nix/store/z3xsjhvsimbvqj1qbkd95w96zg61m2r9-ryofiles-0.36.1`
+passed the installed launcher and a visible desktop check on realme MTP
+storage using the packaged QML and backend. Cancel preserved the disposable
+file. Confirmation removed the disposable file and nested folder and
+preserved a control file. See [REBASE.md](REBASE.md#featurephone-storage-plan)
+for the verification details.
+
+## Current state of the Ryoku fork, 2026-12-26
+
+Upstream `88c9db6` (show and auto-mount phone storage in Devices) is committed
+locally as `1434841` on `rebase/on-ryoku-dev-unstable-dev`. It adds
+`backend/gvfs_devices.go`, `backend/gvfs_volumes.go`,
+`backend/gvfs_monitor.go` and their Go tests, `tests/device-gvfs.sh` and
+`tests/DeviceGvfs.qml`, and adapts `backend/devices.go`,
+`backend/device_actions.go`, `backend/serve.go`,
+`backend/testmain_test.go`, `quickshell/MainWindow.qml`,
+`quickshell/Sidebar.qml`, `quickshell/Singletons/Backend.qml`,
+`quickshell/lib/protocol.js`, `quickshell/lib/protocol.test.mjs`,
+`quickshell/lib/devices.test.mjs`, `CHANGELOG.md`,
+`docs/hand-test-v1.0.0.md` and `docs/known-limitations.md`.
+`gvfs_devices.go` enumerates validated local GVfs MTP, PTP/gphoto2 and AFC
+storage below the current user's runtime GVfs directory as mounted
+`kind: "phone"` rows with `gvfs:` identifiers; `gvfs_volumes.go` uses pinned
+`gio mount -li` and fixed-argv `gio mount -- <uri>` to discover and
+auto-mount connected phone volumes while caching completeness;
+`gvfs_monitor.go` keeps one bounded pinned `gio mount -o -i` monitor and
+pushes exact id-0 `devicesChanged` events. Block mount, unmount and eject
+still accept only `/dev/` block names and reject `gvfs:` identifiers as
+`bad_path`; phone rows offer only Open in New Tab. Fork adaptations:
+`Sidebar.qml` sets the phone glyph in its existing `drives` row mapping
+instead of upstream's `deviceSymbols` map, `protocol.test.mjs` supplies the
+fork's `free` field, and `DeviceGvfs.qml` walks `deviceRow` children, checks
+`drives[].glyph` and `deviceMenuItems()`, and omits `Qt.quit()` to match the
+fork test-cleanup rule. `backend/testmain_test.go` keeps the fork's temporary
+state directory while disabling GVfs fixtures. `tests/DevicePollingOverlap.qml`
+now writes its fixture state and delay through a synchronous `Process`, after
+parallel load exposed an asynchronous `FileView.setText()` race against the
+next fake `lsblk` scan. `BUG_REPORT.md` is absent and was not restored. Checks
+passed on 2026-12-26: backend Go tests (`-count=1`, `-count=1 -race`, `go vet`
+with `$RYOFILES_TEST_LDFLAGS` and `umask 022`), updater Go tests and vet, all
+44 Node tests, all eight style/mode combinations of `tests/device-gvfs.sh`
+offscreen, the related offscreen `devices-state`, `device-mount`,
+`device-eject`, `device-boot-filter` and `device-polling-overlap` suites
+across all 48 style/mode runs (zero failures), 24/24 parallel Fluent dark
+`device-polling-overlap` stress runs, private headless
+Weston native Wayland runs of `DeviceGvfs.qml` in `lithic/dark` and
+`material/dark` for workspace and installed QML, `./nix/build-desktop.sh`
+after prefetching cached dependencies from `cache.nixos.org` and rebuilding
+only the four expected Ryofiles derivations, `./install.sh`, and the
+installed launcher smoke launch. `.nix-ryofiles` links
+`/nix/store/sl4vyf3w0wjs402qqz3x17jn22yip8qs-ryofiles-0.36.1` and packaged
+QML matches `quickshell/`. On the live desktop with the connected realme
+RMX3636 phone (`22d9:2764`), the installed backend probe auto-mounted
+`mtp://realme_RMX3636_69SCXGNNPJWO6LCQ/` within about 1.5 s and returned one
+ready row, `Internal shared storage` at `223.9G` with
+`phoneScanComplete: true`; the installed app showed the phone row and opened
+its storage
+(`/tmp/opencode/port-88c9db6-installed-live-probe.log`,
+`/tmp/opencode/port-88c9db6-live-desktop.png`). The pre-existing
+`.ryofiles-copy-6O4DCWDXRRPLLX67YYLF72SN32` folder on the phone was left
+untouched. Nothing was pushed.
+
+## Current state of the Ryoku fork, 2026-12-26
+
+Upstream `dad9009` (cover file preservation and shared move modes) is
+prepared on `rebase/on-ryoku-dev-unstable-dev` and awaits maintainer approval.
+It adds `backend/transfer_permissions_test.go`, `tests/FilePreservation.qml`
+and `tests/file-preservation.sh` as test-only coverage for preserved sticky
+and setgid EXDEV move modes, unsupported filename warnings, display escaping,
+ACL read-only guards and blocked Empty Trash. No production code, protocol or
+QML behavior changed, so there is no `CHANGELOG.md` entry. `FilePreservation.qml`
+waits for `main.currentPath` to reach the target folder after `main.newTab`,
+matching the fork's asynchronous tab loading, and the script's optional ACL
+fixture falls back to the current user or removes `acl.txt` when
+`setfacl -u:65534` is refused by the host. Checks passed on 2026-12-26:
+`TestMovePreservesSharedPermissions`, backend Go tests (`-count=1`,
+`-count=1 -race`, `go vet` with `$RYOFILES_TEST_LDFLAGS` and `umask 022`),
+updater Go tests and vet, all 44 Node tests, all eight style/mode combinations
+of `tests/file-preservation.sh`, the related offscreen suites `conflict`,
+`permissions-edit`, `search`, `undo-redo`, `file-gestures` and `names`, private
+headless Weston Wayland runs of `FilePreservation.qml` in `lithic/dark` and
+`material/dark` for workspace and installed QML, `./nix/build-desktop.sh
+--dry-run`, `./install.sh`, and the installed launcher smoke launch.
+`.nix-ryofiles` still links
+`/nix/store/0qnqvxh8hdkpnp6f9xm1w0f1rbqgn45w-ryofiles-0.36.1` and packaged QML
+matches `quickshell/`. Live desktop testing with a disposable fixture and
+isolated temporary config and cache verified the installed app listing and
+ran `FilePreservation.qml` against the installed package QML and backend on
+the real display; it exited on its own with `rc=0` after
+`FilePreservation passed`, real `~/.config/ryofiles` and `~/.cache/ryofiles`
+stayed unchanged, the fixture was removed and no process remained. A second
+live run on the Material light desktop with real pointer and keyboard input
+verified the skipped non-UTF-8 name warning, ACL read-only Properties hint,
+search unsupported-name warning, conflict Replace preserving the old copy in
+Trash, and disabled Empty Trash toolbar and menu actions with an unsupported
+Trash name; a separate Material light `FilePreservation.qml` real-display run
+also passed with clean isolated state. Nothing was pushed. Logs are under
+`/tmp/opencode/port-dad9009-*.log`, the matrix summary at
+`/tmp/opencode/port-dad9009-matrix.summary`, and live evidence at
+`/tmp/opencode/port-dad9009-live-listing.png` and
+`/tmp/opencode/port-dad9009-targeted-*.png`.
+
+## Current state of the Ryoku fork, 2026-12-26
+
+Upstream `937c0bd` (drop Qt.quit from the QML tests) is committed locally on
+`rebase/on-ryoku-dev-unstable-dev` as `ccf0ae4` after maintainer approval;
+nothing was pushed. It removes
+all 19 `Qt.quit()` calls from the ten touched QML test files: the 13 upstream
+deletions across nine tests, plus six fork-only `Qt.quit()` calls in
+`tests/Session.qml` for its history, 65-tab and Unicode phases. Every
+modified test now finishes its `TestCase` and exits on its own. No source,
+production QML or protocol code changed, the fork's test cleanup and
+silent-exit behavior stayed intact, and there is no user-visible or security
+behavior change, so no `CHANGELOG.md` entry. Checks passed on 2026-12-26:
+backend Go tests (`-count=1`, `-count=1 -race`, `go vet` with
+`$RYOFILES_TEST_LDFLAGS` and `umask 022`), updater Go tests and vet, all 44
+Node tests, all ten affected suites offscreen in `lithic/dark`, and the
+80-run eight-style matrix (`/tmp/opencode/port-937c0bd-matrix.summary`) with
+only the pre-existing `tests/search.sh` `adwaita` `dark`/`light`
+style-warning failure also seen on untouched parent `8b0600b` (the isolated
+`live-refresh` `adwaita/light` rerun passed). Private headless Weston Wayland
+`tests/Session.qml` (all nine phases) passed in `lithic/dark` and
+`material/dark` for workspace and installed QML, and the installed launcher
+smoke launch passed. `./nix/build-desktop.sh --dry-run` and
+`./nix/build-desktop.sh` reported the package already built at
+`/nix/store/0qnqvxh8hdkpnp6f9xm1w0f1rbqgn45w-ryofiles-0.36.1` (linked from
+`.nix-ryofiles` and `~/.local/bin/ryofiles`, packaged QML matching
+`quickshell/`, packaged backend and updater DYN PIE); `./install.sh`
+completed its FHS build and wrote the desktop entry. Live hand testing of the
+installed launcher on the Ryoku desktop with a disposable fixture and
+isolated temporary config and cache showed `notes.txt`, `sample.png` and
+`sub` through OCR with no QML errors
+(`/tmp/opencode/port-937c0bd-live-listing.png`,
+`/tmp/opencode/port-937c0bd-live.log`) and closed cleanly on TERM; the
+changed `tests/Search.qml` ran on the real display against installed package
+QML and backend and exited on its own with `rc=0` after `Search passed`
+(`/tmp/opencode/port-937c0bd-live-run-search.log`). The real config and cache
+stayed untouched, the fixture was removed and no process remained.
+
+## Current state of the Ryoku fork, 2026-12-26
+
+Upstream `2afd863` (update docs for unsupported names and ACL rules) is
+committed locally on `rebase/on-ryoku-dev-unstable-dev` as `5484e61` after
+maintainer approval, with targeted live test evidence recorded in `8b0600b`;
+nothing was pushed. `POLICIES.md` now records filename identity and
+confirmation escaping under P2,
+plus staged transfers, the publication cancellation cutoff, source retirement,
+recorded-entry cleanup and ACL/metadata preservation under P4. The enforcement
+list was adapted to the fork's existing `transfer*_test.go`,
+`copy_metadata_test.go` and `tests/transfer-storage.sh`; it does not name the
+not-yet-ported `tests/file-preservation.sh`. `AGENTS.md` records the upstream
+RF-QA-005 handoff without restoring `BUG_REPORT.md`, noting that the fork's
+transfer rewrite and permanent conflict/history/race regressions already cover
+it. No source, test or behavior changed, so there is no user-visible change
+and no `CHANGELOG.md` entry. Checks passed on 2026-12-26: backend Go tests
+(`-count=1`, `-count=1 -race`, `go vet` with `$RYOFILES_TEST_LDFLAGS` and
+`umask 022`), focused transfer/ACL/name/Trash tests, updater Go tests and vet,
+all 44 Node tests, offscreen `tests/names.sh`, `./nix/build-desktop.sh
+--dry-run` and `./nix/build-desktop.sh` (already built at
+`/nix/store/0qnqvxh8hdkpnp6f9xm1w0f1rbqgn45w-ryofiles-0.36.1`), and
+`./install.sh`. Packaged QML matched `quickshell/`; both packaged binaries
+remained DYN PIE. Private headless Weston Wayland `tests/Search.qml` passed in
+`lithic/dark` and `material/dark` for workspace and installed QML, and the
+installed launcher smoke test loaded cleanly. A live desktop check of the
+installed build with isolated temporary config and cache showed the fixture
+listing and search with no QML errors; screenshots and logs are
+`/tmp/opencode/port-2afd863-live-{listing,search}.png` and
+`/tmp/opencode/port-2afd863-live.log`. The app closed cleanly, the fixture was
+removed and the real session stayed untouched. A targeted live test
+(`/tmp/opencode/port-2afd863-targeted-live.sh`) then verified on the real
+desktop with isolated state that a raw non-UTF-8 filename triggers the
+skipped-name warning without being listed, an ACL-protected file's Properties
+stays read-only with the ACL cause, Rename gives distinct titles for a literal
+`L\u200b.txt` and a filename containing a real U+200B zero-width space and
+renames each exactly on disk, and Trash with an unsupported name warns while
+disabled toolbar and context-menu Empty Trash clicks change nothing. Screenshots
+are `/tmp/opencode/port-2afd863-targeted-*.png`; the log is
+`/tmp/opencode/port-2afd863-targeted.log`.
+
+## Current state of the Ryoku fork, 2026-12-26
+
+Upstream `3c974bb` (split packaging and add the NixOS desktop build) is
+committed locally on `rebase/on-ryoku-dev-unstable-dev` after maintainer
+approval following live hand testing. `packaging/staging.sh`, `packaging/make-source.sh` and
+`packaging/build-release.sh` split staging checks, pinned vendored source
+construction and the offline release build, and `package.sh` builds PIE
+binaries and keeps the fork's `--ask` fast path and `--` launcher arguments.
+`nix/build-desktop.sh` and `nix/desktop.nix` provide the guarded NixOS desktop
+build, packaging the checkout's working tree against the running generation's
+Ryoku QML modules; the build keeps the checkout's locked Quickshell because the
+running system's Quickshell 0.3.0 (Qt 6.11) lacks `Accessible.expanded` used by
+the fork's QML, while the locked Quickshell 0.3.2 (Qt 6.12) loads cleanly.
+`install.sh` on NixOS builds and links that package, and its FHS branch now
+writes the upstream desktop entry categories while keeping the fork's pinned
+launcher. `nix/package.nix` retains the fork's pinned tools and closure,
+`--ask` wrapper, desktop `Exec` substitution and `RYOFILES_AUTOUPDATE=0`, and
+adds the `qsBin` override and PIE build flags. `.github/workflows/release.yml`
+publishes both the binary and source tarballs. Test and docs references:
+`tests/nix-desktop.sh`, `tests/package-release.sh`, `README.md` and
+`tests/licensing.sh` (adds `RYOKU_FLOCK`).
+
+Checks passed on 2026-12-26: `tests/nix-desktop.sh`, `tests/release.sh`,
+`tests/app-icon.sh`, `tests/package-release.sh`, `tests/licensing.sh` with
+`RYOKU_FLOCK=$(command -v flock)`, `./nix/build-desktop.sh --dry-run` (exactly
+the Quickshell wrapper and Ryofiles derivations), and `./nix/build-desktop.sh`.
+The rebuilt package is
+`/nix/store/0qnqvxh8hdkpnp6f9xm1w0f1rbqgn45w-ryofiles-0.36.1` (linked from
+`.nix-ryofiles` and `~/.local/bin/ryofiles`, packaged QML matching
+`quickshell/`), with DYN PIE backend and updater binaries. `./install.sh` also
+completed its FHS build and wrote the desktop entry. Private headless Weston
+Wayland runs passed in `lithic/dark` and `material/dark` for workspace and
+installed QML on `tests/Search.qml`, and an installed launcher smoke launch
+loaded cleanly with no QML errors
+(`/tmp/opencode/port-3c974bb-wayland-installed-smoke.log`). Live hand testing
+of the installed build on the Ryoku desktop with isolated temporary config,
+cache and fixture confirmed the listing showed `notes.txt`, the orange/blue
+`sample.png` thumbnail and `sub`, wrote a 128x96 cached PNG with expected pixel
+colours, and search for `deep` found `deep.txt` with no QML errors. Screenshots
+and log: `/tmp/opencode/port-3c974bb-live-{listing,search}.png` and
+`/tmp/opencode/port-3c974bb-live.log`. The test app closed cleanly, the
+disposable fixture was removed and the real session stayed untouched. A
+targeted live test (`/tmp/opencode/port-3c974bb-targeted-live.sh`) passed the
+`./nix/build-desktop.sh --dry-run` guard, confirmed packaged QML matches
+`quickshell/` and packaged binaries are DYN PIE, staged a package with
+`./package.sh --destdir ... --prefix /opt/ryofiles`, verified `./install.sh`
+wrote only scratch-home FHS artifacts while the real launcher and desktop
+entry stayed unchanged, and ran the staged package launcher on the desktop
+with isolated state (packaged QML loaded, fixture listed with a 256x256
+thumbnail, `deep-file` found by search, clean close and log). Evidence:
+`/tmp/opencode/port-3c974bb-targeted-{listing,search}.png` and
+`/tmp/opencode/port-3c974bb-targeted.log`. No functional or security
+compromise was made; the only adaptation is keeping the
+checkout's locked Quickshell instead of the running generation's older 0.3.0
+so the fork's existing QML loads cleanly. `CHANGELOG.md`, `SECURITY.md`,
+`AGENTS.md` and `REBASE.md` are updated. Committed locally; nothing pushed.
+
+## Current state of the Ryoku fork, 2026-12-26
+
+Upstream `1b06e83` (build local binaries as PIE with trimpath) is committed
+locally on `rebase/on-ryoku-dev-unstable-dev` after maintainer approval.
+`run.sh` builds `ryofiles-backend` and `ryofiles-updater` with
+`-buildmode=pie -trimpath`, and `backend/ob016_test.go` checks the exact Go
+arguments for both modules. The fork's `install.sh` and pinned Nix build flags
+were kept as they were; only the local `run.sh` build path changed. `go test`
+(`-count=1`), `go vet`, `go test -count=1 -race` with
+`$RYOFILES_TEST_LDFLAGS` and `umask 022`, updater Go tests and vet, all 44 Node
+tests, and all eight style and mode combinations of offscreen
+`tests/launch.sh` passed. A direct build with the same flags produced DYN
+(PIE) binaries for both modules with no absolute checkout path in either
+binary. The Nix package was rebuilt at
+`/nix/store/7n53gaip7cz2va8r7ydzfq89rkvf13iz-ryofiles-0.36.1`, linked from
+`.nix-ryofiles` and `~/.local/bin/ryofiles`, with packaged QML matching
+`quickshell/`. Private headless Weston Wayland runs of `Search` passed in
+`lithic/dark` and `material/dark` for workspace and installed QML, and the
+installed launcher smoke launch loaded cleanly. Live hand testing of the
+installed build on the Ryoku desktop with isolated temporary config and cache
+confirmed the fixture listing showed `notes.txt`, the orange/blue `sample.png`
+thumbnail and `sub`, wrote a 128x96 cached PNG with the expected pixel
+colours, and search for `deep` found `deep.txt`, with no QML errors. The test
+app closed cleanly, the disposable fixture was removed and the real session
+stayed untouched. A targeted live test
+(`/tmp/opencode/port-1b06e83-targeted-live.sh`) launched the checkout through
+`run.sh` and confirmed both rebuilt local binaries are DYN PIE with
+`-buildmode=pie -trimpath` and no checkout or `/home/ryoku` path in `strings`;
+the running window's backend executable was the checkout's
+`backend/ryofiles-backend`, the UI listed the fixture and found `deep-local`
+by search, and the app closed cleanly with a clean log. Evidence:
+`/tmp/opencode/port-1b06e83-targeted-*`. No functional or security compromise
+was made. There is no user-visible change, so `CHANGELOG.md` needs no entry;
+`SECURITY.md`, `AGENTS.md` and `REBASE.md` are updated. Committed locally;
+nothing was pushed.
+
+## Current state of the Ryoku fork, 2026-12-26
+
+Upstream `39d54b1` (update Go toolchain and module dependencies) is committed
+locally on `rebase/on-ryoku-dev-unstable-dev` after maintainer approval.
+`backend/go.mod` moves the backend to Go 1.26.0 and upgrades
+`golang.org/x/sys` to v0.51.0 and `golang.org/x/image` to v0.49.0, with
+matching `backend/go.sum` checksums. `updater/go.mod` remains at Go 1.25 as
+upstream left it. The fork's pinned `nix/package.nix` now uses the matching
+`vendorHash` `sha256-MEUaQvpi1fapdqp7DH+VQEm5+dgGyi1aJmx07A4cnPI=`. `go mod
+verify`, all 44 Node tests, backend Go tests (`-count=1`, `-count=1 -race`,
+`go vet` with `$RYOFILES_TEST_LDFLAGS` and `umask 022`) on Go 1.27.3 and Go
+1.26.10, updater Go tests and vet, and offscreen `tests/thumbnail-replacement.sh`
+and `tests/preview-pane.sh` passed. The Nix package built with Go 1.26.10 and
+passed its backend Go and Node checks at
+`/nix/store/3x6qid991xcd4rhaa1n5hj082mm59f98-ryofiles-0.36.1`, linked from
+`.nix-ryofiles` and `~/.local/bin/ryofiles`, with packaged QML matching
+`quickshell/`. Private headless Weston Wayland runs passed in
+`lithic/dark` and `material/dark` for workspace and installed QML on
+`tests/Search.qml`, and the installed launcher smoke launch loaded cleanly.
+Live hand testing of the installed build on the Ryoku desktop with isolated
+temporary config and cache confirmed the fixture listing showed the
+`sample.png` orange/blue thumbnail, wrote a 256x192 cached PNG with the
+expected pixel colours, and recursive search found the nested file, with no
+QML errors. The test app closed cleanly, the disposable fixture was removed
+and the real session stayed untouched. A targeted live test
+(`/tmp/opencode/port-39d54b1-targeted-live.sh`) confirmed the packaged backend
+reports `go1.26.10`, `golang.org/x/image v0.49.0` and
+`golang.org/x/sys v0.51.0`, decoded the lossless WebP fixture to a 256x256
+cached PNG with the expected orange top and blue bottom visible on the
+desktop, and showed an externally created `zebra-refresh.txt` through inotify
+live refresh, then closed cleanly with a clean log. Evidence:
+`/tmp/opencode/port-39d54b1-targeted-*`. No functional or security compromise
+was made. There is no user-visible change, so `CHANGELOG.md` needs no entry;
+`SECURITY.md`, `AGENTS.md` and `REBASE.md` are updated. Committed locally;
+nothing was pushed.
+
+## Current state of the Ryoku fork, 2026-12-26
+
+Upstream `46cacf1` (share entry validation for list and search) is committed
+locally on `rebase/on-ryoku-dev-unstable-dev` after maintainer approval.
+`quickshell/lib/protocol.js` adds the optional `relative` field to
+`validateListResult` and reuses it inside `validateSearchResult` instead of
+duplicating entry validation, while keeping the fork's `linkKind`,
+`unsupportedNames`, optional `dated` modified values, protocol-skew defaults
+and on-demand Trash identity (no list `originalPath`).
+`quickshell/lib/protocol.test.mjs` adds a `relative` assertion. All 44 Node
+tests, backend Go tests (`-count=1`, `-count=1 -race`, `go vet` with
+`$RYOFILES_TEST_LDFLAGS` and `umask 022`), updater Go tests and vet, all eight
+offscreen style and mode combinations of `tests/navigation.sh`, six of eight
+of `tests/search.sh` (`lithic`, `material` and `fluent` in both modes;
+`adwaita` dark and light fail identically on untouched parent `ca10a4d`), and
+offscreen `tests/live-refresh.sh`, `tests/tabs.sh`, `tests/session.sh` and
+`tests/names.sh` passed. Private headless Weston Wayland runs passed in
+`lithic/dark` and `material/dark` for workspace and installed QML on
+`tests/Search.qml`, and the installed launcher smoke launch loaded the
+packaged configuration. The rebuilt Nix package is
+`/nix/store/lvwpchd3v388lf5ifgg4hn0v76bzjg25-ryofiles-0.36.1`, linked from
+`.nix-ryofiles` and `~/.local/bin/ryofiles`, with packaged QML matching
+`quickshell/`. Live hand testing of the installed build on the Ryoku desktop
+with isolated temporary config and cache confirmed the fixture listing and
+recursive search for `report` returned `deep-report.md` and `top-report.txt`
+with no QML errors. The test app closed cleanly, the disposable fixture was
+removed and the previous desktop clipboard was restored. A targeted live test
+(`/tmp/opencode/port-46cacf1-targeted-live.sh`) searched the fixture for
+`target`, found root `root-target.txt` and nested
+`alpha/beta/deep-target.txt`, and confirmed the nested result shows relative
+folder `alpha/beta` in both Tiles and List, then closed cleanly with a clean
+log. Evidence: `/tmp/opencode/port-46cacf1-targeted-{grid,list}.png` and
+`/tmp/opencode/port-46cacf1-targeted.log`. No functional or security
+compromise was made; there is no user-visible or security behavior change.
+`AGENTS.md` and `REBASE.md` are updated. Committed locally; nothing was
+pushed.
+
+## Current state of the Ryoku fork, 2026-12-26
+
+Upstream `1cf7937` (keep literal escape text distinct in path display) is
+committed locally on `rebase/on-ryoku-dev-unstable-dev` after maintainer
+approval. `quickshell/lib/drop.js` escapes literal backslashes and additional
+invisible and bidirectional characters in `displayPath`.
+`quickshell/ConflictDialog.qml` and `quickshell/TransferDialog.qml` render
+source and existing/destination paths through the shared `ConfirmationPaths`
+list with plain text formatting, and ConflictDialog keeps leading and
+trailing spaces in a chosen Keep Both name. `quickshell/lib/drop.test.mjs`
+adds the upstream escape assertions, and `tests/Conflict.qml` plus
+`tests/conflict.sh` add a whitespace regression. All 44 Node tests, backend Go
+tests (`-count=1`, `-count=1 -race`, `go vet` with `$RYOFILES_TEST_LDFLAGS`
+and `umask 022`), updater Go tests and vet, and all eight offscreen style and
+mode combinations of `tests/conflict.sh` and `tests/desktop-clipboard.sh`
+passed. Private headless Weston Wayland runs passed in `lithic/dark` and
+`material/dark` for workspace and installed QML on the conflict flow and a
+transfer-dialog path check, and the installed launcher smoke launch loaded
+the packaged configuration. The rebuilt Nix package is
+`/nix/store/s3b0ps9razi0lrpmsfb5pg7k4660a3hf-ryofiles-0.36.1`, linked from
+`.nix-ryofiles` and `~/.local/bin/ryofiles`, with packaged QML matching
+`quickshell/`. Live hand testing of the installed build on the Ryoku desktop
+with isolated temporary config and cache confirmed that ConflictDialog kept a
+chosen `  spaced copy.txt  ` Keep Both name with its leading and trailing
+spaces and that TransferDialog showed literal `\u202e` text and a real U+202E
+filename distinctly while copying both files with exact names. The test app
+closed cleanly, the disposable fixture was removed and the previous desktop
+clipboard was restored. No functional or security compromise was made.
+`CHANGELOG.md`, `SECURITY.md`, `AGENTS.md` and `REBASE.md` are updated.
+Committed locally; nothing was pushed.
+
+## Current state of the Ryoku fork, 2026-12-26
+
+Upstream `ddc3673` (expose ACL state and block permission edits) is committed
+locally on `rebase/on-ryoku-dev-unstable-dev` after maintainer approval.
+`backend/acl.go` adds `aclState`; `backend/stat.go` and `backend/model.go`
+report `hasACL` and `aclUnknown`; `backend/permissions.go` refuses ACL edits
+before chmod with `errUnsupported` and `msgACLProtected`, or `errOperation` and
+`msgACLUnknown` when the check fails. The two pinned messages were restored in
+`backend/errors.go` and `backend/errors_test.go` because the earlier `e368b3d`
+fork port dropped them. `quickshell/lib/protocol.js` forwards the ACL fields,
+`quickshell/lib/properties.js` keeps ACL and unknown-ACL items read-only, and
+`quickshell/PropertiesDialog.qml` names the reason. New
+`backend/copy_metadata_test.go` covers ACL and attribute preservation, refusal
+paths, unknown versus absent status and replacement under an inherited ACL.
+The fork's permission editor symlink and Trash guards remain. All eight
+offscreen style and mode runs of `tests/permissions-edit.sh`, backend Go tests
+(`-count=1`, `-count=1 -race`, `go vet` with `$RYOFILES_TEST_LDFLAGS` and
+`umask 022`), updater Go tests and vet, and all 44 Node tests passed. Private
+headless Weston Wayland runs passed in `lithic/dark` and `material/dark` for
+workspace and installed QML with a real ACL hint, the installed backend ACL
+probe passed, and the installed launcher smoke launch loaded the packaged
+configuration. The rebuilt Nix package is
+`/nix/store/8wvzz91c8qy742jyvl1y8nxp312ijhs9-ryofiles-0.36.1`, linked from
+`.nix-ryofiles` and `~/.local/bin/ryofiles`, with packaged QML matching
+`quickshell/`. No functional or security compromise was made.
+`CHANGELOG.md`, `SECURITY.md`, `AGENTS.md` and `REBASE.md` are updated.
+Committed locally; nothing was pushed.
+
+## Current state of the Ryoku fork, 2026-12-26
+
+The 32 port commits have been replayed in one pass onto `ryoku-dev/unstable-dev`
+at `2efd426` on branch `rebase/on-ryoku-dev-unstable-dev`; the 32nd port commit is
+`d5f1bb9` (`[ryoku] ryofiles: reject non-UTF-8 names in backend paths and JSON`).
+The backup branch `backup/rebase-20261226-before-fork-2efd426` is untouched and
+nothing was pushed. Every conflict and resolution is recorded in
+`/tmp/opencode/rebase-2efd426-conflicts.md`.
+
+Conflict resolutions kept both fork features and ported fixes: `backend/tools.go`
+keeps `gsBin` alongside `terminalExecBin`; `backend/trash.go` and
+`backend/gio_command.go` combine the fork's `gioLock` `ExtraFiles` handoff with
+pinned `XDG_DATA_HOME` and `runGioCommand`; the ported `openTarget` struct was
+renamed `openTargetInfo` because the fork has `openTarget(ctx, path)` in
+`backend/job_ask.go`; the fd-based ported `stampAt` helper became
+`transferStampAt` beside the fork's job `stampAt`; the fork's on-demand Trash
+identity (`stat`/`statPaths`) remains, with `backend/trash_data_home_test.go`,
+`backend/filename_identity_test.go` and `tests/DragSelectionActions.qml`
+adapted to it; fork file jobs, recipes, shelves, drawer, mount Trash discovery
+and multi-step history operations were kept intact. The adapted
+`tests/DragSelectionActions.qml` was folded into the drag-selection port
+(`83fbe75`) so the branch has exactly 32 port commits and a clean tree.
+
+Verification on the rebased tree passed: backend Go tests (`-count=1`,
+`-count=1 -race`, `go vet` with `$RYOFILES_TEST_LDFLAGS` and `umask 022`),
+updater Go tests and vet, all 44 Node test files, and the offscreen QML suite
+(`search`, `live-refresh`, `navigation`, `tabs`, `session`, `undo-redo`,
+`conflict`, `kept`, `desktop-clipboard`, `permissions-edit`, `file-creation`,
+`preview-pane`, `home`, `layout`, `settings-and-menu`, `double-click-open`,
+`keyboard`, `devices-state`, `device-polling-overlap`, `device-boot-filter`,
+`device-mount`, `device-eject`, `backend-exit-recovery`, `backend-restart`,
+`beside`, `closing`, `ctrl-wheel-zoom`, `file-gestures`, `icon-fallback`,
+`job`, `names`, `old-backend`, `pause`, `recipe`, `scroll`, `shelf`,
+`slow-trash`, `space`, `app-icon`, `disk`, `git`, `launch`, `text-editor`,
+`thumbnail-replacement`, `update-install-type` and `drag-selection-actions`,
+including all eight style and mode combinations for the UI-heavy suites).
+`tests/release.sh` passed; `tests/archive.sh` passed with pinned `bsdtar`;
+`tests/transfer-storage.sh` passed with its NixOS branch forced under pinned
+tools because this host has no `/etc/NIXOS`. `tests/style-gate.sh` fails at
+`lithic dark` identically on untouched `2efd426` because its isolated home
+lacks `langs.json` for the Arabic mirroring fixture, so it is a pre-existing
+test gap, not a rebase regression. `tests/licensing.sh` and
+`tests/open-folder.sh` hit the missing `/usr/bin/flock` through their FHS
+branch. After the rebase, the Nix package was rebuilt at
+`/nix/store/azis4yiqnmzxkkwqgmmf5ankih6fdfyc-ryofiles-0.36.1` (linked from
+`.nix-ryofiles` and `~/.local/bin/ryofiles`; packaged QML matches `quickshell/`
+with `diff -rq`). Installed backend probes passed for empty-file opening and
+UTF-8 path identity. Private headless Weston Wayland runs passed for the
+installed launcher smoke launch, `double-click-open` and `live-refresh` in
+both workspace and installed QML in `lithic/dark` and `material/dark`, and
+installed `drag-selection-actions` in both designs with direct action calls
+for the four shortcut presses because headless Weston does not activate
+windows (offscreen keeps the shortcut checks). `CHANGELOG.md`, `SECURITY.md`,
+`AGENTS.md` and `REBASE.md` are updated. The source `fix/bug-findings`
+worktree is clean after committing RF-QA-028 locally at `d93dd15`; the focused
+`quickshell/lib/files.test.mjs` and `tests/double-click-open.sh` passed there,
+and `REBASE.md` records the updated branch table and source commit. Nothing was
+pushed.
+
+## Current state of the Ryoku fork, 2026-12-26
+
+Upstream `88e1adf` (reject non-UTF-8 names in backend paths and JSON) is
+committed locally on `rebase/on-ryoku-dev-unstable-dev`; maintainer hand
+testing is pending. `backend/json_unicode.go` adds `unmarshalIdentityJSON`,
+which validates raw UTF-8 and rejects unpaired UTF-16 surrogate escapes after
+`encoding/json` parsing, and `parseRequest` plus the `lsblk` JSON parsers use
+it. `backend/paths.go` rejects invalid UTF-8 before and after path resolution
+while keeping the fork's existing U+FFFD refusal; `backend/operations.go`
+validates new names and resolved source directories; `backend/stat.go` drops
+invalid UTF-8 symlink targets; `backend/thumbnails.go` and
+`backend/userdirs.go` reject invalid UTF-8 cache and home paths;
+`backend/trash_info.go` refuses invalid UTF-8 Trash original paths;
+`backend/watch.go` filters invalid UTF-8 event names; `backend/devices.go`
+decodes the first rune when capitalizing mount names. New
+`backend/filename_identity_test.go` and `backend/json_unicode_test.go` cover
+the behavior; the listing test uses the fork's `listDir(dir, false)` signature
+and the Trash restore assertion expects the fork's existing `errBadPath` /
+`msgUnreadableName` guard for U+FFFD paths. `BUG_REPORT.md` stays absent. All
+backend Go tests (`-count=1`, `-count=1 -race`, `go vet` with
+`$RYOFILES_TEST_LDFLAGS` and `umask 022`), updater Go tests and vet, all 43
+Node tests, offscreen QML tests (`navigation`, `search`, `live-refresh`,
+`undo-redo`, `desktop-clipboard`, `names`, `file-creation`, `device-mount`),
+and private headless Weston Wayland runs of `tests/live-refresh.sh` in
+`lithic/dark` and `material/dark` for workspace and installed QML passed. The
+rebuilt Nix package is
+`/nix/store/cash5bxr2mhy0npwdffsn5nck49nkp34-ryofiles-0.36.1`, linked from
+`.nix-ryofiles` and `~/.local/bin/ryofiles`, with the desktop entry targeting
+that launcher. Its installed backend passed a wire probe for valid Unicode
+listing, skipped invalid names, raw invalid UTF-8 and unpaired surrogate
+rejection, and valid surrogate pairs, and the installed launcher smoke launch
+loaded the packaged configuration. No functional or security compromise was
+made. `CHANGELOG.md`, `SECURITY.md`, `AGENTS.md` and `REBASE.md` are updated.
+Committed locally; nothing was pushed.
+
+## Current state of the Ryoku fork, 2026-12-26
+
+Upstream `9eb8dae` (open empty files with desktop handlers) is committed
+locally on `rebase/on-ryoku-dev-unstable-dev` after maintainer approval and
+no functional compromise. `backend/operations.go` accepts the
+zero-byte probe as a regular file while keeping the fork's desktop-entry and
+GIO guards, and the new `backend/open_app.go`, `backend/mime_glob.go`,
+`backend/xdg_data.go` and `backend/gio_command.go` implement the
+`application/x-zerosize` handler preference, bounded shared-mime-info
+extension fallback, validated desktop lookup, fixed-argv `gio launch`, pinned
+`xdg-terminal-exec` `PATH` handling, bounded stderr capture and pinned open
+messages (`msgNoDefaultApp`, `msgOpenAppMissing`, `msgOpenTerminal`,
+`msgOpenFailed`). `nix/package.nix` pins `xdg-terminal-exec`; `tools.go` adds
+`terminalExecBin`; `trash.go` routes GIO calls through `runGioCommand`;
+`docs/known-limitations.md` is updated. The fork already opens regular and
+empty files by double-click through `MainWindow.activateEntry`, so upstream's
+`Files.activates(kind)` gate fix from RF-QA-028 was not needed and was not
+added. That source work is preserved as local commit `d93dd15` on
+`fix/bug-findings`; its focused Node test and `tests/double-click-open.sh`
+passed before the commit, and it awaits maintainer hand testing there. The
+adapted `tests/DoubleClickOpen.qml` and
+`tests/double-click-open.sh` cover the guarded open path with
+`Config.setOpenHere(false)` in List, Grid, Details, modifier double-clicks,
+folders, folder links and file links. `tests/keyboard.sh` now uses a non-empty
+`notes.txt` so its mock `gio open` test does not enter the zero-size handler
+path. `BUG_REPORT.md` stays absent. All backend Go tests (`-count=1`,
+`-count=1 -race`, `go vet` with `$RYOFILES_TEST_LDFLAGS` and `umask 022`),
+updater Go tests and vet, all 43 Node tests, all eight style/mode offscreen
+runs of `tests/double-click-open.sh`, and the broader offscreen QML batch
+(including `keyboard` after the fixture change) passed; `archive.sh` could not
+run because `bsdtar` is not installed. Private headless Weston Wayland runs
+passed in `lithic/dark` and `material/dark` for workspace and installed QML,
+the installed backend wire probe opened empty and non-empty files through the
+configured fixtures, and the installed launcher smoke launch loaded the
+packaged configuration. The rebuilt Nix package is
+`/nix/store/bbz39hnk25wrm36fpjkxw9q2cjafji8m-ryofiles-0.36.1`, linked from
+`.nix-ryofiles` and `~/.local/bin/ryofiles`, with the desktop entry targeting
+that launcher. No functional or security compromise was made.
+`CHANGELOG.md`, `docs/known-limitations.md`, `SECURITY.md` and `REBASE.md` are
+updated. Committed locally; nothing was pushed.
+
+## Current state of the Ryoku fork, 2026-12-26
+
+Upstream `e745941` (act on every drag-selected item) is committed locally on
+`rebase/on-ryoku-dev-unstable-dev` after maintainer approval and no functional
+compromise.
+`quickshell/lib/selection.js` adds bounded `toArray` copying and uses it in
+`toggle`, `range`, `pick`, `all`, `visibleOnly` and `inBox`;
+`clipboard.js`, `drop.js`, `conflict.js` and `operations.js` accept array-like
+QML lists; `MainWindow.qml`, `BesidePane.qml`, `FileDrag.qml`,
+`FileDropMenu.qml` and `TransferDialog.qml` normalize path lists at QML
+boundaries, including the fork's shelf, recipe, preview, rename, permission and
+side-by-side paths. New `tests/DragSelectionActions.qml` and
+`tests/drag-selection-actions.sh` are adapted to the fork layouts and one-disk
+drag-drop move; `BUG_REPORT.md` stays absent. All 43 Node tests, backend Go
+tests (`-count=1`, `-count=1 -race`, `go vet` with `$RYOFILES_TEST_LDFLAGS` and
+`umask 022`), updater Go tests and vet, all eight style/mode combinations of
+`tests/drag-selection-actions.sh`, and offscreen QML tests (`file-gestures`,
+`conflict`, `undo-redo`, `desktop-clipboard`, `permissions-edit`, `beside`,
+`shelf`, `space`, `recipe`, `preview-pane`, `session`, `tabs`, `navigation`,
+`kept`, `names`, `live-refresh`) passed. Private headless Weston Wayland runs
+of `tests/DragSelectionActions.qml` for workspace and installed files in
+`lithic/dark` and `material/dark`, and an installed launcher smoke launch
+passed; the private Wayland harness substituted direct action calls for the
+four shortcut key presses because headless Weston does not activate windows,
+while the offscreen run kept the shortcut checks. The rebuilt package is
+`/nix/store/in1kxck5764avyjzpa7ks96pqxn8bxa1-ryofiles-0.36.1`, linked from
+`.nix-ryofiles` and `~/.local/bin/ryofiles`, and the desktop entry targets that
+launcher. No functional or security compromise was made. `CHANGELOG.md`,
+`POLICIES.md`, `SECURITY.md` and `REBASE.md` are updated. Committed locally;
+nothing was pushed.
+
+## Current state of the Ryoku fork, 2026-12-26
+
+Upstream `6f5b504` (distinguish package-managed updates from opt-out) is
+committed locally on `rebase/on-ryoku-dev-unstable-dev` after maintainer
+approval and no functional compromise.
+`updater/info.go` adds the local `info` command, `Updater.qml` classifies the
+install before any poll and keeps package-managed copies, NixOS installs and
+`RYOFILES_AUTOUPDATE=0` off the network while older helpers fall back to the
+previous startup behavior, and `SettingsWindow.qml` shows "Package managed"
+with package-manager guidance versus "Opted out". `quickshell/lib/update.js`
+adds `validateInfoResult` while preserving the fork's `reloads()` handling.
+`tests/UpdateInstallType.qml` is adapted to the fork's lazy Settings window
+(`main.openSettings(2)` and `main.settingsWindow`). Updater Go tests
+(`-count=1`, `-count=1 -race`) and vet, backend Go tests (`-count=1`,
+`-count=1 -race`) and vet with `$RYOFILES_TEST_LDFLAGS` and `umask 022`, all
+43 Node tests, all eight style/mode combinations of
+`tests/update-install-type.sh`, `tests/settings-and-menu.sh` and
+`tests/session.sh`, private headless Weston Wayland checks for workspace and
+installed files in `lithic/dark` and `material/dark`, and an installed launcher
+smoke launch passed. The rebuilt package is
+`/nix/store/zv2bbgzvjvvsa41xph5xrw22vpyi1naq-ryofiles-0.36.1`, linked from
+`.nix-ryofiles` and `~/.local/bin/ryofiles`; its installed helper classifies
+itself as `system_install` locally. `CHANGELOG.md`, `POLICIES.md`,
+`SECURITY.md` and `REBASE.md` are updated; `BUG_REPORT.md` stays absent.
+Committed locally; nothing pushed.
+
+## Current state of the Ryoku fork, 2026-12-26
+
+The installed build also includes a separate follow-up to `1a23a0f`,
+committed locally on `rebase/on-ryoku-dev-unstable-dev`. That port could leave
+Home empty when a visible thumbnail took priority over a folder cover.
+`Backend.qml` now transfers the waiting callbacks with the request, and cache
+refresh and clearing discard deleted image paths. The regression test failed
+before the fix. See the
+[Home and preview follow-up](REBASE.md#home-and-preview-follow-up-2026-12-26)
+for the installed build and checks.
+
+The local zoom port was approved and committed as `8e99627`, and upstream
+`8d0be1d` (RF-QA-022) is committed locally as `26d6eb8`. Nothing was pushed.
+The original fork already draws folder covers, text pages and thumbnails.
+Only the shortcut badges and temporary drag images were empty with a minimal
+theme. The shared icon resolver now uses three bundled SVGs as a last resort.
+Both preview components remain unchanged.
+
+`tests/icon-fallback.sh` failed on `8e99627` and passed in all eight style and
+mode combinations on source and installed files, offscreen and on private
+Wayland. The installed launcher opened the verified package. The backend,
+race, isolation, updater, vet and 43 Node tests passed. See the
+[`8d0be1d` entry in Wave D](REBASE.md#wave-d-previews-zoom-icons-updates-drag-selection-and-opening-files)
+for the package and logs. The style gate passed with the test language
+index. The two older test updates for the directory watch signal and the
+Trash confirmation path list are a separate local change. The next upstream
+change is `6f5b504`.
+
+## Current state of the Ryoku fork, 2026-12-26
+
+Upstream `ef3ef32` (zoom with Ctrl+wheel in long folders) is ported on
+`rebase/on-ryoku-dev-unstable-dev` and awaits maintainer approval.
+`quickshell/DetailsView.qml` adds `sizeWheelEnabled`, a `sizeWheel` signal and
+a Ctrl+wheel `WheelHandler` on its scrolling `ListView`, wired in
+`quickshell/MainWindow.qml` to the shared `listingPane.applySizeWheelDelta`
+while keeping the existing listing-pane handler as fallback. A pre-port probe
+confirmed the fork's custom `Board` (`Flickable`) already forwards Ctrl+wheel
+in List, Grid and Days to that handler, so only Details needed the in-view
+handler and the Board and Stage edits were dropped. New
+`tests/CtrlWheelZoom.qml` and `tests/ctrl-wheel-zoom.sh` cover top, middle and
+bottom positions, both directions, ordinary scrolling, the seven-step limits
+and the one-item control across all four fork layouts, adapted to the `Config`
+layout constants. `CHANGELOG.md`, `SECURITY.md` and `REBASE.md` are updated;
+`BUG_REPORT.md` stays absent.
+
+Verified with backend Go tests (`-count=1`, `-count=1 -race`, `go vet` with
+`$RYOFILES_TEST_LDFLAGS` and `umask 022`), updater Go tests and vet, all 42
+Node test files, all eight style/mode combinations of
+`tests/ctrl-wheel-zoom.sh` and `tests/scroll.sh`, and default
+`tests/preview-pane.sh`, `tests/tabs.sh`, `tests/navigation.sh` and
+`tests/settings-and-menu.sh`. The base commit fails the Details layout check
+and passes List, Grid and Days; `tests/file-gestures.sh` fails at "Checking
+layout 1" on both base and this change (pre-existing). Private headless Weston
+Wayland runs of `tests/CtrlWheelZoom.qml` in `lithic/dark` and `material/dark`
+passed for both workspace and installed files, plus an installed launcher
+smoke launch. `./install.sh` rebuilt workspace binaries and the desktop entry;
+`nix build "path:$PWD#ryofiles" --out-link .nix-ryofiles` built
+`/nix/store/1nfglgaa4m7sjrzpjxy4jlqjg42xdyy0-ryofiles-0.36.1`. Uncommitted;
+nothing pushed.
+
+## Current state of the Ryoku fork, 2026-12-26
+
+Upstream `a9575fe` (refresh previews when a file is replaced) is ported on
+`rebase/on-ryoku-dev-unstable-dev` and awaits maintainer approval.
+`backend/thumbnails.go` keys and validates cached previews with the full source
+stat identity (size, nanosecond mtime and ctime, device and inode), rejects
+legacy metadata without it, and invalidates every cached size for a refreshed
+source. `quickshell/lib/urls.js` adds `versionedFileUrl`; `Backend.qml` tracks
+per-key revisions and a reset epoch, keeps the fork's view-size cache and
+fallback paths, delivers `(file, version)`, and emits explicit invalidation and
+reset signals so listing tiles reload even when live refresh keeps identical
+row metadata. `PreviewPane.qml` and `FilePreview.qml` load versioned URLs, and
+`MainWindow.qml` reloads the open preview pane when Settings refreshes a
+preview or clears the cache. `tests/thumbnail-replacement.sh` and
+`tests/ThumbnailReplacement.qml` are adapted to the fork harness and cover
+rendered pixels in the preview pane and listing tile for live replacement,
+menu refresh, fresh process, individual refresh at the same cache path, cache
+clear, reselection, the later-timestamp control and a same-path cached image
+probe. `CHANGELOG.md`, `SECURITY.md`, `POLICIES.md`, `README.md` and `REBASE.md`
+are updated; `BUG_REPORT.md` stays absent.
+
+Verified with `gofmt`, focused and full backend Go tests (`-count=1`,
+`-count=1 -race`, `go vet` with `$RYOFILES_TEST_LDFLAGS` and `umask 022`),
+updater Go tests and vet, all 42 Node test files, all eight style/mode
+combinations of `tests/thumbnail-replacement.sh`, and `tests/preview-pane.sh`,
+`tests/settings-and-menu.sh`, `tests/live-refresh.sh` across all eight
+style/mode combinations, plus `tests/tabs.sh`, `tests/navigation.sh`,
+`tests/session.sh` and `tests/search.sh`. `./install.sh` rebuilt the workspace
+binaries and desktop entry; `nix build "path:$PWD#ryofiles" --out-link
+.nix-ryofiles` built
+`/nix/store/icchvb78wfj9z5ya0pda0jvrnblxprpd-ryofiles-0.36.1`. Private headless
+Weston Wayland runs of `tests/ThumbnailReplacement.qml` in `lithic/dark` and
+`material/dark` passed for both workspace and installed files, plus an
+installed `.nix-ryofiles/bin/ryofiles` smoke launch. Uncommitted; nothing
+pushed.
+
+## Current state of the Ryoku fork, 2026-12-26
+
+Upstream `b5aef7f` (hide /boot and /efi partitions from Devices) is ported on
+`rebase/on-ryoku-dev-unstable-dev` and awaits maintainer approval. A pre-port
+probe confirmed the fork did not already cover generic ext4 `/boot` or `/efi`
+mounts, XBOOTLDR partitions, or removable drives carrying a hidden `/boot`
+partition. `backend/devices.go` adds `bootMount(mount)` for `/boot`, `/efi` and
+descendants (reused by `systemMount`), adds GPT XBOOTLDR and MBR `0xea` to
+`bootPartition`, and excludes mounted boot mountpoints in `devicesFromTree`
+while keeping the fork's `Free` (`FSAVAIL`) field, identity fields, and
+multi-subvolume root `/` handling. `backend/device_actions.go` checks every
+partition on the target removable drive in `ejectDeviceExpected` and refuses a
+hidden system mount with `device_system_mount` before calling `udisksctl`,
+while keeping `deviceActionMu`, `deviceExpected` validation, and
+`removedMounts`. `backend/devices_test.go`, `backend/device_actions_test.go`,
+new `tests/DeviceBootFilter.qml`, and `tests/device-boot-filter.sh` cover the
+filter and safety checks; `POLICIES.md`, `CHANGELOG.md`, and `SECURITY.md` are
+updated; `BUG_REPORT.md` stays absent.
+
+Verified with `gofmt`, backend Go tests (`-count=1`, `-count=1 -race`,
+`go vet` with `$RYOFILES_TEST_LDFLAGS` and `umask 022`), updater Go tests and
+vet, all 42 Node test files, all eight offscreen style/mode runs of
+`tests/device-boot-filter.sh`, and `tests/device-polling-overlap.sh`,
+`tests/device-mount.sh`, `tests/devices-state.sh`, `tests/device-eject.sh`,
+`tests/tabs.sh`, and `tests/navigation.sh`. `./install.sh` rebuilt the
+workspace binaries and desktop entry; because this checkout lacks `/etc/NIXOS`,
+`nix build "path:$PWD#ryofiles" --out-link .nix-ryofiles` rebuilt the package at
+`/nix/store/2g9vqfbz72b6y0a7yr8apj5afr17n5ww-ryofiles-0.36.1` (`diff -rq`
+matching `quickshell/`). Private headless Weston Wayland runs of
+`tests/DeviceBootFilter.qml` in `lithic/dark` and `material/dark` passed for
+both workspace and installed files, plus an installed
+`.nix-ryofiles/bin/ryofiles` smoke launch. Uncommitted; nothing pushed.
+
+## Current state of the Ryoku fork, 2026-12-26
+
+Upstream `d2036ed` (queue and revalidate device actions during polling) is
+ported on `rebase/on-ryoku-dev-unstable-dev` and awaits maintainer approval.
+`backend/devices.go` exposes `fsType`, `uuid`, `partUuid`, and `serial` from
+`lsblk` while keeping the fork's `free` (`FSAVAIL`) field. `backend/protocol.go`
+adds `DeviceIdentity` (`deviceExpected`), `backend/errors.go` adds
+`errDeviceChanged`/`msgDeviceChanged`, `backend/handler.go` routes mount/unmount/eject
+through `wrapDeviceActionReply`, and `backend/device_actions.go` serializes
+device actions under `deviceActionMu`, validates `deviceExpected` against the
+live block tree (preserving the root-mount check on eject), and returns
+`device_changed`/`device_not_found` with the refreshed `devices` inventory on
+error replies (`keepResultOnError`). `quickshell/lib/protocol.js`,
+`quickshell/lib/devices.js`, `quickshell/Singletons/Backend.qml`,
+`quickshell/Sidebar.qml`, and `quickshell/MainWindow.qml` split
+`devicesScanning` from `deviceActionBusy`, queue overlapping actions during a
+scan to revalidate via `Devices.revalidateAction`, sync open confirmations and
+`deviceMenu` via `Devices.sameIdentity`, show pending refresh notes in
+`mountConfirm`/`ejectConfirm`, keep post-mount `keepNotice` navigation, and
+preserve the fork's paused-work unmount/eject notices. `POLICIES.md`,
+`CHANGELOG.md`, `SECURITY.md`, `backend/devices_test.go`,
+`backend/errors_test.go`, `backend/device_actions_test.go`,
+`quickshell/lib/devices.test.mjs`, `quickshell/lib/protocol.test.mjs`,
+`tests/DevicePollingOverlap.qml`, and `tests/device-polling-overlap.sh` are
+updated; `BUG_REPORT.md` stays absent.
+
+Verified with `gofmt`, `backend` (`go vet`, `-count=1`, `-count=1 -race` with
+`$RYOFILES_TEST_LDFLAGS` and `umask 022`) and `updater` (`go vet`, `-count=1`)
+Go suites, all 42 Node test files, all eight offscreen style/mode runs of
+`tests/device-polling-overlap.sh`, `tests/device-mount.sh`,
+`tests/devices-state.sh`, `tests/device-eject.sh`, `tests/pause.sh`, and
+`tests/tabs.sh`, `./install.sh` at
+`/nix/store/s9g3jy9spa7hlhyhid727pq652b98hsg-ryofiles-0.36.1` (`diff -rq`
+matching `quickshell/`), and private headless Weston Wayland runs of
+`tests/DevicePollingOverlap.qml` in `lithic/dark` and `material/dark` for both
+workspace and installed files plus an installed `.nix-ryofiles/bin/ryofiles`
+smoke launch. Uncommitted; nothing pushed.
+
+## Current state of the Ryoku fork, 2026-12-26
+
+Upstream `15b66b2` (close sibling partitions and stale tabs on eject) is
+ported using Option A on `rebase/on-ryoku-dev-unstable-dev` and awaits
+maintainer approval. `backend/device_actions.go` and `backend/devices.go`
+collect every non-root mount point on an unmounted partition or ejected drive
+into `DeviceActionResult.RemovedMounts`, with unit tests in
+`backend/device_actions_test.go`. `quickshell/lib/protocol.js` validates
+optional `removedMounts`, and `quickshell/lib/devices.js` adds mount-path
+matching plus a Policy P3 pre/post inventory diff fallback for older backends.
+`quickshell/MainWindow.qml` adds `activeTabUnavailable`, per-tab
+`unavailable`, `_handleRemovedMounts` (navigating affected active tabs Home,
+discarding pending navigations into detached mounts, clearing and marking
+affected inactive tabs unavailable, and recovering tabs on remount), and
+disables creation, search, drops, and paste on unavailable tabs while
+preserving `atBeside`/`workPath` actions, `searchPlace`, `leftSearch`,
+`stage.turn`/`stage.land`, and paused-work eject guards. `quickshell/Spine.qml`
+renders unavailable tab state (`opacity`, ink, accessible name, and drop guard)
+in the fork's tab strip instead of restoring `TabBar.qml`. `POLICIES.md`,
+`CHANGELOG.md`, `quickshell/lib/devices.test.mjs`,
+`quickshell/lib/protocol.test.mjs`, `tests/DeviceEject.qml`, and
+`tests/device-eject.sh` are updated and verified; `BUG_REPORT.md` stays absent.
+
+Verified with `gofmt`, `backend` (`go vet`, `-count=1`, `-count=1 -race` with
+`$RYOFILES_TEST_LDFLAGS` and `umask 022`) and `updater` (`go vet`, `-count=1`)
+Go suites, all 42 Node test files, all eight offscreen style/mode runs of
+`tests/device-eject.sh`, `tests/device-mount.sh`, `tests/devices-state.sh`,
+`tests/tabs.sh`, and `tests/navigation.sh`, `./install.sh` at
+`/nix/store/z8klc2lx01qdd3lks4pch81mmj5h9m4p-ryofiles-0.36.1` (`diff -rq`
+matching `quickshell/`), and private headless Weston Wayland runs of
+`tests/DeviceEject.qml` in `lithic/dark` and `material/dark` for both workspace
+and installed files plus an installed `.nix-ryofiles/bin/ryofiles` smoke
+launch. Also verified live on real plugged-in USB hardware (`/dev/sdb` multi-partition
+`Ventoy` + `VTOYEFI` and `/dev/sdc` `PASSPORT`) against the installed
+`.nix-ryofiles` build in private Weston Wayland (`material/dark`): mounting all
+three partitions, unmounting `Ventoy` while keeping sibling `VTOYEFI` active,
+remounting/recovering `Ventoy`, ejecting `/dev/sdb` (moving active `VTOYEFI`
+Home and marking inactive `Ventoy` unavailable while keeping `PASSPORT` intact),
+and ejecting `/dev/sdc` (`PASSPORT`). Uncommitted; nothing pushed.
+
+## Current state of the Ryoku fork, 2026-12-26
+
+Upstream `c653a9b` (replace sample disks with honest device states) is ported
+using Option A on `rebase/on-ryoku-dev-unstable-dev` and awaits maintainer
+approval. `quickshell/lib/devices.js` tracks `loading`, `empty`, `ready`,
+`unavailable`, and `stale` device states without falling back to sample drives.
+`quickshell/MainWindow.qml` applies `_applyDevicesSuccess` and
+`_applyDevicesFailure`, keeps the `4cc53b7` `JSON.stringify` equality guard so
+2-second polling does not rebuild the rail, prevents `onFailed` from
+overwriting device notices with generic errors, closes open confirmation dialogs
+and disables `letGoDisk` and device actions when `devicesStale` is true, and
+preserves the fork's paused-work messages. `quickshell/Sidebar.qml` keeps the
+fork's `RailGroup`/`RailButton` icon rail and `Network` (`/mnt`) shortcut,
+renders honest `devicesStatusRow` and dimmed stale `deviceRow` entries with
+explicit status glyphs, skips disabled rows in `step()`, and disables clicks,
+menus, drops, and keyboard menu actions when stale. `POLICIES.md`,
+`CHANGELOG.md`, `quickshell/lib/devices.test.mjs`, `tests/DeviceMount.qml`,
+`tests/DevicesState.qml`, and `tests/devices-state.sh` are updated and adapted
+to the icon rail; `quickshell/nav/TreeRow.qml` and `BUG_REPORT.md` stay
+absent.
+
+Verified with `backend` (`go vet`, `-count=1`, `-count=1 -race` with
+`$RYOFILES_TEST_LDFLAGS` and `umask 022`) and `updater` (`go vet`, `-count=1`)
+Go suites, all 42 Node test files, all eight offscreen style/mode runs of
+`tests/devices-state.sh` and `tests/device-mount.sh`, `tests/keyboard.sh` and
+`tests/tabs.sh`, `./install.sh` at
+`/nix/store/xldi27g0q911dhbdvs0k5dsn2cz0hh0n-ryofiles-0.36.1` (`diff -rq`
+matching `quickshell/`), and private headless Weston Wayland runs of
+`tests/DevicesState.qml` and `tests/DeviceMount.qml` in `lithic/dark` and
+`material/dark` for both workspace and installed files plus an installed
+`.nix-ryofiles/bin/ryofiles` smoke launch. Uncommitted; nothing pushed.
+
+## Current state of the Ryoku fork, 2026-12-26
+
+Upstream `7695c97` (preserve active tab, history, and UTF-8 budget) is ported
+using Option A on `rebase/on-ryoku-dev-unstable-dev` and awaits maintainer
+approval. `quickshell/lib/session.js` measures serialized and parsed session
+size with `utf8Bytes` under the 256 KiB cap, centers `normalizeHistory` around
+`historyIndex` (100 entries) and `collectTabs` around `activeTabId` (64 tabs),
+and trims selections, search state (clearing `searchPlace` alongside
+`searchActive` and `searchFilters`), history depth, and distant inactive tabs
+in order while keeping the fork's `searchPlace`, `workspace` ID, `fromDoc`,
+`snapshot`, and workspace/shelf helpers intact. `quickshell/lib/session.test.mjs`,
+`tests/Session.qml`, and `tests/session.sh` cover the centered history window,
+65-tab active window, UTF-8 byte budget, and `searchPlace`/`workspace`
+preservation during trimming.
+
+Verified after the final code edit with `backend` (`go vet`, `-count=1`,
+`-count=1 -race` with `$RYOFILES_TEST_LDFLAGS` and `umask 022`) and `updater`
+(`go vet`, `-count=1`) Go suites, all 41 Node test files, all eight offscreen
+style/mode runs of `tests/session.sh`, `tests/tabs.sh`, `tests/navigation.sh`,
+`tests/search.sh`, and `tests/kept.sh`, `./install.sh` at
+`/nix/store/vwcy75l6jlhz65rdmkqvfcn0wkg6wwym-ryofiles-0.36.1` (`diff -rq`
+matching `quickshell/`), and private headless Weston Wayland checks across all
+nine phases of `tests/Session.qml` in `lithic/dark` and `material/dark` for both
+workspace and installed files (`unicode_save` wrote 245,390 bytes) plus an
+installed `.nix-ryofiles/bin/ryofiles` smoke launch. Uncommitted; nothing pushed.
+
+## Current state of the Ryoku fork, 2026-12-26
+
+Upstream `6427be3` (reattach directory watches after moves or deletion) is
+ported and verified on `rebase/on-ryoku-dev-unstable-dev`. `backend/watch.go`
+separates `IN_Q_OVERFLOW` from self-delete, self-move, unmount, and
+`IN_IGNORED` events, emits `lost` with monotonic `watchId` and `beside` flags,
+and stops the watcher goroutine so a moved-aside inode no longer emits events
+for the old path. `backend/serve.go` serializes `watchDir`, `unwatchDir`, and
+`watchBeside` on a dedicated `watches` worker and tags `beside` events on the
+shared `dirChanged` stream. `quickshell/lib/protocol.js`,
+`quickshell/Singletons/Backend.qml`, `quickshell/BesidePane.qml`, and
+`quickshell/MainWindow.qml` invalidate lost or non-navigation failed watches
+while ignoring stale `lost` events during pending `syncWatch` replacements,
+preserve active watches during failed child visits and fork `_stepUp`
+navigation, keep `BesidePane` and `MainWindow` sharing `dirChanged` without
+cross-pane watch interference, and force watch reattachment on manual Refresh
+(F5) including against backends without watch IDs.
+
+Verified with `gofmt`, `backend` (`-count=1`, `-race`, `go vet`) and
+`updater` (`-count=1`, `go vet`) Go suites, all 41 Node test files, all eight
+offscreen style/mode runs of `tests/live-refresh.sh`, `tests/navigation.sh`,
+`tests/backend-restart.sh`, and `tests/search.sh`, private headless Weston
+Wayland (`tests/LiveRefresh.qml` across both workspace and installed files in
+`lithic/dark` and `material/dark`), and `./install.sh` at
+`/nix/store/gpjx5cjcm4kvcvlgpv25zl2pqifz8l3z-ryofiles-0.36.1` with a
+launcher smoke check. Nothing pushed.
+
+## Current state of the Ryoku fork, 2026-12-26
+
+Preview now uses the same singular and plural labels for partial and
+complete counts. A partial count keeps both numbers and the word “counted”.
+The prior test expected “1 files”. The expanded Preview test checks four
+combinations with real unreadable subfolders, along with empty, complete
+and fully unreadable folders.
+
+Backend and updater Go tests and vet, all 41 Node test files and all eight
+offscreen Preview style and mode combinations passed. In Material and
+Lithic dark, both source and installed files passed the full Preview test
+under headless Sway and the folder count checks under headless Weston.
+Weston did not activate the window for the full keyboard test. The launcher
+opened the rebuilt package in private Wayland. The maintainer approved
+the fix after checking “1 file, 0 folders counted” and “2 files, 1 folder
+counted” in the installed app.
+
+## Current state of the Ryoku fork, 2026-12-26
+
+The Home follow-up to `7cc609b` is complete on
+`rebase/on-ryoku-dev-unstable-dev`. Home ranks folders by readable bytes
+and keeps up to four positive totals. Partial results show an unrounded
+lower bound, with the cause available on hover and in the compact caption.
+A failed request no longer stops the scan of later folders.
+
+The Go suites and vet, backend race tests, all 41 Node files and all eight
+style and mode combinations of `tests/home.sh` passed. Its two fixtures
+run in both directions using a test language index. The isolated style
+gate needs the same language index via `RYOKU_I18N_DIR` in its QML launcher.
+The chart passed under private Weston in Lithic and Material dark in both
+directions using source and installed files. The installed launcher at
+`/nix/store/zk4rgsbm8zmq0aph6ggzkg9ixphyaf7d-ryofiles-0.36.1` passed its
+smoke check. The directory watch port `6427be3` remains separate.
+
+## Current state of the Ryoku fork, 2026-12-25
+
+Upstream `c60207b` (keep failed folders out of navigation history) is ported
+in the working tree on `rebase/on-ryoku-dev-unstable-dev` and awaits maintainer
+hand testing before commit. `quickshell/MainWindow.qml` commits navigation
+history updates and `historyIndex` inside `_showListing` only after `listDir`
+or `listTrash` succeeds, adds `_takeListing`, `_discardListing`,
+`_showListingError`, `_tabListingErrors`, `_noticeFromListing`, `stepHistory`,
+`historyForListing`, `emptyTabView`, and deferred `refreshAfterFailure`, and
+discards late replies from superseded or closed tabs while preserving all fork
+navigation features (`leftSearch`, `stage.turn`/`stage.land`, `arrival`
+selection across `showFile`/`goUp`/`climbTo`, `_stepUp`, date-sorted `listDir`,
+`folderCounts`, `lookAgain()`, `_backendReadPending`, and the `opening` /
+`_opens` slow-folder indicator). `quickshell/Singletons/Backend.qml` already
+passes `id` on `failed()` and defers `listDir`/`listTrash` `request_too_large`
+failures after returning the listing ID. `tests/Navigation.qml` and
+`tests/navigation.sh` are added. Nothing was pushed.
+
+Earlier on `rebase/on-ryoku-dev-unstable-dev`: upstream `7cc609b` (report
+incomplete folder sizes) is committed at `fa3cd66`; upstream `7ea0232` (empty
+Trash on exFAT and FAT drives) is committed at `242a693`; upstream `1254e70`
+(cover the chosen Keep Both name after a clash) is committed at `d446714`;
+upstream `b57eea9` (report only verified Empty Trash removals) is committed at
+`5f62a77`; upstream `e2c27ad` (prune undo history for permanently deleted
+Trash items) is committed at `18d9a49`; upstream `c6b525d` (replay Keep Both
+names in Undo and Redo) is committed at `f781b3a`; upstream `e368b3d` (locate
+and empty the configured home Trash) is committed at `94ed876`; upstream
+`584f770` (preserve hard links in folder transfers) is committed at
+`64750ac`; upstream `7eda6b3` (Undo and Redo replaced-file identity guard) is
+committed at `63ed5c8`; upstream fixes RF-QA-016, RF-QA-017 and RF-QA-021 are
+ported; RF-QA-020 (`091952f`) is at `4e778af` with
+`tests/BackendExitRecovery.qml` and `tests/backend-exit-recovery.sh` adapted
+to the fork's `Paper`/`FindBar` layout, leaving `stage`, its watch, the git
+command guard and `saveText` intact.
+
+Upstream records RF-QA-005 as fixed and verified on the installed 0.36.1
+build by the `584f770` transfer rewrite: copy and move checks for free and
+occupied chosen names passed, the running QML dialog passed both cases, and
+the maintainer saw the expected outcomes. The fork carries that transfer code,
+and permanent coverage already lives in `backend/conflict_test.go`,
+`backend/history_test.go`, `backend/transfer_race_test.go`,
+`tests/Conflict.qml` and `tests/conflict.sh`. `BUG_REPORT.md` stays absent, so
+no report entry is added.
+
+## Current state of the Ryoku fork, 2026-12-24
+
+`Ryoku-dev/ryofiles`, branch `unstable-dev`, holds Clem's `v0.36.1` plus
+Ryoku's own work. `clem612/ryofiles` is upstream: merge from it, never push.
+
+- File jobs, 2026-12-26: `backend/job*.go` work out changes a helper asks for in words
+  and keep them as plans. `docs/file-jobs.md` has the rules: tools only look or plan,
+  `ask apply` belongs to the person's yes, everything can be put back. Documents are
+  opened only after a yes the backend keeps (Settings, Ask). `lib/job.js`
+  and the `_job…` functions of `MainWindow` draw a plan, `tests/job.sh` tests that. A
+  plan is drawn in the window or listed in the bubble, never both (`drawnHere`). `tests/jobs.py BACKEND FOLDER` walks every tool from the command
+  line in a home of its own, `tests/jobs-killed.py` kills jobs halfway. It waits on the
+  words "still busy with this": change both. `tests/closing.sh` closes the window during a job
+  and during a question, `tests/backend-restart.sh` kills its backend between jobs.
+- The window shows first. Its code compiles at every start (0.4 s; Quickshell's own
+  addresses are not cached by Qt), so `shell.qml` begins with `MainWindow` only when
+  the window has all it needs, and `tests/launch.sh` holds that. Each file `MainWindow`
+  names is compiled with it, also inside a `Loader`; the Settings are read when the menu
+  opens (`warmSettings`). Anything heavy is built when it is first needed, so
+  bindings that reach into a lazy part must wait for its items to exist.
+- The frame, 2026-12-23: `Sidebar` is the rail of places, `Spine` the long line
+  at the left with the other tabs, `PathStrip` the way to the open folder beside
+  its tab, one line with a step for each folder and each a place to drop, `FindBar` the one bar at the
+  foot and `Answer` the sheet it grows into. `lib/ask.js` reads what is typed.
+  `lib/folio.js` holds every outline. The owner wants no panels, meters or
+  lists at the left. The right-click menu lies over the bar on purpose.
+- The files: `Stage` holds two `Paper`s (a `Sheet` with its tab, bay and
+  `Board`) and moves one into or out of the folder that was drawn on the other.
+  `Board` places `FileTile`s by `lib/board.js`: tiles, list and days are three
+  plans for the same items, so a new view is a move. `Home` is the overview.
+- All motion runs on `Clock`: `Clock.run(name, spring, step)`. It ends at once
+  with reduced motion. Never animate a file with its own `Behavior` on x or y.
+- `Print` fills an outline with a picture. Its `fillTransform` counts in screen
+  pixels, so it multiplies by `Backend.pixelRatio`. Give it `asked`, the pixels
+  asked for: the backend never enlarges, so a smaller answer is a small picture
+  and is drawn at its own size.
+- A folder opens once, in its order. `onListing` waits a moment for the shapes of
+  pictures and for what the order needs; `listDir` brings the dates along when it
+  is asked to (`dates`, `entry.modified`). `Board._fill` and its `surroundings`
+  timer make tiles for a few milliseconds a frame, and a sheet that comes back
+  keeps its own. A tile has one art size and is scaled to its row: a new size
+  cuts every outline anew and loads its fonts. Words in it are `QtRendering`.
+- The engine's `Array.sort` takes a second for some lists of thousands that are
+  nearly in order. Sort a folder with `Details.inOrder`.
+- Measure a pause as the longest gap between two frames (`FrameAnimation`), not as
+  the time of a frame: a blocked window draws none.
+- `outsideClickArea` in `MainWindow` decides a double click, because the panel
+  moves the files after the first one. `tests/home.sh` covers it.
+- `FilePreview` draws a file in every view; `rich` is the tile. A picture asks
+  for `pictureSize`, and `Backend.pixelRatio` turns that into screen pixels.
+- Qt's JavaScript engine searches `Map` and `Set` one entry at a time. Never
+  look things up in one inside a sort or a loop over a folder; a plain object
+  is fast. `tests/Keyboard.qml` times this in the real engine, Node hides it.
+- Its `sort` is not stable: name every order you count on, down to the last one.
+- Its `for (key in object)` skips entries of a long-lived object while the loop
+  deletes from it. Loop over `Object.keys()` there; `lib/forin.test.mjs` checks.
+- `FocusRing` has no size of its own: `anchors.fill: parent; anchors.margins:
+  -outset`. Enter presses the button the ring is on (`MainWindow.fileKey`).
+- What stays on screen keeps its place on a click and between folders: the way,
+  the view buttons, the panel. `tests/layout.sh` holds that and every view at
+  every window size, `tests/home.sh` that no words lie on words, also from right
+  to left. Place things with anchors, never `x`, or they do not mirror.
+- `PadScroll` with `lib/coast.js` moves a list by touchpad pixels; a wheel goes
+  through `WheelScroll`. A small preview must not hold a wheel handler of its
+  own, it takes the turn from the list. A real touchpad is untested.
+- `FileScrollBar` with `lib/rail.js` says where the reader is. `lib/home.js`
+  gives the tiles of Home their room.
+- While something is dragged the list waits with its refresh. A drop on the same
+  disk moves at once; `lib/drop.js` says when it asks.
+- The drawer: `sidePane` in `MainWindow` is the panel and what grows out of it.
+  `window.drawer` names what it shows, `openDrawer`, `lookAt` and `closeDrawer`
+  change it, and all of them go through `textPane.leave()`, which asks about
+  words that are not saved. `lookLarge` is for pictures only.
+- `Editor` draws its own rows over a `TextEdit`. That field turns a hard blank
+  into a plain one, so `editor.words` is put together from the old words and the
+  change (`lib/editor.js`); never save `field.text`. A signal may not be named
+  `left` nor a function `escape`, and a `new Array(n)` in a property is empty.
+- Archives: `backend/archive.go` with `bsdtar` in the sandbox, `ArchivePane` in the
+  drawer. `sandboxWith` takes limits and extra system calls; a new tool that dies
+  with exit 159 lacks one (`gdb`, `catch syscall`). `progress` in the context
+  tells the window how far a job is: set a total, add bytes. `lookInto` puts one
+  file into the cache to be read, and `Backend.quit()` lets the backend clear that
+  away: Quickshell kills its processes, so `Qt.quit()` alone would leave it there.
+- Git: `Repository` is the state, `ChangesPane` the drawer, `BranchList` its page of
+  branches and `Refusal` the words of git when it said no. `_applyGit` in `MainWindow`
+  is what Undo and Redo do. A new command that can start programs of the
+  repository has to be in `gitHooks` or the filter check of `backend/git.go`.
+- The shelf: `Shelf` keeps the paths in `Config.shelf`, `lib/shelf.js` has the
+  rules, `ShelfPane` stands in the panel's place with the panel's width. A drag
+  out of it passes its paths to `FileDrag.begin` and sets `origin`, since those
+  files are not the selection. `pruneClipboard` also takes paths off the shelf.
+- The second folder: `BesidePane` has its own path, files and choice on a `Board`.
+  `besideLeads` tells which side had the keyboard last; `chosenPaths`,
+  `workPath` and `operationPaths` answer for that side, so keys, menus and
+  dialogs need no second version. It reads with a callback of its own
+  (`Backend.listDir(path, callback, onFailure)`) and is watched by `watchBeside`.
+  `lib/beside.js` compares. `_back` brings it back after a look at a file.
+- Many new names: `lib/names.js` works them out, `RenamePane` shows them and
+  `renameAll` in the backend does them. `naming` in `MainWindow` is the list, in
+  the shown order. A `rename` in the history with several items is one request.
+- Recipes: `lib/recipe.js` reads a kept one tolerantly, works out what it does
+  (`plan`, on a made-up disk) and does it (`execute`, the same flow with the real
+  operations); `RecipeRun` sends them, `RecipePane` with `RecipeStep`, `RecipePick`
+  and `RecipePlan` shows them. The draft lives in `MainWindow` (`recipeSteps`),
+  not in the pane. A run is one history entry of kind `recipe` whose parts are the
+  entries each step would have made; `_applyRecipe` takes them back last first
+  and stops at the first that fails. `backend/shrink.go` makes the smaller picture.
+- What is kept under a name: `Kept` holds searches, workspaces and recipes in
+  `kept.json`, `lib/kept.js` has the rules and reads a damaged file tolerantly.
+  `KeptShelf` with `KeptCard` shows them in the sheet of the bar, `Home` the
+  searches as folders. A workspace opens through `_setWindow` like a session.
+  A pane that takes keys belongs in `drawerHasKeys`: the window's shortcuts for
+  Delete, F2 and Escape come before any `Keys` handler.
+- The window never waits for the disk. What it keeps goes through `Singletons/Store.qml`,
+  one write after the other: `session.json`, `kept.json` and `view.json`, the settings
+  (`view.ini` is read once when there is no `view.json` yet, and then left as it was).
+  `Settings` and a `FileView` with `blockWrites` flush the disk on the window's own
+  thread, which is a second or more while gigabytes are written. `tests/disk.sh` counts
+  such waits with a slow disk of its own. `settle()` is for a window that closes.
+- A folder that is gone answers `no_folder`. `_stepUp` then opens the nearest one above
+  it that is still there, and the way back forgets the lost one.
+- While a recipe runs, the folder is not read again until it is through, and its row
+  counts files, not steps (`RecipeRun.all`).
+- Pause: `backend/pause.go` has a gate that every loop asks (`waitWhilePaused`) and stops
+  the sandboxed tools as a group. A paused job gives its seat to the next one.
+  `WorkRow` is one job, `OperationProgress` all of them, `lib/progress.js` the
+  speed and the time left.
+- The rail asks for the drives every two seconds: give each list its own rows
+  (`RailGroup`), or all of it is built anew under the pointer.
+- What fills a folder: `backend/space.go` adds up with eight walkers and tells two
+  levels, `copies.go` walks the same way and then compares. `lib/space.js` turns
+  the answer into fields, `SpacePane` draws them. Going in shows the parent's word
+  for a folder (`Space.inside`, `early`) until it is measured. An id in QML may
+  not be `layer`.
+- The window mirrors anchors and rows by itself (`LayoutMirroring`). Only a plain
+  `x` asks `I18n.rtl`; an anchor or `layoutDirection` that does is turned twice,
+  and the style gate refuses it.
+- A listing says nothing about size or time, so a file that only got other words
+  leaves its tile as it is. `Backend.noteWritten` waits until the writing ends and
+  `changed` tells every `FilePreview` to ask again.
+- `drawerHasKeys` keeps Delete and the like from the files while a list in the
+  drawer has the keyboard.
+- Git: `backend/git.go` asks in the sandbox and writes outside of it, after the
+  reader allowed the programs a repository names (`Config.trusted`). `Repository`
+  asks and queues the writes, since git locks its index; `BranchChip`, `GitSign`
+  and `ChangesPane` only draw. `lib/git.js` shapes the answers.
+- `Backend` compares its version with the window's and starts the right one.
+  Tests that build their own backend never meet an old one: `tests/old-backend.sh`.
+- Tarball installs still update from Clem's releases, which lack this work,
+  and `scripts/release.sh --push` targets that repo. Ryoku users get the
+  package the desktop repo pins.
+- CI runs on Clem's branch names, not on `unstable-dev`: run the suites here.
+
+## Upstream state, 2026-12-16
 
 `unstable` is the default branch and the target for development PRs. GitHub
 requires a passing `test` check on an up-to-date branch. The protected
@@ -359,7 +1741,7 @@ output; dimensions and durations are clamped (`mediaMaxDimension`,
 `ffprobe`, and `nix/package.nix` pins it from `ffmpeg-headless`.
 `quickshell/lib/protocol.js` validates the result, `Backend.qml` adds
 `mediaInfo`, and `MainWindow.qml` ignores `mediaInfo` failures in the global
-error notice. `Config.qml` persists `showPreview` in `ryofiles/view.ini` (off
+error notice. `Config.qml` persists `showPreview` in `ryofiles/view.json` (off
 by default); `ViewMenu.qml` adds Preview pane, `MainWindow.qml` wires Ctrl+I and
 narrows the listing when the pane shows (hidden in compact windows), and
 `SettingsWindow.qml` adds the View > Listing row and shortcut entry.
@@ -496,6 +1878,15 @@ tooltip naming the action (`nav/RowTooltip.qml`). `MainWindow.qml` wires
 run, navigates away from an unmounted or ejected mount and refreshes devices on
 focus and every two seconds while active.
 
+Press and pace outside Lithic, 2026-12-15, hand-tested and committed on
+`unstable-dev`, not pushed. A file item's `StateWash` takes its `FilePointer` as
+`pressSource`: outside Lithic a held file shows the style's press layer and
+ripple. `Tone.quick`, `move` and `unfold` take the style's own durations
+outside Lithic. Properties, the rail head and the brand drop the spaced
+capitals and rules outside Lithic. Run `tests/style-gate.sh`; on a machine
+with Lithic under `~/.local`, point `RYOKU_QS` at a `qs` wrapper that sets
+`QML_IMPORT_PATH`, because the test scripts clear the environment.
+
 Desktop file clipboard, 2026-12-15, hand-tested and committed. `backend/clipboard.go` and
 `backend/clipboard_wayland.go` add `setClipboard`, `getClipboard` and
 `clearClipboard` over Wayland `ext_data_control_v1` / `zwlr_data_control_v1`
@@ -518,7 +1909,7 @@ Three-dot menu, remembered view state and Settings window, 2026-12-15,
 hand-tested and committed. `ViewMenu.qml` adds a Sort submenu, Show hidden
 files (`Ctrl+H`), Refresh (`F5` / `Ctrl+R`), Keyboard shortcuts (`Ctrl+/`) and
 Settings (`Ctrl+,`). `Config.qml` persists `viewSize`, `sortAscending`,
-`showHidden` and `autoUpdate` in `ryofiles/view.ini`. `SettingsWindow.qml` and
+`showHidden` and `autoUpdate` in `ryofiles/view.json`. `SettingsWindow.qml` and
 `quickshell/settings/` mirror Ryoku Settings (`Hub`): searchable sidebar with
 travelling selection wash and section outline, `CutRect` pane with `RegSheet`,
 `SettingsMasthead` (engraved masthead + tick ruler / non-engraved TopBar),
@@ -556,8 +1947,7 @@ for design-specific surfaces, washes, selection ink, nav metrics, menu sizes
 and scroll thumbs while keeping engraved ornaments gated on `Tone.engraved`.
 `FileMasthead.qml`, `FileScrollBar.qml`, `FileContextMenu.qml`,
 `FileSubmenu.qml`, `CreateNewMenu.qml`, `NewFileMenu.qml`, `ViewMenu.qml`,
-`ViewSizePopup.qml`, `StateWash.qml`, `FileGridItem.qml`,
-`FileListItem.qml`, `DetailsRow.qml`, `RailHead.qml`, `Sidebar.qml`,
+`ViewSizePopup.qml`, `StateWash.qml`, `DetailsRow.qml`, `RailHead.qml`, `Sidebar.qml`,
 `TreeRow.qml` and `MainWindow.qml` follow `Tone` instead of hardcoded Lithic
 cuts or menu dimensions. `tests/FileCreation.qml`, `tests/file-gestures.sh`
 and `tests/licensing.sh` pass across `lithic`, `material`, `adwaita` and
@@ -611,13 +2001,14 @@ Symlink awareness, 2026-12-13, hand-tested and committed. `listDir` reports a
 link as `link` and adds a display-only `linkKind` from one stat per link, so
 the tile draws the target's folder or file icon under a badge in the corner.
 `stat` uses `Lstat` and returns the absolute `target` plus `targetKind`.
-Double-clicking a link navigates when the target is a folder and goes through
-the guarded open otherwise, and `properties.js` adds a Target row.
+Double-clicking any item, or Enter, opens it: folders and links to folders
+navigate, the rest goes through the guarded open, which never runs a
+`.desktop` file. `properties.js` adds a Target row.
 
 Custom Places, 2026-12-13, hand-tested and committed. Right-click blank space
 in the file pane to pin the open folder, or right-click a folder to pin that
 folder; a folder already in Places shows the entry disabled, and right-clicking
-a pinned row removes it. Pins live in `ryofiles/view.ini` as an absolute-path
+a pinned row removes it. Pins live in `ryofiles/view.json` as an absolute-path
 list, and `places.js` parses and dedupes them. Pinned rows open through the
 same navigate call as the built-ins, so the backend validates every path, and
 they sit before Trash. Reordering pins stays backlog.
@@ -640,24 +2031,6 @@ opens the same panel beside the menu. Both read and write
 `Config.setSizeStep`, which clamps one-based steps onto the seven view
 modes in `viewsize.js`. Escape or an outside click closes the panel; the
 toolbar popup leaves the file selection alone.
-
-Grid preview spacing, 2026-12-13, hand-tested and committed. The filename begins
-2 px below the preview box at every size. Grid bottom-aligns wide thumbnails
-so extra space sits above them. List and Details keep centered previews.
-
-Grid names, 2026-12-13, hand-tested and committed. `gridname.js` lays out plain
-text using the tile's Qt font metrics. Names get at least seven em of
-width and up to three lines. Only the final line can lose its middle.
-GridView reserves three lines for stable row and prefetch calculations.
-The type and highlight follow the actual line count. File operations
-still receive the original path. List and Details remain single-line.
-
-Grid spacing, 2026-12-13, hand-tested and committed. `gridMetrics` follows
-[Dolphin's Icons layout](https://github.com/KDE/dolphin/blob/v26.12.0/src/kitemviews/private/kitemlistviewlayouter.cpp#L412-L425).
-A single row stays compact. For multiple rows, N columns share N + 1 equal
-horizontal gaps including both edges. Each cell includes the gap before
-its tile. At step five in a 644 px pane, two 223 px tiles leave three
-66 px gaps. Blank space opens the pane menu on right-click.
 
 Item highlights, 2026-12-13, hand-tested and committed. `viewsize.js` sets the
 inner padding from the preview size in all three layouts. The clickable
@@ -703,7 +2076,7 @@ List layouts, 2026-12-13, hand-tested and committed. The three-dot menu shows th
 preference on a single Layout row. Click it to open the submenu to the left
 (right in RTL) with Grid, List and Details choices. List defaults to two files across
 and also offers one or three. Config saves
-the view and preferred List count in `ryofiles/view.ini` under the config home.
+the view and preferred List count in `ryofiles/view.json` under the config home.
 `viewsize.js` fits the pane without updating that preference. The rest of
 the three-dot menu is still open.
 
@@ -740,7 +2113,8 @@ files. `backend/userdirs.go` adds a `startPath` command (XDG
 `XDG_DOCUMENTS_DIR`, then `~/Documents`, `~/Pictures`, `~/Downloads`, then
 home, first existing directory wins) and `MainWindow.qml` asks for it at
 startup instead of hardcoding a guess. No failure draws the mockup: a failed
-read leaves the pane empty and shows "This folder cannot be opened" in the
+read leaves the pane empty and shows "This folder cannot be opened" (or, since
+2026-12-23, "There is no folder at that path") in the
 pane and the status strip, and the next good listing clears the notice. A
 `startPath` failure, for example an installed backend older than the command,
 silently falls back to listing the default folder, so new QML never dies
@@ -772,9 +2146,9 @@ other QML test seeds a session pointing at its scratch Documents folder,
 because the old tests assumed the app starts there.
 
 Thumbnail lifetime: decoded paths now live in `Backend.thumbnails`, a map
-that lasts until the folder changes, instead of in each grid delegate.
-`FileGridItem` reads from that map and `GridView` keeps one screen of tiles
-cached above and below the viewport. This stops scrolling from re-requesting
+that lasts until the folder changes, instead of in each tile.
+`Backend.earlier` keeps what a folder last showed as a stand-in until each file
+is checked again, and `Board` makes one screen and a bit of tiles. This stops scrolling from re-requesting
 previews and stops tiles that flash past from losing their thumbnail.
 Verified with a probe that a rendered path survives toggling grid view off
 and on.

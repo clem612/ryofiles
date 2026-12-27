@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 )
 
 // expandTargetPath is the boundary for commands that act on a path. An empty
@@ -22,8 +23,17 @@ func expandTargetPath(path string) (string, *APIError) {
 // expandPath turns a user-supplied path into a clean absolute one. An empty
 // path means the home directory; ~ and ~/... are expanded.
 func expandPath(path string) (string, *APIError) {
+	if !utf8.ValidString(path) {
+		return "", apiError(errBadPath, msgUnsupportedName)
+	}
 	if strings.Contains(path, "\x00") {
 		return "", apiError(errBadPath, msgBadPath)
+	}
+	// JSON cannot carry a name that is not UTF-8: every bad byte arrives here as
+	// U+FFFD, so the path could name a different file. Refuse it.
+	// ponytail: such a file stays untouchable here; escape names both ways if that matters
+	if strings.ContainsRune(path, utf8.RuneError) {
+		return "", apiError(errBadPath, msgUnreadableName)
 	}
 	home, err := os.UserHomeDir()
 	if err != nil || home == "" {
@@ -40,6 +50,9 @@ func expandPath(path string) (string, *APIError) {
 	absolute, err := filepath.Abs(path)
 	if err != nil {
 		return "", apiError(errBadPath, msgResolvePath)
+	}
+	if !utf8.ValidString(absolute) {
+		return "", apiError(errBadPath, msgUnsupportedName)
 	}
 	return filepath.Clean(absolute), nil
 }

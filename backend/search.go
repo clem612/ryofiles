@@ -11,7 +11,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"golang.org/x/sys/unix"
 )
@@ -48,14 +50,17 @@ func searchFiles(ctx context.Context, req Request) (SearchResult, *APIError) {
 	if req.MinSize < 0 || req.MaxSize < 0 || req.ModifiedAfter < 0 || req.ModifiedBefore < 0 {
 		return SearchResult{}, apiError(errBadRequest, msgBadSearch)
 	}
-	if req.MaxSize > 0 && req.MinSize > req.MaxSize {
+	// Older frontends always sent maxSize: 0 when no maximum was chosen, so
+	// zero only caps when MaxSizeSet says a maximum was actually supplied.
+	hasMaxSize := req.MaxSize > 0 || req.MaxSizeSet
+	if hasMaxSize && req.MinSize > req.MaxSize {
 		return SearchResult{}, apiError(errBadRequest, msgBadSearch)
 	}
 	if req.ModifiedBefore > 0 && req.ModifiedAfter > req.ModifiedBefore {
 		return SearchResult{}, apiError(errBadRequest, msgBadSearch)
 	}
 	if query == "" && content == "" && filterType == "any" &&
-		req.MinSize == 0 && req.MaxSize == 0 &&
+		req.MinSize == 0 && !hasMaxSize &&
 		req.ModifiedAfter == 0 && req.ModifiedBefore == 0 {
 		return SearchResult{}, apiError(errBadRequest, msgSearchEmpty)
 	}
@@ -82,7 +87,7 @@ func searchFiles(ctx context.Context, req Request) (SearchResult, *APIError) {
 
 	lowerQuery := strings.ToLower(query)
 	needle := []byte(strings.ToLower(content))
-	needsInfo := req.MinSize > 0 || req.MaxSize > 0
+	needsInfo := req.MinSize > 0 || hasMaxSize
 	needsInfo = needsInfo || req.ModifiedAfter > 0 || req.ModifiedBefore > 0 || content != ""
 
 	var contentRoot *os.Root
@@ -96,6 +101,11 @@ func searchFiles(ctx context.Context, req Request) (SearchResult, *APIError) {
 
 	result := SearchResult{Path: clean, Entries: make([]Entry, 0)}
 	visited := 0
+	// "What changed lately" means the newest, so a date search walks on past
+	// the limit and drops the oldest at the end.
+	newest := req.ModifiedAfter > 0
+	recent := newest && lowerQuery == "" && content == ""
+	changed := make(map[string]int64)
 	walkErr := filepath.WalkDir(actualRoot, func(path string, entry fs.DirEntry, err error) error {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return ctxErr
@@ -129,10 +139,22 @@ func searchFiles(ctx context.Context, req Request) (SearchResult, *APIError) {
 			return nil
 		}
 
+		if recent && entry.IsDir() && madeByTools(path) {
+			return fs.SkipDir
+		}
+
 		visited++
 		if visited > searchMaxVisited {
 			result.Truncated = true
 			return fs.SkipAll
+		}
+
+		if !utf8.ValidString(name) {
+			result.UnsupportedNames++
+			if entry.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
 		}
 
 		kind := kindOf(entry)
@@ -152,7 +174,7 @@ func searchFiles(ctx context.Context, req Request) (SearchResult, *APIError) {
 			if req.MinSize > 0 && info.Size() < req.MinSize {
 				return nil
 			}
-			if req.MaxSize > 0 && info.Size() > req.MaxSize {
+			if hasMaxSize && info.Size() > req.MaxSize {
 				return nil
 			}
 			if req.ModifiedAfter > 0 && info.ModTime().Unix() < req.ModifiedAfter {
@@ -189,6 +211,10 @@ func searchFiles(ctx context.Context, req Request) (SearchResult, *APIError) {
 			}
 		}
 
+		if !newest && len(result.Entries) >= searchMaxResults {
+			result.Truncated = true
+			return fs.SkipAll
+		}
 		reported := filepath.Join(clean, rel)
 		row := Entry{
 			Name:     name,
@@ -200,9 +226,8 @@ func searchFiles(ctx context.Context, req Request) (SearchResult, *APIError) {
 			row.LinkKind = targetKindOf(reported)
 		}
 		result.Entries = append(result.Entries, row)
-		if len(result.Entries) >= searchMaxResults {
-			result.Truncated = true
-			return fs.SkipAll
+		if newest {
+			changed[reported] = info.ModTime().UnixNano()
 		}
 		return nil
 	})
@@ -211,6 +236,15 @@ func searchFiles(ctx context.Context, req Request) (SearchResult, *APIError) {
 			return SearchResult{}, apiError(errCancelled, msgCancelled)
 		}
 		return SearchResult{}, apiError(errReadFailed, msgCouldNotOpenFolder)
+	}
+	if newest {
+		sort.SliceStable(result.Entries, func(a, b int) bool {
+			return changed[result.Entries[a].Path] > changed[result.Entries[b].Path]
+		})
+		if len(result.Entries) > searchMaxResults {
+			result.Entries = result.Entries[:searchMaxResults]
+			result.Truncated = true
+		}
 	}
 	return result, nil
 }
@@ -230,6 +264,21 @@ func searchSkipVirtualDir(actualRoot, path string, entry fs.DirEntry) bool {
 	default:
 		return false
 	}
+}
+
+// madeByTools tells folders that programs fill by themselves: packages they
+// fetched and what they built. Nobody looks for those under what changed
+// lately. A search by name still finds everything in them.
+func madeByTools(dir string) bool {
+	switch filepath.Base(dir) {
+	case "node_modules", "__pycache__", "site-packages":
+		return true
+	case "mod":
+		return filepath.Base(filepath.Dir(dir)) == "pkg"
+	}
+	// the mark that Cargo and others leave, https://bford.info/cachedir/
+	info, err := os.Lstat(filepath.Join(dir, "CACHEDIR.TAG"))
+	return err == nil && info.Mode().IsRegular()
 }
 
 func validSearchType(filter string) bool {

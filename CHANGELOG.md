@@ -2,6 +2,358 @@
 
 ## Unreleased
 
+- **Split the port work into topic branches for testing.** Search, recovery,
+  transfers and Trash, views, devices, previews, selection, security, tests,
+  phone storage, updater and build tooling now have separate local branches
+  stacked by dependency, while the combined integration branch keeps the full
+  handoff docs on `unstable` in
+  `/home/ryoku/Projects/ryofiles-app`. Old source branches, backup branches,
+  the old stash and unreachable commits were removed, leaving only the split
+  topic branches and the combined branch in that single worktree.
+- **Keep file-job names unambiguous and recover their plans after a restart.**
+  A name told to a file job now resolves to one place and is refused when two
+  places fit, so a copy, move or rename cannot reach another folder with a
+  similar name. Only `*` makes a pattern. After the backend restarts, the
+  window hears about saved job plans it has not heard of yet and does not lose
+  a folder click made during recovery.
+- **Copy, move and delete items from PTP cameras and AFC iPhones.** PTP/gphoto2
+  cameras and AFC iPhones/iPads now show their storage under Devices and can
+  copy or move files and folders to the computer with the same byte and folder
+  checks as MTP, plus permanent deletion after confirmation. Writing to these
+  devices is refused with a clear message for now, and copies use private
+  local defaults instead of carrying the device's synthetic permissions. PTP
+  copy, move, permanent delete, write refusals and root protection were
+  verified on a realme phone in PTP mode; AFC hardware is still untested.
+- **Copy and move items to phone storage safely.** Transfers to MTP storage
+  handle the phone's own permissions and dates, ask before copying only file
+  contents when permissions or attributes cannot be preserved, verify every
+  copied file and folder before removing a move's source, and report a
+  recoverable hidden name if a folder move cannot finish.
+- **Paste to phone storage without long waits.** Transfers that touch a phone
+  run one at a time, take the shared phone lock before path checks reach MTP,
+  and quiet device polling and live folder refreshes while they run. A
+  72-file paste to a realme phone finished in 44 seconds instead of 338
+  seconds, with the same byte and folder checks.
+- **Copy very large files with steady progress, pause and a clear verification step.**
+  Copies now move data in 1 MiB chunks from a shared buffer, so huge files
+  show progress from the start and single files no longer wait for a second
+  measurement pass. Phone transfers show **Verifying** while Ryofiles reads
+  the copy back to check every byte, and Pause now works during that check
+  and during post-move source cleanup. Stopping still cannot undo a move that
+  has already published its copy. Progress totals and sizes stay honest past
+  4 GiB.
+- **Build numbered snapshots for testers.** Run
+  `./scripts/experimental-release.sh` to create a source archive that records
+  its exact commit and includes vendored Go modules. Each archive gets its
+  own revision. `--push` publishes a GitHub prerelease for manual testing.
+- **Install Ryofiles on NixOS without rebuilding the desktop, and build
+  releases without network access.** The NixOS installer now uses the running
+  desktop's Ryoku QML modules with the checkout's locked Quickshell, checks
+  the build plan before building, and keeps the installed command and app menu
+  on the same GC root. Release packaging now builds PIE binaries from a
+  verified vendored source archive and rejects unsafe staging paths.
+- **Use the Ryofiles fixes on the Ryoku desktop build.** The Home preview,
+  device, Trash, transfer, Undo and Redo, search and file-opening improvements
+  below now sit on the current Ryoku fork without dropping its file jobs,
+  recipes, shelves or drawer.
+- **Reject unreadable filenames instead of acting on the wrong file.**
+  Malformed UTF-8 in requests, filenames, symlink targets, Trash records and
+  environment paths is now refused or skipped with a clear notice. Folders
+  still show readable files and report how many names could not be displayed.
+- **Keep items with access control lists read-only in Properties.** Basic
+  permission editing now refuses files and folders that have an ACL and says
+  why instead of changing the group mask. Unknown ACL status is also named
+  instead of guessed. Copies keep ACLs, default ACLs and user attributes, and
+  replacing a destination with an incompatible inherited ACL refuses before
+  touching it.
+- **Keep confirmation paths distinct from control characters.** Conflict and
+  transfer dialogs now show the full source and destination paths through the
+  shared escaped path list, so literal backslash or escape text cannot be
+  mistaken for an invisible or bidirectional character. Keep Both also keeps
+  leading and trailing spaces in the name you enter instead of silently
+  trimming them.
+- **Open empty files with your default app and explain when opening fails.**
+  A newly created empty text file now opens in the app the desktop uses for
+  empty files, or in the app configured for the file's extension when no
+  empty-file app is set, instead of failing as an unknown zero-byte file.
+  Apps that run in a terminal, such as Neovim, now open in the desktop's
+  terminal instead of being refused. When no app is set, the configured app
+  is missing, no terminal is available, or the app cannot start, the notice
+  names the cause instead of a generic operation failure.
+- **See connected phone storage in Devices.** Phones, cameras and iPhones connected over MTP, PTP or AFC now show each storage volume under Devices with its size, including a newly connected phone that was not mounted yet, which Ryofiles mounts through GVfs in the background. Clicking a volume opens it like a mounted folder, Refresh updates its contents, and disconnecting the phone closes or marks affected tabs. Phone storage only offers Open in New Tab and is never treated as a removable disk for mount or eject actions. Reconnecting a phone updates the list as soon as GVfs reports the change instead of waiting for the next device poll.
+- **Delete phone files and folders after confirmation.** Select **Delete
+  permanently** in the file menu or press Delete on phone storage. The
+  confirmation lists the selected paths. Deleting a folder also deletes its
+  contents, and permanent deletion cannot be undone. Ryofiles removes
+  successfully deleted items from its file clipboard.
+- **Act on every item in a drag selection.** Drag-selecting several files and
+  then using Delete, Move to Trash, Copy, Cut, drag-to-move, Properties or
+  Restore now acts on the whole selected group instead of only one item.
+- **Show package-managed updates honestly.** System package installs now show
+  package-manager guidance instead of appearing opted out. Ryofiles checks the
+  local install type before any update check, so package-managed copies and a
+  deliberate `RYOFILES_AUTOUPDATE=0` choice stay separate and neither contacts
+  the network. Older updater helpers still fall back to the previous startup
+  behavior.
+- **Keep folder tiles visible on Home while photos load.** A photo requested
+  by both a folder cover and a visible preview now reaches both. Refreshing
+  a preview or clearing the cache also stops tiles from trying to reopen
+  deleted thumbnail files.
+- **Keep shortcut badges visible when the icon theme is incomplete.**
+  A built-in link mark identifies shortcuts in the listing and Preview.
+  Files and folders also get a drag icon while their snapshot loads.
+- **Zoom with Ctrl+wheel in long folders.** Holding Ctrl while scrolling the
+  mouse wheel now zooms the file list in overflowing Details lists instead of
+  scrolling the rows. List, Grid and Days keep working as before, ordinary
+  scrolling stays unchanged, and the seven size levels keep their limits.
+- **Reload previews when a replaced image keeps the same size and timestamp.**
+  Cached previews now check the file's full identity, so a replacement with
+  identical length and nanosecond modification time gets a fresh thumbnail.
+  The window also reloads regenerated images even when the cache path stays
+  the same, and refreshing a preview or clearing the cache updates both the
+  open preview pane and listing thumbnails immediately.
+- **Hide /boot and /efi partitions from Devices while keeping eject safety
+  checks intact.** Partitions mounted at `/boot` or `/efi` (including ext4
+  partitions without a dedicated EFI partition type) and Extended Boot Loader
+  (`XBOOTLDR`) partitions stay hidden from the Devices sidebar, while eject
+  and unmount safety checks still inspect every partition on the drive.
+- **Keep mount, unmount, and eject requests during device refreshes.**
+  Requesting or confirming a device action while Ryofiles is refreshing the
+  device list no longer disappears silently: open confirmations explain that a
+  refresh is running, overlapping actions wait for the refresh to finish and
+  recheck the device first, and a swapped or disconnected drive is refused
+  without acting on the wrong device.
+- **Close sibling partitions and stale tabs when ejecting a drive.**
+  Ejecting a removable drive or unmounting a partition now navigates active
+  tabs (including nested folders) away from every detached mountpoint on the
+  drive instead of leaving a sibling partition open, marks affected inactive
+  tabs as unavailable with cached listings and selections cleared, disables
+  creation, paste, search, and drops while unavailable, and recovers when the
+  drive is remounted.
+- **Show honest device status instead of sample disks.** The Devices sidebar
+  shows distinct loading, empty, and unavailable states instead of pretending
+  an empty or failed scan is ready, and marks retained drives as stale with
+  actions disabled until a fresh device scan succeeds.
+- **Keep open tabs, active tab, and recent history across restarts.**
+  Sessions now use the same 256 KiB UTF-8 size cap when saving and loading,
+  keep the active tab and recent Back/Forward history centered around your
+  current spot when trimming large sessions, and drop heavy file selections
+  before dropping open folders.
+- **Restore live updates after a folder is replaced.** Ryofiles stops
+  following the old folder after it moves or disappears. Changes in a
+  replacement folder can appear automatically, after reopening it, or
+  after Refresh (F5).
+- **Preview uses the right words for partial counts.** When only part of a
+  folder can be read, Preview now says “1 file” or “1 folder” for a count of one.
+- **Home now marks incomplete folder sizes.** When Ryofiles can read only
+  part of a folder, its disk bar shows the bytes counted as “At least …”.
+  Hover over the colour or row for an explanation. Folders with no readable
+  bytes stay off the bar.
+- **Keep failed folders out of navigation history.** Back and Forward only
+  remember folders that opened successfully, so a missing or unreadable path
+  leaves your current folder, selection and forward history alone. Rapid
+  navigation across tabs ignores late replies from older or closed tabs.
+- **Explain incomplete folder sizes.** Properties, the preview pane and the
+  selection status show the bytes Ryofiles could count and explain when part
+  of a folder was unreadable. If the size is unavailable, Ryofiles shows the
+  cause. Empty folders still show zero bytes and zero items.
+- **Show and empty Trash on exFAT and FAT removable drives.** On drives whose
+  filesystem cannot store Unix permissions, Ryofiles now finds GIO's
+  `.Trash-$uid` folder instead of skipping it, so its items appear and Empty
+  Trash removes them along with the home Trash.
+- **Keep the Keep Both name you typed even after the old conflict goes away.**
+  If you rename or remove the existing destination while the conflict dialog
+  is open, Copy and Move still use the custom name you entered. If that name
+  is already taken, Ryofiles asks again instead of falling back to the source
+  name or overwriting anything.
+- **Keep clipboard files through Trash changes.** Empty Trash and permanent
+  deletion remove clipboard entries only for files they actually deleted.
+  Unrelated copied files remain ready to paste, and a selection owned by
+  another application is left untouched.
+- **Check that Empty Trash really emptied Trash.** Ryofiles verifies the same
+  Trash folders it listed after emptying. If items remain or a folder cannot
+  be checked, it says so instead of reporting success, and keeps Undo entries
+  for the items that remain.
+- **Permanent Trash deletion removes impossible Undo actions.** Undo and Redo
+  entries tied to a permanently deleted Trash item are pruned when the
+  deletion succeeds. Unrelated history and surviving group members stay
+  intact. Permanent delete itself is never recorded as undoable.
+
+- **Keep both names through Undo and Redo.** Undoing a Keep Both copy or
+  move uses the exact saved source and destination paths, and Redo restores
+  the chosen name. If another item occupies the target, Ryofiles leaves it
+  alone and explains why.
+
+- **Locate and empty the configured home Trash.** Ryofiles now resolves the
+  home Trash from an absolute `XDG_DATA_HOME` (falling back to
+  `~/.local/share` otherwise), pins `XDG_DATA_HOME` when invoking `gio trash`,
+  empties the exact Trash roots it lists without trusting symlinks or nested
+  mounts, displays non-UTF-8 skipped-name warnings (blocking Empty Trash while
+  hidden entries exist), and lists affected paths in Trash/Delete confirmation
+  dialogs.
+
+- **Preserve hard links and stage folder transfers safely.** Copying, moving
+  across disks, or restoring a folder across disks now stages the tree in a
+  private directory, preserves hard-linked names inside that tree, checks
+  permissions and extended attributes before publishing, and refuses partial
+  publication or unsafe replacements.
+
+- **Protect Undo and Redo against replaced files.** Ryofiles now checks each
+  file's identity before undoing or redoing renames, moves, copies, links,
+  Trash, Restore, permissions, batch renames, extracts, compresses, image
+  shrinks, and recipes. If an item was replaced externally, Ryofiles leaves
+  the replacement untouched, explains why, and keeps only verified items on
+  the inverse stack.
+
+- **Recover cleanly when the file service exits.** Ryofiles now waits longer
+  before each automatic restart, stops after three failed restarts and offers
+  Retry instead of restarting forever. Once the helper is healthy again, only
+  the current folder or start read is reissued; file changes waiting for the
+  helper are refused and never replayed automatically.
+- **Include Word and Excel documents in Documents search.** Searching with the
+  Documents filter now finds created Word (`.docx`) and Excel (`.xlsx`) files
+  alongside PDFs and other Office formats with matching document icons, while
+  keeping PDF-only thumbnail decoding isolated from Office files.
+- **Return only empty files when the maximum search size is zero.** Setting
+  Maximum size to 0 MB in the search filters now caps results at zero bytes,
+  and a minimum size above zero is refused with an explanation instead of
+  silently disabling the limit. Older search requests without a maximum keep
+  working.
+- **Do not warn about incomplete results when a search finds exactly 500
+  matches.** The search backend now checks for one more match before marking
+  a result as truncated, so exactly 500 matches shows a normal count while
+  501 or more still says results are incomplete.
+- **Ask for something in your own words.** Press the button beside the views and say what you want: find a file you can only describe, give files new names, sort a folder, make a film small enough to send, throw away what is there twice. Nothing happens yet. The plan is drawn on your files, with the new names over the old ones or the files under the folders they would go to. Say yes and they go there; one Undo puts everything back. What you have chosen is what is meant, also after it got new names. It needs Oni Helper. It looks inside documents only after you allowed it, which is asked once and can be changed under Ask in the settings. `docs/file-jobs.md` has the rules.
+- **`ryofiles --help` answers in the terminal.** It opened a window before, and so did every option it does not know.
+- **The Trash of a USB stick shows up.** What you throw away on a FAT or exFAT stick, or on a drive with one Trash folder for everybody, is listed in the Trash and Undo brings it back. Before, it lay there unseen. A stick can no longer have Restore put a file anywhere but back on that stick.
+- **A place that is slow to open says so.** The bar tells what is being opened after a third of a second. The folder you are in stays, and every other one still opens. A Trash with thousands of files on a slow stick opens in 3 seconds instead of 24.
+- **Recipes: a few steps for chosen files, kept under a name.** Choose files and open Recipes from their menu, or begin with "Smaller pictures", "Pack and tidy" or "Sort by month". Each step is a plate: rename, make smaller, copy, move, pack, unpack or trash. Press one to change it, drag it or move it with Alt and the arrows, press Delete to take it out. Before anything happens you see the first files as they are now and as they will be, and words about anything that would not go plain. One button runs it, step after step, with a stop in the bar, and one Undo takes all of it back. A step that fails ends the run, says which and why, and what was done can still be taken back. A step can put things into a folder beside the files, so the same recipe works in any folder. The drawer begins with the ones you kept, and its arrow leads back there. Making smaller puts a new picture beside each one and leaves the first as it is. Nothing is written over: a name that is taken keeps both.
+- **Keep a search by name.** Press "Keep" beside "Show all", or in the title of the results, and the search is kept under its words. It comes back from Home, from the sheet or by typing its name and Enter, with live results and the place it looked in. A second press forgets it, with Undo.
+- **Keep your tabs as a workspace.** The sheet offers to keep the open tabs, the second folder and the shelf under the name of the folder. Opening one switches the window and Undo brings back what was open; folders that are gone are left out and counted.
+- **Pause copies, moves, extracts and compresses.** Every running job has a pause button beside stop, and "Pause all" appears when two or more run. A paused job lets other work go on, keeps what it has done, and "Go on" takes it up again. Each row shows how fast it goes and about how long is left, once that is steady, and the numbers no longer jump. Stop always works, also on a paused job.
+- **The window is there at once.** It shows in a fifth of a second instead of half a one, and fills in as before.
+- **The window no longer waits for the disk.** It wrote down where you are on every step, and waited each time until the disk had it: up to a second while something large was being copied. It now writes beside the window and never waits.
+- **An open folder that is taken away** gives way to the nearest one above it, with a word on what is gone. It stayed open with an error over it.
+- **Nothing found here?** "Look in all of Home" stands under the words and searches there, for this once.
+- **Right-click works on the folders of Home,** with the same menu as anywhere else, and so does the menu key.
+- **The number of items stays beside the name** of a folder that also has hidden ones. It went away when both did not fit.
+- **In and out of a full folder without a hitch.** A folder shown by date opened in the order of its names and was sorted a moment later, so every file was laid out twice and flew about. It now opens once, in its order. A folder you come back to still has its files and pictures, and a very full one fills in while it opens. The longest pause on the way between Pictures, Wallpapers, Downloads and Home fell from about 90 to about 45 milliseconds, and a folder of thousands of files no longer stops the window for up to a second.
+- **Undo gives a file its own name back.** One that had become "Letter (1)" because the name was taken came back from an undone move under that name.
+- **A second folder needs room for two.** At Home and in a very small window it steps aside, and it is there again as soon as there is room. F3 still lays it over the files.
+- **"/" and then plain words** looks for the words when there is no such folder.
+- **The left side stands still.** Its signs were built anew every two seconds, whenever the drives were looked at. A name you had just opened could close again, and a press could get lost.
+- **Escape goes back.** It still closes what is open and clears what you chose, one step at a time. With nothing left to put away it goes back to the folder you came from, as far as Home.
+- **The way to the open folder is one quiet line:** Home › Downloads › Papers. The row of small folder tabs that got crowded in deep paths is gone. Every step still takes a click and a drop.
+- **No more blurry pictures.** A small picture is never blown up: it stands sharp in the middle of its tile. "Left off" on Home shows only what is sharp at that size, and the files of the folder as cards when nothing is.
+- **Words and signs on tiles are smooth** where a page or a folder lies a little turned or larger than usual, and a long name breaks at a dash or before its ending.
+
+- **A drawer at the right instead of the whole window.** Space or a double click opens a text, a picture or a page beside your files. It goes along as you choose other files, its edge can be dragged to any width, and a button makes it fill the window. In a small window it lies over the files.
+- **Write in your text files.** Press Enter or click into the words. Code keeps its colours and line numbers, a new line keeps its indent, Tab moves the chosen lines, Ctrl+F finds, Ctrl+Z goes back and Ctrl+S saves. Markdown changes between the page and its text.
+- **Words you have not saved are never lost.** Another file, the close button and closing the window all ask first. If another program changed the file in the meantime, you choose whose words stay.
+- **A drop moves the files at once,** with Undo in the bar. Hold Ctrl to copy, or Alt to be asked. A drop on another disk and files from another app still ask what you want.
+- **Keys and passwords stay covered.** The tile, the panel and the large view of a key file, an `.env`, a VPN profile or a settings file with a password show a closed eye. "Show it" in the large view opens the words.
+- **Look into an archive before you unpack it.** Space opens a zip, tar, 7z or rar in the drawer. Walk through its folders, see what everything takes, and take out one file or all of it. A double click on a text or a picture in there opens it to read, and nothing is unpacked beside the archive.
+- **Extract and Compress,** in the panel and in the right-click menu. What comes out lands beside the archive under a free name, and nothing half done is ever left behind. A zip with a password asks for it. Compress makes a zip, or a tar.gz if the name ends so. One Undo takes either back.
+- **See what you changed in a git folder.** The branch and the number of changed files stand beside the view buttons, and files carry a small mark: changed, new, moved or in conflict. What you write in another program shows as soon as it is saved. A click on the branch opens a drawer with all of them, and shows what is different in the one you choose, line by line.
+- **Commit from the same drawer.** Tick the files that belong together, write what you did, and commit. Undo takes the last commit back as long as it was not sent anywhere, and your files stay as they are. If a check of the repository says no, you read its answer there. A repository that wants to run programs of its own asks you first. Nothing is ever pushed or fetched.
+- **Go to another branch, or make one.** Press the name of the branch at the top of the Changes drawer, or right-click it in the bar. Type to find a branch, or a new name to begin one here. Undo goes back. Git says no before it would lose a change of yours, and you read why.
+- **A shelf for files from many folders.** While you drag, the bar at the foot turns into "Keep on the shelf". Drop files there, or press Ctrl+B, in as many folders as you like. The number in the bar opens the shelf in the place of the panel, and one press moves or copies all of it into the open folder. Until then every file stays where it is. The shelf is still there after you close the window.
+- **Two folders side by side.** Press F3, the button beside the views or "Open Beside" on a folder. Move or copy what is chosen from either side to the other with one press, or drag it across. Every key and menu works on the side you are in, F6 goes to the other one, and one button swaps them. Both are there again when you open the window the next time.
+- **See both files before you replace one.** When a name is taken, the picture or the first lines, the size and the date of both stand side by side, with a word on which is newer or larger. If they are the same byte for byte, it says so. One tick gives all the others the same answer.
+- **Compare two folders.** What is the same on both sides fades. New files carry a plus and different ones a dot, and "Choose the missing" picks what the other side lacks, ready to be copied. A file that is over there under another name is called so, and does not count as missing.
+- **Rename many files at once.** Choose them and press F2. Type one name and they are numbered in the order you see, or put the old name, the day and a number where you want them. Find and replace words, change the letters, and see every new name before anything happens. It names what does not work, does all of it or nothing, and one Undo takes it back.
+- **See what fills a folder.** Press Ctrl+M, "What fills it" in the panel, or the button on the disk tile of Home. Every folder and file is a field as large as its share, in the colour of what is in it. Click a folder and its field grows until it is the map, and click the way above it to go back. The list beside it has the same in order, and another one the sixty largest files, however deep they lie.
+- **Find files you have twice.** "Copies" in the same drawer compares large files byte for byte and says how much room they waste. "Keep the oldest" puts the others in the Trash after a question, and Undo brings them back.
+- **A file you save shows its new face at once.** The card of a text or a picture kept the old words or the old picture until you left the folder, whether you saved it here or in another program.
+- **From right to left the new drawers read right too.** The way, the rows of the Changes drawer and the words at the foot stood in the wrong order there.
+- **Long names have two lines on a tile,** and keep their ending, so `invoice-2026-11.pdf` and `invoice-2026-12.pdf` can be told apart. The list shows a clear sign for each file where the small page could not be read.
+- **Files without an ending open here too** when they hold text: `Makefile`, `LICENSE`, a hook of git. What is no text goes to its app.
+- **"Open" in the right-click menu of a folder opens it here,** in the same tab. It went through the desktop and could come back as another tab.
+- **Large jobs show how far they are.** Copying, extracting and compressing one large thing counts in percent.
+
+- **Drag and drop holds.** A drag ended by itself, without a word, whenever something in the open folder changed, such as a running download. The list now waits for the drop. The card of a folder counts what you put into it at once, the sheet shows a frame while files from another app hang over it, and a file held near the edge moves a long folder along.
+- **The bar says what was done, with Undo beside it.** "Moved 1 item to Papers" was wiped away the moment the list was read again. A quick move no longer shows a progress bar for three seconds after it is over.
+- **Find your place in a large folder.** Point at the scroll bar and it shows the letters, the months or the years, with the name or the date of the file there and its number: "2,518 of 6,381". A press goes to exactly that file, and a long way down shows the same. Dragging the bar is smooth with thousands of files. Typing the first letters of a name still goes straight to it, and the bar now shows what you type.
+- **A touchpad moves files as it does in other apps.** They follow your fingers at two and a half times the old pace, coast on when you let go, and stop under a press or the next touch.
+- **The wheel and the touchpad work over text files too.** The small page on a card took every turn of the wheel for itself, so tiles of text files did not move at all.
+- **A new window size no longer breaks what is in it.** Making the window large and small again put an empty sheet over Home. Every view now holds at any size, and a test goes through them all.
+- **The way to the open folder stands beside its tab,** one step for each folder. Click a step to go there, drop files on it, or click the last one to type a path. The folders you came up from stay, so the way back down is one click. In a small window the first steps fold into a list. Press `/` or `~` anywhere to type a path. `/notes` finds the one in the open folder too, and the path of a file shows it where it lies.
+- **Nothing moves on a click.** The sheet, its tab and the buttons keep their place from folder to folder, and take a click while one folder still turns into the next. The panel at the right is there from the start: it tells about the open folder until you choose a file.
+- **Opened pictures are large and sharp.** They are made for the size of your window from the full picture, where they were blown up from a small preview. The next one is ready before you ask.
+- **Every folder shows what is in it,** not only one with pictures: pages, songs, films and other folders look out of it, and come up when the pointer is on it. An empty folder says so, and a large one its real number instead of "512+".
+- **The room is used.** Home sizes its tiles by what they hold: every part of your disk with its size, the largest of the old downloads to look at, and all your folders, drawn as large as they fit. A small window has the folders at the top, right under what was open last. Small days share a row, a wide list has two files to a line, and pages keep a readable size on large tiles.
+- **"Today" shows your own files.** Packages and builds that programs write by the thousand are left out there and under the clock. A search by name still finds them.
+- **The panel says what changed last** in the open folder. A click goes to that file.
+- **Arabic and other languages from right to left** have their words side by side again on Home, in the panel and in the search sheet, where sizes and dates lay on the names.
+- **Small things that were off.** The right-click menu opens at the pointer, not some way beside it. A double click on a folder on Home no longer opens a file inside it as well. A tall photo shows its whole name, and "By day" shows tall photos tall. Markdown, scripts, tables and code are called what they are instead of "Text file". Now and then files of the last folder lay over the next one; they are gone. Home shows the file it names first.
+- **The keyboard shows where it is.** Steps of the path, the view buttons, the places at the left and the rows on Home have a ring when Tab reaches them, and Enter presses that button instead of opening the chosen file. An arrow key goes back to the files, and on Home it goes through your folders. Ctrl+1 to Ctrl+4 are Tiles, List, By day and Details.
+- **The chosen file stays in sight** when the window or the view changes.
+- **A path that leads nowhere says so:** "There is no folder at that path", in the bar, and the open folder stays as it is.
+- **A window that meets an older background process says so** and starts the right one. It answered "unknown command" for text files, and Home and the previews stayed empty.
+
+- **The outlines light up around the pointer** on Home and on the panel too, in your accent, as they do round an open folder. In light mode the accent is deep enough to read, and the parts of your disk never share a colour.
+- **An update no longer breaks a window that is open.** It said "unknown command" and lost its folder pictures, because the new window files met the old background process. A packaged window now stays as it was opened, and one that is newer than its process starts the right one by itself.
+- **A new window.** The open folder is a sheet with its name on a folder tab, in a tone of its own beside the darker sidebar. The folders above it stand in one long line at its side, with your other tabs below them, so one click goes up any number of levels. Places are plain line icons at the edge.
+- **Home shows where you left off.** It has the last folder and file you had open, what fills your disk, old downloads, what changed today, and the folders you keep close. Press Tiles there to see the plain files instead.
+- **Everything moves from where it was.** A folder grows into its sheet with the pictures that looked out of it, and folds back when you go up. A new view, size or order moves the files to their new places. A picture you click flies to the panel. Reduced motion turns all of it off.
+- **Tiles fill the width in rows,** each picture in its own shape, and the names stay readable. The views are Tiles, List and By day.
+- **One slim bar at the foot does the finding and the going.** Type to search, and the first files show with their pictures. "photos this week" or "videos over 100 MB" works too. Enter opens the first, Down or Show all puts all of them on the sheet. Start with `/` or `~` to go to a path. The bar also says what just happened, with Undo beside it, holds the files you cut or copied until you put them down, and shows running jobs.
+- **Folders show what is in them.** They are drawn in your colours, with their first pictures looking out and a count of what is inside.
+- **Text files show their first lines** as a small page, Markdown and code included. Films carry a play mark, and other files say what they are.
+- **Pictures are sharp on dense screens.**
+
+- **A click tells you about a file first.** The panel at the right has the picture or the first lines, the facts, and what can be done with the file. Ctrl+I turns it off.
+- **Look closer without leaving the folder.** Space or a double click grows a picture out of the panel, and the arrow keys go to the next one. Space or Escape puts it back.
+- **Read text here.** Markdown is laid out as a page, with its tables, tasks, code and pictures, or shown as written. Code is coloured in about thirty languages with line numbers, and JSON on one line is laid out to read. The first MiB is read, nothing from the web is loaded, and a link opens only when clicked.
+- **Settings > View > Open pictures and text here** turns that off, so a double click opens each file in its own app again.
+
+- **The sidebar says how much space a disk has left.** It showed the whole size, which read as free space. A disk that is not mounted still shows its size.
+
+- **Files answer a press in Material.** Holding a file darkens it and ripples from the pointer, as the sidebar's rows do, and hover, selection and folding move at Material's own pace. Properties, the rail head and the app name drop Lithic's spaced capitals and rules, and Properties groups its rows on toned cards. Properties keeps a long location on one line with both ends showing, and closes with the style's own button in every style. Lithic keeps all of it.
+
+- **Moves to another disk only remove what was copied.** A file that changes or appears in the source during the move stays where it was, and the copy is flushed to the disk before the source goes. Copies keep their modified dates, and empty files open.
+- **Replace refuses a folder that holds the item being moved.** It used to put that folder, with the item inside, in the Trash.
+- **Names that are not valid UTF-8 are refused, never guessed.** A look-alike name could have received the operation instead.
+- **Eject never powers off the disk the system runs from.** Long copies no longer hold up mounting or listing folders, and one operation takes up to 16384 items.
+
+- **Double-click and Enter open files.** They only opened folders and links; a file needed the right-click menu. Opening one keeps it selected.
+- **Search results show the name first,** with the folder under it. The path used to push the name out of sight.
+- **The menu key and Shift+F10 open the menu** on the selected item. Escape closes it and keeps the selection.
+- **Enter answers Move to Trash with yes,** since one Undo brings the item back. Deleting for good starts on Cancel. The button Enter will press is marked.
+- **What you paste, link or bring back from the Trash is selected.**
+- **Tab reaches the files** and marks the first one, so the arrow keys have a visible start.
+- **Cut files fade** until you paste them.
+- **Empty Trash no longer takes the place of the size button.**
+- **Typing part of a name finds the file.** `4237` jumps to `IMG_4237.jpg`.
+- **Ctrl+Plus and Ctrl+Minus change the item size.**
+- **Selected files stand out in Adwaita and Fluent.** A ring in your accent joins the grey, which was close to hover.
+- **Long names keep their extension whole.**
+- **The selection count shows again** once you pick other files after a message.
+- **Copies on one disk are instant.** On btrfs and xfs a copy shares the data until one side changes, so 4 GB takes milliseconds and no extra space.
+- **Stop a running copy.** The cross on a job in the sidebar stops it and removes the half-made copy. It used to hide the job while the copy went on.
+- **A replace that stops or fails puts the old item back** from the Trash.
+- **The keyboard comes back after a menu closes.** Escape in the right-click menu left the arrows and typing dead until you clicked a file.
+- **Show in Folder** in the menu of a search result opens the folder that holds it. 
+- **Modified Today lists the newest first** and never leaves the latest files out of a long list. Its row in the sidebar lights up while it is open.
+- **A renamed item stays selected.** The sidebar button says what it is when you hover.
+- **Empty Trash finishes a full Trash.** It was cut off after 15 seconds.
+- **Undo never mixes up two jobs.** Work that finished while an undo ran could be taken for the one being undone.
+- **Other apps can open folders in Ryofiles.** It accepts a folder or file on the command line and from the desktop, so it can be your default file manager. Starting it again shows the open window, with the folder in a new tab.
+- **Browse with the keyboard.** Arrows, Home, End and Page keys move between files, Shift extends the selection, Enter opens, Backspace or Alt+Up goes to the parent folder, and typing a name jumps to it. The folder you came out of stays selected.
+- **Names sort the way you count.** "file 2" comes before "file 10".
+- **Recent works.** Modified Today and Modified This Week list what changed in your home folder. The rows did nothing before.
+- **Back always leads somewhere.** A folder that fails to open leaves no entry in the history, and a long session keeps the newest hundred folders instead of the first.
+- **Sort by name, type, size or date in every layout.** The Sort menu had only A to Z, and dates needed the Details view. Sorting a large folder by date or size is much faster.
+- **Drop files on a tab** to move, copy or link them into its folder.
+- **The menu shows all of itself**, toolbar buttons say what they do when you hover, and Select All is in the menu for blank space. Space opens the preview pane.
+- **Search results come back.** Down or Enter goes from the search field to the results, and Back returns to them after you open one.
+- **A taken name keeps the rename open** and says so, with what you typed still there.
+- **The sidebar highlight stays on real rows.** In a folder outside the sidebar it covered the Places heading. Details gives names more room in a narrow window.
+- **Rename selects the name and leaves the extension alone.** Clicking the sidebar or the preview no longer clears the selection.
+- **Ryofiles opens at once.** The window appears right away and fills with your files a moment later. Settings, the drawer for narrow windows and the preview pane are built when you first need them.
+- **The status line counts what you see.** It says how many items are hidden, and "1 item" for one.
+- **Folders refresh during a long download.** Constant changes used to hold the refresh back until they stopped.
+
 ## 0.36.1 pre-alpha (2026-12-16)
 
 - **Prepare version bumps on a release branch.** Running `./scripts/release.sh VERSION --push` from `unstable` pushes a separate branch for review. The helper refuses to bump the frozen `main` branch.

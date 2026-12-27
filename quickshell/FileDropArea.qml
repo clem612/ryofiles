@@ -15,16 +15,21 @@ DropArea {
     required property FileDrag transfer
     property string folder: ""
     property bool pin: false
+    // its owner shows by itself that something hangs over it
+    property bool bare: false
     signal pinRequested(string path)
+    // the shelf takes what this window drags, and moves nothing
+    property bool keeps: false
+    signal kept(var paths)
 
     keys: ["ryofiles-files", "text/uri-list"]
     enabled: transfer.enabled && (transfer.active
-        ? (pin ? transfer.canPin : Drop.accepts(transfer.paths, folder, transfer.currentPath))
+        ? (keeps || (pin ? transfer.canPin : Drop.accepts(transfer.paths, folder, transfer.origin)))
         : folder.startsWith("/"))
 
     function offer(event) {
         if (transfer.active && event.source === transfer)
-            event.accept(pin || !transfer.owner || transfer.copy ? Qt.CopyAction : Qt.MoveAction);
+            event.accept(pin || keeps || !transfer.owner || transfer.copy ? Qt.CopyAction : Qt.MoveAction);
         else if (!transfer.active && !pin && event.hasUrls && (event.supportedActions & Qt.CopyAction))
             event.accept(Qt.CopyAction);
         else
@@ -53,6 +58,8 @@ DropArea {
             }
             transfer.imported(result.paths, folder,
                 area.mapToItem(transfer.parent, event.x, event.y));
+        } else if (keeps) {
+            kept(transfer.paths);
         } else if (pin) {
             pinRequested(transfer.paths[0]);
         } else {
@@ -66,7 +73,7 @@ DropArea {
 
     CutRect {
         anchors.fill: parent
-        visible: area.containsDrag
+        visible: area.containsDrag && !area.bare
         cut: Tone.rowCut
         fill: Tone.hoverWash
         strokeWidth: 2 * LithicTokens.size.hairline

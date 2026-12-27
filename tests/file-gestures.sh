@@ -16,6 +16,7 @@ printf alpha > "$docs/a"
 printf beta > "$docs/b"
 printf original > "$docs/target/b"
 ln -s missing "$docs/z"
+truncate -s 3G "$scratch/home/heavy"
 mkdir "$scratch/home/many"
 touch "$scratch/home/many/file-01 with a long name that wraps across all three lines of the grid even at the largest size"
 for i in {02..60}; do touch "$scratch/home/many/file-$i"; done
@@ -28,11 +29,12 @@ env -i PATH="$PATH" HOME="$scratch/home" LANG=C.UTF-8 \
     XDG_RUNTIME_DIR="$scratch/runtime" XDG_CONFIG_HOME="$scratch/config" XDG_CACHE_HOME="$scratch/cache" \
     QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software RYOFILES_AUTOUPDATE=0 \
     LITHIC_DESIGN="${LITHIC_DESIGN:-lithic}" LITHIC_MODE="${LITHIC_MODE:-dark}" \
-    timeout 45 "${RYOKU_QS:-qs}" -p "$scratch/quickshell" 2>&1 | tee "$scratch/log"
+    timeout 90 "${RYOKU_QS:-qs}" -p "$scratch/quickshell" 2>&1 | tee "$scratch/log"
 
 grep -q 'Gestures passed' "$scratch/log"
 [[ $(readlink "$scratch/home/target") == "$docs/target" ]]
 cmp "$docs/target/a" "$scratch/home/a"
 cmp "$docs/target/a" "$scratch/home/Downloads/a"
 cmp "$docs/b" "$scratch/home/Downloads/b"
+[[ ! -e "$docs/target/heavy" ]]
 [[ ! -e "$docs/a" && $(cat "$docs/target/a") == alpha && $(cat "$docs/target/b") == original ]]

@@ -14,6 +14,10 @@ import (
 // createEntry takes a listing's directory and a single new name. Never
 // interpret a virtual location or a relative path against the backend's cwd.
 func createEntry(req Request) (string, *APIError) {
+	return createEntryWithHistory(req, nil)
+}
+
+func createEntryWithHistory(req Request, h *historyGuard) (string, *APIError) {
 	parent, name := req.Path, req.Name
 	if !filepath.IsAbs(parent) && parent != "~" && !strings.HasPrefix(parent, "~/") {
 		return "", apiError(errBadTarget, msgBadFolder)
@@ -21,6 +25,9 @@ func createEntry(req Request) (string, *APIError) {
 	dir, pathErr := expandTargetPath(parent)
 	if pathErr != nil {
 		return "", pathErr
+	}
+	if apiErr := refusePhoneWritePath(dir); apiErr != nil {
+		return "", apiErr
 	}
 	if nameErr := validNewName(name); nameErr != nil {
 		return "", nameErr
@@ -37,12 +44,16 @@ func createEntry(req Request) (string, *APIError) {
 	switch req.Cmd {
 	case "createFolder":
 		err = unix.Mkdirat(fd, name, 0700)
+		if err == nil {
+			h.created(fd, name)
+		}
 	case "createDocument":
-		err = createDocument(fd, name)
+		err = createDocument(fd, name, h)
 	case "createFile":
 		var file int
 		file, err = unix.Openat(fd, name, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0600)
 		if err == nil {
+			h.created(file, "")
 			err = unix.Close(file)
 		}
 	default:

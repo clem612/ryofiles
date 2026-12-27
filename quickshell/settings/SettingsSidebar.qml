@@ -9,6 +9,7 @@ import QtQuick.Templates as T
 import Lithic
 import Ryoku.Ui as RyokuUi
 import Ryoku.Ui.Singletons
+import ".."
 import "../Singletons"
 
 Rectangle {
@@ -138,7 +139,8 @@ Rectangle {
             visible: opacity > 0
             Behavior on opacity { NumberAnimation { duration: Tone.quick; easing.type: Easing.OutCubic } }
 
-            RyokuUi.WheelScroll { }
+            RyokuUi.WheelScroll { acceptedDevices: PointerDevice.Mouse }
+            PadScroll {}
 
             // Travelling liquid selection wash across pages (0, 1, 3), matching Hub's NavTree.
             // Uses reactive pageBlock.y + navRow.y so collapsing outlines never strand the wash.
@@ -163,7 +165,11 @@ Rectangle {
             LiquidMark {
                 id: mark
                 objectName: "settingsNavMark"
+                // built rows are counted: Settings loads in the background, so
+                // the first look can come before the row exists
+                property int built: 0
                 readonly property Item activeHolder: {
+                    void mark.built;
                     for (let i = 0; i < pageRepeater.count; i++) {
                         const holder = pageRepeater.itemAt(i);
                         if (holder && holder.pageTab === root.currentTab)
@@ -189,6 +195,7 @@ Rectangle {
                 Repeater {
                     id: pageRepeater
                     model: root.pages.filter(p => p.tab !== 2)
+                    onItemAdded: mark.built++
 
                     delegate: Column {
                         id: pageBlock
@@ -429,7 +436,7 @@ Rectangle {
             id: updatesRow
             objectName: "nav_updates"
             width: parent.width
-            numeral: "04"
+            numeral: "05"
             glyph: "system_update"
             gloss: "更"
             text: I18n.tr("Updates")

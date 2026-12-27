@@ -76,15 +76,27 @@ ShellRoot {
                 viewMenuItems = findChild(main, "viewMenuItems");
                 sortSubmenu = findChild(main, "sortSubmenu");
                 sortSubmenuItems = findChild(main, "sortSubmenuItems");
-                settingsWin = findChild(main, "settingsWindow");
+                verify(main.settingsWindow === null, "Settings waits until it is asked for");
+                // The menu builds it in the background, where the page's row can
+                // come after the highlight that belongs behind it.
+                openViewMenu();
+                tryVerify(() => main.settingsWindow !== null);
+                keyClick(Qt.Key_Escape);
+                tryCompare(viewMenu, "visible", false);
+                main.openSettings(0);
+                const pageMark = findChild(main.settingsWindow.contentItem, "settingsNavMark");
+                tryVerify(() => pageMark.visible && pageMark.height > 0);
+                settingsWin = main.settingsWindow;
+                settingsWin.visible = false;
+                main.Window.window.requestActivate();
+                tryCompare(main.Window.window, "active", true);
 
                 if (phase === "verify") {
                     compare(Config.sizeStep, 4);
                     compare(Config.sortAscending, false);
                     compare(Config.showHidden, true);
                     compare(Config.autoUpdate, false);
-                    compare(Config.listColumns, 3);
-                    compare(Config.currentLayout, 3);
+                    compare(Config.currentLayout, Config.detailsLayout);
                     compare(Config.sidebarIconColours, "category");
                     verify(main.shownFiles.some(f => f.name === ".secret"));
                     // Z to A order puts photo.png before alpha.txt.
@@ -107,7 +119,6 @@ ShellRoot {
                     keyClick(Qt.Key_Escape);
                     tryCompare(settingsWin, "visible", false);
                     console.log("Settings verify passed");
-                    Qt.quit();
                     return;
                 }
 
@@ -125,7 +136,7 @@ ShellRoot {
                 verify(sortIdx >= 0);
                 viewMenuItems.triggered(sortIdx);
                 tryCompare(sortSubmenu, "opened", true);
-                sortSubmenuItems.triggered(1);
+                sortSubmenuItems.triggered(sortSubmenuItems.items.findIndex(item => item.ascending === false));
                 tryCompare(viewMenu, "visible", false);
                 compare(main.sortAscending, false);
 
@@ -172,7 +183,7 @@ ShellRoot {
 
                 navView.clicked();
                 compare(settingsWin.currentTab, 0);
-                Config.chooseLayout(3);
+                Config.chooseLayout(Config.detailsLayout);
                 Config.setSizeStep(4);
                 compare(Config.sidebarIconColours, "wallpaper");
                 const sidebarIcons = findChild(settingsWin, "settingsSidebarIcons");
@@ -233,6 +244,21 @@ ShellRoot {
                 verify(!Backend.thumbnailReady(photo, 288));
                 tryVerify(() => main.lastListingId > listing);
 
+                // Ask page: documents stay shut until the switch is set, and the
+                // backend's file is what counts, not the window.
+                settingsWin.openTab(4);
+                const askToggle = findChild(settingsWin, "askDocumentsToggle");
+                verify(askToggle);
+                verify(!askToggle.checked);
+                verify(askToggle.parent.width < 2 * askToggle.width, "the switch leaves its row room for the words");
+                askToggle.toggle();
+                askToggle.toggled();
+                tryCompare(settingsWin, "documentsInside", true);
+                verify(askToggle.checked);
+                Backend.operation("documents", { mode: "off" }, () => settingsWin.openTab(4));
+                tryCompare(askToggle, "checked", false);
+                tryCompare(settingsWin, "documentsTrouble", "");
+
                 // 4. Updates page: toggle autoUpdate off and check Updater binding.
                 navUpdates.clicked();
                 compare(settingsWin.currentTab, 2);
@@ -255,7 +281,6 @@ ShellRoot {
                 main.saveSession();
 
                 console.log("Settings setup passed");
-                Qt.quit();
             }
         }
     }

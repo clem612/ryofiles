@@ -21,7 +21,7 @@ const sampleLSBLK = `{"blockdevices":[
   ]},
   {"name":"nvme0n1","label":null,"type":"disk","mountpoint":null,"model":"SAMSUNG MZVLB256HBHQ-000L2","size":"238.5G","tran":"nvme","rota":false,"children":[
     {"name":"nvme0n1p1","label":"BOOT","type":"part","mountpoint":"/boot","mountpoints":["/boot"],"fstype":"vfat","parttype":"c12a7328-f81f-11d2-ba4b-00a0c93ec93b","size":"1G","tran":"nvme","rota":false},
-    {"name":"nvme0n1p2","label":"ryoku","type":"part","mountpoint":"/var/cache/pacman/pkg","mountpoints":["/var/cache/pacman/pkg","/var/log","/","/home"],"fstype":"btrfs","size":"173.7G","tran":"nvme","rota":false},
+    {"name":"nvme0n1p2","label":"ryoku","type":"part","mountpoint":"/var/cache/pacman/pkg","mountpoints":["/var/cache/pacman/pkg","/var/log","/","/home"],"fstype":"btrfs","size":"173.7G","fsavail":"22.7G","tran":"nvme","rota":false},
     {"name":"nvme0n1p4","type":"part","fstype":"ntfs","mountpoint":null,"mountpoints":[],"size":"62.3G","tran":"nvme","rota":false}
   ]},
   {"name":"loop0","label":null,"type":"loop","mountpoint":null,"model":null,"size":"10M","tran":null},
@@ -44,6 +44,9 @@ func TestDevicesFromJSON(t *testing.T) {
 	}
 	if devices[2].Name != "ryoku" || devices[2].Path != "/" || devices[2].Device != "/dev/nvme0n1p2" || !devices[2].Mounted || devices[2].Unmountable {
 		t.Fatalf("system partition = %+v", devices[2])
+	}
+	if devices[2].Size != "173.7G" || devices[2].Free != "22.7G" || devices[1].Free != "" {
+		t.Fatalf("free space: system %q, unmounted %q", devices[2].Free, devices[1].Free)
 	}
 	for _, device := range devices {
 		if device.Device == "/dev/nvme0n1p1" || device.Device == "/dev/nvme0n1p4" ||
@@ -208,7 +211,17 @@ func TestListDevices(t *testing.T) {
 func assertDeviceFields(t *testing.T, devices []Device) {
 	t.Helper()
 	for _, device := range devices {
-		if device.Name == "" || !strings.HasPrefix(device.Device, "/dev/") {
+		if device.Name == "" {
+			t.Errorf("device has no name: %+v", device)
+		}
+		if strings.HasPrefix(device.Device, gvfsDevicePrefix) {
+			if device.Kind != "phone" || !device.Mounted || !filepath.IsAbs(device.Path) ||
+				device.Removable || device.Unmountable {
+				t.Errorf("GVfs device = %+v", device)
+			}
+			continue
+		}
+		if !strings.HasPrefix(device.Device, "/dev/") {
 			t.Errorf("device = %+v", device)
 		}
 		switch device.Kind {
@@ -380,5 +393,75 @@ func TestDevicesMountedRemovableFlag(t *testing.T) {
 	}
 	if devices[1].Removable {
 		t.Fatalf("internal partition marked removable: %+v", devices[1])
+	}
+}
+
+func TestDevicesIncludeIdentityFields(t *testing.T) {
+	data := []byte(`{"blockdevices":[
+		{"name":"sdb","type":"disk","rm":true,"hotplug":true,"model":"FlashDrive","serial":"DRV-999","children":[
+			{"name":"sdb1","label":"USB","type":"part","fstype":"vfat","uuid":"1111-2222","partuuid":"aaaa-bbbb","mountpoint":null,"size":"8G"}
+		]}
+	]}`)
+	devices, err := devicesFromJSON(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(devices) != 1 {
+		t.Fatalf("got %d devices, want 1: %+v", len(devices), devices)
+	}
+	got := devices[0]
+	if got.FSType != "vfat" || got.UUID != "1111-2222" || got.PartUUID != "aaaa-bbbb" || got.Serial != "DRV-999" {
+		t.Fatalf("identity fields = %+v", got)
+	}
+}
+
+func TestDevicesHideExt4BootAndEFIMounts(t *testing.T) {
+	data := []byte(`{"blockdevices":[
+		{"name":"nvme0n1","type":"disk","children":[
+			{"name":"nvme0n1p1","label":"BOOT","type":"part","fstype":"ext4","mountpoint":"/boot","mountpoints":["/boot"],"parttype":"0x83"},
+			{"name":"nvme0n1p2","label":"EFI","type":"part","fstype":"vfat","mountpoint":"/efi","mountpoints":["/efi"],"parttype":"0x83"},
+			{"name":"nvme0n1p3","type":"part","fstype":"ext4","mountpoint":"/","mountpoints":["/"]},
+			{"name":"nvme0n1p4","type":"part","fstype":"ntfs","mountpoint":null}
+		]},
+		{"name":"sdb","type":"disk","rm":true,"hotplug":true,"children":[
+			{"name":"sdb1","label":"USB","type":"part","fstype":"ext4","mountpoint":"/run/media/user/USB","parttype":"0x83"},
+			{"name":"sdb2","label":"USBBOOT","type":"part","fstype":"ext4","mountpoint":"/boot/efi","parttype":"0x83"},
+			{"name":"sdb3","label":"XBOOT","type":"part","fstype":"vfat","mountpoint":"/run/media/user/XBOOT","parttype":"bc13c2ff-59e6-4262-a352-b275fd6f7172"},
+			{"name":"sdb4","label":"XBOOTMBR","type":"part","fstype":"vfat","mountpoint":null,"parttype":"0xea"}
+		]},
+		{"name":"sdc","type":"disk","children":[
+			{"name":"sdc1","label":"BootBackup","type":"part","fstype":"ext4","mountpoint":"/mnt/boot","parttype":"0x83"}
+		]}
+	]}`)
+	devices, err := devicesFromJSON(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(devices) != 3 {
+		t.Fatalf("got %d devices, want 3: %+v", len(devices), devices)
+	}
+	if devices[0].Device != "/dev/nvme0n1p3" || devices[0].Path != "/" || devices[0].Unmountable {
+		t.Fatalf("root device = %+v", devices[0])
+	}
+	if devices[1].Device != "/dev/sdb1" || devices[1].Path != "/run/media/user/USB" || !devices[1].Unmountable {
+		t.Fatalf("removable USB device = %+v", devices[1])
+	}
+	if devices[2].Device != "/dev/sdc1" || devices[2].Path != "/mnt/boot" || !devices[2].Unmountable {
+		t.Fatalf("user backup mount = %+v", devices[2])
+	}
+}
+
+func TestDevicesKeepRootWithBootSubvolume(t *testing.T) {
+	data := []byte(`{"blockdevices":[
+		{"name":"nvme0n1","type":"disk","children":[
+			{"name":"nvme0n1p1","label":"root","type":"part","fstype":"btrfs","mountpoint":"/boot","mountpoints":["/boot","/","/home"]}
+		]}
+	]}`)
+	devices, err := devicesFromJSON(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(devices) != 1 || devices[0].Device != "/dev/nvme0n1p1" || devices[0].Path != "/" || devices[0].Unmountable {
+		t.Fatalf("devices = %+v", devices)
 	}
 }

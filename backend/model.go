@@ -29,28 +29,32 @@ const (
 // link's target: the row itself is still KindLink, and LinkKind only picks the
 // base icon drawn under the link badge.
 type Entry struct {
-	Name         string `json:"name"`
-	Path         string `json:"path"`
-	Kind         Kind   `json:"kind"`
-	LinkKind     Kind   `json:"linkKind,omitempty"`
-	OriginalPath string `json:"originalPath,omitempty"`
-	Relative     string `json:"relative,omitempty"`
+	Name     string `json:"name"`
+	Path     string `json:"path"`
+	Kind     Kind   `json:"kind"`
+	LinkKind Kind   `json:"linkKind,omitempty"`
+	Relative string `json:"relative,omitempty"`
+	Modified int64  `json:"modified,omitempty"`
 }
 
-// ListResult is the reply to listDir.
+// ListResult is the reply to listDir. Dated means every entry has Modified, in
+// Unix seconds; it is 0 for one that could not be read.
 type ListResult struct {
-	Path    string  `json:"path"`
-	Entries []Entry `json:"entries"`
+	Path             string  `json:"path"`
+	Entries          []Entry `json:"entries"`
+	Dated            bool    `json:"dated,omitempty"`
+	UnsupportedNames int     `json:"unsupportedNames,omitempty"`
 }
 
-// SearchResult is the reply to search. Truncated means the result cap or the
-// visited-entry cap stopped the walk; ContentSkipped counts files too large
-// for content search.
+// SearchResult is the reply to search. Truncated means an additional matching
+// entry was omitted or the visited-entry cap stopped the walk; ContentSkipped
+// counts files too large for content search.
 type SearchResult struct {
-	Path           string  `json:"path"`
-	Entries        []Entry `json:"entries"`
-	Truncated      bool    `json:"truncated"`
-	ContentSkipped int     `json:"contentSkipped"`
+	Path             string  `json:"path"`
+	Entries          []Entry `json:"entries"`
+	Truncated        bool    `json:"truncated"`
+	ContentSkipped   int     `json:"contentSkipped"`
+	UnsupportedNames int     `json:"unsupportedNames,omitempty"`
 }
 
 // FileStat is metadata for one path. Times are Unix seconds so the frontend
@@ -65,11 +69,19 @@ type FileStat struct {
 	Group       string `json:"group"`
 	Permissions string `json:"permissions"`
 	Mode        int    `json:"mode"`
+	HasACL      bool   `json:"hasACL,omitempty"`
+	ACLUnknown  bool   `json:"aclUnknown,omitempty"`
 	Files       int    `json:"files"`
 	Folders     int    `json:"folders"`
 	Target      string `json:"target,omitempty"`
 	TargetKind  string `json:"targetKind,omitempty"`
-	Error       string `json:"error,omitempty"`
+	// Type is what a listing calls the kind of a plain file.
+	Type string `json:"type,omitempty"`
+	// Disk tells file systems apart: a move inside one is a rename.
+	Disk  uint64 `json:"disk,omitempty"`
+	Error string `json:"error,omitempty"`
+	// OriginalPath is where an item of the Trash came from.
+	OriginalPath string `json:"originalPath,omitempty"`
 }
 
 // StatResult is the reply to a batched stat request.
@@ -78,12 +90,15 @@ type StatResult struct {
 }
 
 // FolderSize is the recursive size of one directory. Counts cover every
-// descendant, unlike the immediate counts in FileStat.
+// readable descendant, unlike the immediate counts in FileStat. Valid is true
+// only when the whole tree was read; Error names the pinned cause when it was
+// not, and the partial counts cover only what could be read.
 type FolderSize struct {
 	Path    string `json:"path"`
 	Size    int64  `json:"size"`
 	Files   int    `json:"files"`
 	Folders int    `json:"folders"`
+	Valid   bool   `json:"valid"`
 	Error   string `json:"error,omitempty"`
 }
 
@@ -129,9 +144,17 @@ type MediaInfoResult struct {
 	Exif     ExifInfo `json:"exif"`
 }
 
+// apiVersion goes up with every command that is added or changes its shape,
+// together with the one in quickshell/lib/protocol.js. A window that meets an
+// older backend can then say so instead of failing piece by piece.
+const apiVersion = 10
+
 // PingResult is the reply to ping.
 type PingResult struct {
 	Pong bool `json:"pong"`
+	API  int  `json:"api"`
+	// Window is the token the window's plans are asked under.
+	Window string `json:"window,omitempty"`
 }
 
 // PermissionsResult is the reply to setPermissions with the resulting mode
@@ -154,8 +177,13 @@ var kindByExtension = map[string]Kind{
 	".mp4": KindVideo, ".mkv": KindVideo, ".webm": KindVideo, ".avi": KindVideo,
 	".mov": KindVideo,
 	".zip": KindArchive, ".tar": KindArchive, ".gz": KindArchive, ".7z": KindArchive,
-	".rar": KindArchive, ".xz": KindArchive, ".zst": KindArchive,
-	".pdf": KindDocument,
+	".rar": KindArchive, ".xz": KindArchive, ".zst": KindArchive, ".bz2": KindArchive,
+	".tgz": KindArchive, ".tbz2": KindArchive, ".txz": KindArchive, ".tzst": KindArchive,
+	".lz4": KindArchive, ".lzma": KindArchive, ".cab": KindArchive, ".cpio": KindArchive,
+	".pdf": KindDocument, ".doc": KindDocument, ".docx": KindDocument,
+	".xls": KindDocument, ".xlsx": KindDocument, ".ppt": KindDocument,
+	".pptx": KindDocument, ".odt": KindDocument, ".ods": KindDocument,
+	".odp": KindDocument, ".rtf": KindDocument,
 }
 
 // kindOf is pure: no filesystem calls, no MIME database, no stat. A link is
@@ -168,7 +196,11 @@ func kindOf(entry fs.DirEntry) Kind {
 	if entry.IsDir() {
 		return KindDir
 	}
-	if kind, ok := kindByExtension[strings.ToLower(filepath.Ext(entry.Name()))]; ok {
+	return kindOfName(entry.Name())
+}
+
+func kindOfName(name string) Kind {
+	if kind, ok := kindByExtension[strings.ToLower(filepath.Ext(name))]; ok {
 		return kind
 	}
 	return KindFile

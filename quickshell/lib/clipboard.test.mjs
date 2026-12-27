@@ -29,4 +29,14 @@ assert.equal(prune(two, null), two);
 // A QML-side list is array-like, not always a JS array.
 const arrayLike = { length: 2, 0: "/a", 1: "/b" };
 assert.equal(prune(two, arrayLike), null);
+const fromQml = make("copy", arrayLike);
+assert.deepEqual(fromQml, { mode: "copy", paths: ["/a", "/b"] });
+assert.equal(Array.isArray(fromQml.paths), true);
+assert.deepEqual(make("cut", { length: 3, 0: "", 1: "/a", 2: 7 }), { mode: "cut", paths: ["/a"] });
+assert.equal(make("copy", { length: -1 }), null);
+
+// Removing a parent directory prunes descendants without touching siblings.
+const mixed = make("copy", ["/trash/dir/sub.txt", "/trash/other.txt", "/docs/dir2/keep.txt"]);
+assert.deepEqual(prune(mixed, ["/trash/dir", "/trash/dir-sibling"]),
+    { mode: "copy", paths: ["/trash/other.txt", "/docs/dir2/keep.txt"] });
 console.log("ok clipboard");

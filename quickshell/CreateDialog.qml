@@ -19,7 +19,7 @@ Dialog {
     property bool busy: false
     property string failure: ""
     readonly property bool canSubmit: !busy && field.text.trim().length > 0
-    signal created(string parentPath, string name, string command, string createdPath)
+    signal created(string parentPath, string name, string command, string createdPath, string historyId)
 
     function openFor(path, makeFolder, suffix = "") {
         if (visible || busy) return;
@@ -41,7 +41,7 @@ Dialog {
         }
         busy = true;
         const command = folder ? "createFolder" : document ? "createDocument" : "createFile";
-        Backend.operation(command, request, (ok, code, message, result) => {
+        Backend.operation(command, request, (ok, code, message, result, crossDevice, source, reply) => {
             dialog.busy = false;
             if (ok) {
                 const base = request.path.length > 1
@@ -49,7 +49,7 @@ Dialog {
                 const createdPath = (typeof result === "string" && result)
                     ? result : (base === "/" ? "" : base) + "/" + request.name;
                 dialog.close();
-                dialog.created(request.path, request.name, command, createdPath);
+                dialog.created(request.path, request.name, command, createdPath, (reply && reply.historyId) || "");
                 return;
             }
             if (code === "unknown_command")

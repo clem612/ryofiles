@@ -6,18 +6,34 @@ package main
 import (
 	"context"
 	"errors"
-	"os/exec"
+	"strings"
 	"time"
 )
 
 const gioTimeout = 15 * time.Second
 
+// Emptying deletes file by file, so a full Trash takes minutes.
+const emptyTimeout = time.Hour
+
 // OB-018: gioBin lives in tools.go with the other pinned binaries, so a
 // planted PATH entry cannot supply gio in the unsandboxed parent.
 func runGio(ctx context.Context, args ...string) error {
-	cmd := exec.CommandContext(ctx, gioBin, args...)
-	return cmd.Run()
+	var extraEnv []string
+	if len(args) > 0 && args[0] == "trash" {
+		// A relative XDG_DATA_HOME can otherwise make GIO trash into the
+		// working directory. Give only this child the directory we browse.
+		files, err := trashFilesRoot()
+		if err != nil {
+			return err
+		}
+		extraEnv = append(extraEnv, "XDG_DATA_HOME="+trashBaseDir(files), "LC_ALL=C")
+	}
+	return runGioCommand(ctx, extraEnv, args...)
 }
+
+// gioLock is the context key of a job's lock. gio holds it too: if this process
+// is killed, gio goes on for a moment, and an undo must not start before it ends.
+type gioLock struct{}
 
 // gioRunner is a variable so tests can prove success, failure and cancellation
 // without touching the real desktop Trash. gioContext is the one place that
@@ -33,16 +49,22 @@ func gioError(ctx context.Context, err error) *APIError {
 		ctx.Err() != nil {
 		return apiError(errCancelled, msgCancelled)
 	}
+	if apiErr, ok := err.(*APIError); ok {
+		return apiErr
+	}
 	return apiError(errOperation, msgOperation)
 }
 
-// emptyTrash permanently deletes the contents of the desktop Trash. The
-// location is chosen by GIO, not by a path from the UI.
-func emptyTrash(ctx context.Context) *APIError {
-	timed, cancel := gioContext(ctx)
-	defer cancel()
-	if err := gioRunner(timed, "trash", "--empty"); err != nil {
-		return gioError(timed, err)
+// trashUnsupportedError recognizes GIO's diagnostic for a system-internal
+// mount. GIO reports this in the C locale with the filename before the cause.
+func trashUnsupportedError(ctx context.Context, err error) bool {
+	if ctx.Err() != nil {
+		return false
 	}
-	return nil
+	var commandErr *gioCommandError
+	if !errors.As(err, &commandErr) {
+		return false
+	}
+	return strings.HasSuffix(strings.TrimRight(commandErr.stderr, "\r\n"),
+		": Trashing on system internal mounts is not supported")
 }

@@ -4,15 +4,23 @@
 // These are intent checks only. The backend resolves aliases and enforces
 // destination confinement, recursion and no-overwrite at the point of use.
 function accepts(paths, folder, current) {
-    if (!Array.isArray(paths) || !paths.length || typeof folder !== "string" || folder[0] !== "/"
+    if (!paths || typeof paths !== "object" || typeof paths.length !== "number"
+        || !paths.length || typeof folder !== "string" || folder[0] !== "/"
         || folder === current) return false;
     // Never quietly move just the rest of a selection onto one of its members.
-    for (const path of paths) {
+    for (var i = 0; i < paths.length; i++) {
+        var path = paths[i];
         if (typeof path !== "string" || path.length < 2 || path[0] !== "/"
             || path === folder || folder.startsWith(path + "/"))
             return false;
     }
     return true;
+}
+
+// Whether every one of these lies on one disk, so a move is a rename and one
+// Undo brings it back. What is not known counts as another disk.
+function oneDisk(stats) {
+    return stats.length > 1 && stats.every(stat => !stat.error && stat.disk > 0 && stat.disk === stats[0].disk);
 }
 
 // Decode each URI once. Never turn hosts, relative paths, or a malformed
@@ -43,9 +51,11 @@ function localPaths(text) {
 // A filename cannot add a line to a confirmation or reverse the text
 // around it. The operation still receives the original, unescaped path.
 function displayPath(path) {
-    return path.replace(/[\x00-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/g,
-        ch => "\\u" + ch.charCodeAt(0).toString(16).padStart(4, "0"));
+    // Escape literal backslashes too, so the text of an escape cannot look
+    // like the character it represents.
+    return path.replace(/[\\\x00-\x1f\x7f-\x9f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g,
+        ch => ch === "\\" ? "\\\\" : "\\u" + ch.charCodeAt(0).toString(16).padStart(4, "0"));
 }
 
 if (typeof module !== "undefined" && module.exports)
-    module.exports = { accepts: accepts, localPaths: localPaths, displayPath: displayPath };
+    module.exports = { accepts: accepts, oneDisk: oneDisk, localPaths: localPaths, displayPath: displayPath };

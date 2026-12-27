@@ -15,11 +15,11 @@ func TestFailedReadsReturnSafeMessages(t *testing.T) {
 	t.Setenv("HOME", home)
 	missing := filepath.Join(home, "SECRET_MISSING_FOLDER")
 
-	_, apiErr := listDir(missing)
-	if apiErr == nil || apiErr.Code != errReadFailed {
+	_, apiErr := listDir(missing, false)
+	if apiErr == nil || apiErr.Code != errNoFolder {
 		t.Fatalf("listDir error = %+v", apiErr)
 	}
-	if apiErr.Message != msgCouldNotOpenFolder {
+	if apiErr.Message != msgNoSuchFolder {
 		t.Fatalf("listDir message = %q", apiErr.Message)
 	}
 	if bytes.Contains([]byte(apiErr.Message), []byte(missing)) {
@@ -51,7 +51,7 @@ func TestErrorResponseDoesNotCarryRawPath(t *testing.T) {
 	if bytes.Contains(reply, []byte(missing)) {
 		t.Fatalf("reply leaked the path: %s", reply)
 	}
-	if !bytes.Contains(reply, []byte(msgCouldNotOpenFolder)) {
+	if !bytes.Contains(reply, []byte(msgNoSuchFolder)) {
 		t.Fatalf("reply missing safe message: %s", reply)
 	}
 }

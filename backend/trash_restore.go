@@ -19,6 +19,10 @@ import (
 // folder must be a real directory and the original name must be free, so a
 // restore can never overwrite an existing entry.
 func restoreTrashItem(ctx context.Context, path string) (string, *APIError) {
+	return restoreTrashItemWithHistory(ctx, path, nil)
+}
+
+func restoreTrashItemWithHistory(ctx context.Context, path string, h *historyGuard) (string, *APIError) {
 	if strings.Contains(path, "\x00") {
 		return "", apiError(errBadPath, msgBadPath)
 	}
@@ -47,11 +51,14 @@ func restoreTrashItem(ctx context.Context, path string) (string, *APIError) {
 		return "", apiError(errTrashInfo, msgTrashInfo)
 	}
 	defer infoDir.Close()
-	info, ok := readTrashInfoAt(infoDir, relative, trashBaseDir(rootPath))
+	info, ok := readTrashInfoAt(infoDir, relative, rootPath)
 	if !ok || inTrashStorageAmong(roots, info.OriginalPath) {
 		return "", apiError(errTrashInfo, msgTrashInfo)
 	}
 	original := info.OriginalPath
+	if h != nil && h.destination != "" && original != h.destination {
+		return "", historyChanged()
+	}
 	originalName := filepath.Base(original)
 
 	if apiErr := checkSourceExists(clean); apiErr != nil {
@@ -63,6 +70,13 @@ func restoreTrashItem(ctx context.Context, path string) (string, *APIError) {
 		return "", apiError(errBadTarget, msgRestoreFolder)
 	}
 	defer destRoot.Close()
+	// a link on the drive could still lead away from it
+	if driveTrash(rootPath) {
+		base, err := filepath.EvalSymlinks(trashBaseDir(rootPath))
+		if err != nil || !within(realParent, base) || deviceAt(realParent) != deviceAt(rootPath) {
+			return "", apiError(errBadTarget, msgRestoreFolder)
+		}
+	}
 	if _, err := destRoot.Lstat(originalName); err == nil {
 		return "", apiError(errExists, msgExists)
 	} else if !os.IsNotExist(err) {
@@ -88,24 +102,40 @@ func restoreTrashItem(ctx context.Context, path string) (string, *APIError) {
 		return "", apiError(errBadTarget, msgNotInTrash)
 	}
 	defer unix.Close(sourceFd)
-	destFd, err := openDirNoSymlinks(realParent)
+	destDir, err := destRoot.Open(".")
 	if err != nil {
 		return "", apiError(errBadTarget, msgRestoreFolder)
 	}
-	defer unix.Close(destFd)
+	defer destDir.Close()
+	destFd := int(destDir.Fd())
 
 	if err := ctx.Err(); err != nil {
 		return "", apiError(errCancelled, msgCancelled)
 	}
 
 	restored := original
+	if apiErr := beginPublication(ctx); apiErr != nil {
+		return "", apiErr
+	}
+	if err := h.check(sourceFd, relative); err != nil {
+		return "", err
+	}
 	err = renameNoReplaceAt(sourceFd, relative, destFd, originalName)
 	if err != nil && errors.Is(err, unix.EXDEV) {
-		moved, apiErr := moveAcrossDevices(ctx, clean, sourceFd, destRoot, originalName, original)
-		if apiErr != nil {
+		resumeTransfer(ctx)
+		source, err := transferStampAt(sourceFd, relative)
+		if err != nil {
+			return "", classifyOpError(err)
+		}
+		dest := &transferDestination{root: destRoot, dir: destDir, parent: realParent, name: originalName}
+		if err := h.check(sourceFd, relative); err != nil {
+			return "", err
+		}
+		record := &copyRecord{name: relative, src: source}
+		if apiErr := record.stageAndPublish(ctx, sourceFd, dest, true); apiErr != nil {
 			return "", apiErr
 		}
-		restored = moved
+		h.published(dest, record.dst)
 	} else if err != nil {
 		return "", renameError(err)
 	}

@@ -10,7 +10,11 @@ const Prefetch = require("./prefetch.js");
 {
     assert.equal(Prefetch.eligible("image"), true);
     assert.equal(Prefetch.eligible("video"), true);
-    assert.equal(Prefetch.eligible("document"), true);
+    assert.equal(Prefetch.eligible("document", "report.pdf"), true);
+    assert.equal(Prefetch.eligible("document", "/tmp/REPORT.PDF"), true);
+    assert.equal(Prefetch.eligible("document", "draft.docx"), false);
+    assert.equal(Prefetch.eligible("document", "budget.xlsx"), false);
+    assert.equal(Prefetch.eligible("document"), false);
     assert.equal(Prefetch.eligible("dir"), false);
     assert.equal(Prefetch.eligible("audio"), false);
     assert.equal(Prefetch.eligible(undefined), false);

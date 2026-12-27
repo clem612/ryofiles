@@ -4,13 +4,14 @@
 // A press stays a click until the pointer crosses the desktop drag threshold.
 // In particular, pressing an already selected item must not collapse the group.
 import QtQuick
-import "lib/files.js" as Files
 
 MouseArea {
     id: pointer
     required property var entry
     required property FilePreview artwork
     required property FileDrag transfer
+    // dragged alone, whatever is chosen in the folder
+    property bool alone: false
     signal picked(int modifiers)
     signal opened()
     signal contextRequested(real x, real y)
@@ -21,6 +22,10 @@ MouseArea {
     cursorShape: dragged && pressed ? Qt.ClosedHandCursor : Qt.PointingHandCursor
     property point origin
     property bool dragged: false
+    // what a pressable part tells the style's ripple: held, and where
+    readonly property bool down: pressed && pressedButtons & Qt.LeftButton
+    readonly property real pressX: origin.x
+    readonly property real pressY: origin.y
 
     onPressed: mouse => {
         origin = Qt.point(mouse.x, mouse.y);
@@ -32,7 +37,7 @@ MouseArea {
             const distance = Math.abs(mouse.x - origin.x) + Math.abs(mouse.y - origin.y);
             if (distance < Qt.styleHints.startDragDistance) return;
             dragged = true;
-            transfer.begin(pointer, entry);
+            transfer.begin(pointer, entry, alone ? [entry.path] : null);
         }
         transfer.track(pointer, mouse);
     }
@@ -49,13 +54,15 @@ MouseArea {
     onDoubleClicked: mouse => {
         if (mouse.button !== Qt.LeftButton || (mouse.modifiers & (Qt.ControlModifier | Qt.ShiftModifier)))
             mouse.accepted = false;
-        else if (!dragged && Files.activates(entry.kind))
+        else if (!dragged)
             opened();
     }
 
+    readonly property bool dropping: drop.containsDrag
     FileDropArea {
+        id: drop
         anchors.fill: parent
         transfer: pointer.transfer
-        folder: pointer.entry.kind === "dir" ? pointer.entry.path : ""
+        folder: pointer.entry.kind === "dir" && !pointer.alone ? pointer.entry.path : ""
     }
 }

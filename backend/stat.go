@@ -7,9 +7,14 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
+	"unicode/utf8"
+
+	"golang.org/x/sys/unix"
 )
 
 // A batch is bounded so one request cannot make us stat an unbounded list.
@@ -54,6 +59,12 @@ func statPaths(paths []string) (StatResult, *APIError) {
 		return StatResult{}, err
 	}
 
+	// Where trashed items came from is a file to read for each, slow on a stick.
+	// The window asks for few when it needs that, and for hundreds in a list.
+	var trash []string
+	if len(paths) <= 100 && slices.ContainsFunc(paths, func(path string) bool { return strings.Contains(path, "Trash") }) {
+		trash = trashRoots()
+	}
 	result := StatResult{Stats: make([]FileStat, 0, len(paths))}
 	for _, path := range paths {
 		clean, info, rowErr := resolveBatchPath(path)
@@ -62,51 +73,72 @@ func statPaths(paths []string) (StatResult, *APIError) {
 			continue
 		}
 
-		kind := "file"
+		kind, named := "file", ""
 		target, targetKind := "", ""
 		if info.Mode()&os.ModeSymlink != 0 {
 			kind = "link"
 			target, targetKind = linkTarget(clean)
 		} else if info.IsDir() {
 			kind = "dir"
+		} else {
+			named = string(kindOfName(clean))
 		}
 
 		owner, group := ownerAndGroup(info)
-
-		files, folders := 0, 0
-		if info.IsDir() {
-			entries, err := os.ReadDir(clean)
-			if err != nil {
-				result.Stats = append(result.Stats, FileStat{Path: clean,
-					Mode:  -1,
-					Error: msgCouldNotRead})
-				continue
-			}
-			for _, entry := range entries {
-				if entry.IsDir() {
-					folders++
-				} else {
-					files++
-				}
-			}
+		var hasACL, aclUnknown bool
+		if info.Mode().IsRegular() || info.IsDir() {
+			hasACL, aclUnknown = aclState(clean, info.IsDir(), unix.Lgetxattr)
 		}
 
-		result.Stats = append(result.Stats, FileStat{
+		row := FileStat{
 			Path:        clean,
 			Kind:        kind,
+			Type:        named,
 			Size:        info.Size(),
 			Modified:    info.ModTime().Unix(),
 			Owner:       owner,
 			Group:       group,
 			Permissions: info.Mode().String(),
+			HasACL:      hasACL,
+			ACLUnknown:  aclUnknown,
 			Mode:        int(info.Mode().Perm()),
-			Files:       files,
-			Folders:     folders,
 			Target:      target,
 			TargetKind:  targetKind,
-		})
+			Disk:        diskOf(info),
+
+			OriginalPath: trashedFrom(trash, clean),
+		}
+		if info.IsDir() {
+			entries, err := os.ReadDir(clean)
+			if err != nil {
+				// The folder metadata is still real; only its contents could
+				// not be read. Keep the kind so Properties and the preview can
+				// name the unreadable contents instead of showing zero bytes.
+				row.Mode = -1
+				row.Error = msgCouldNotOpenFolder
+				result.Stats = append(result.Stats, row)
+				continue
+			}
+			for _, entry := range entries {
+				if entry.IsDir() {
+					row.Folders++
+				} else {
+					row.Files++
+				}
+			}
+		}
+
+		result.Stats = append(result.Stats, row)
 	}
 	return result, nil
+}
+
+// diskOf is the file system info lies on, or 0 when it is not known.
+func diskOf(info os.FileInfo) uint64 {
+	if stat, ok := info.Sys().(*syscall.Stat_t); ok {
+		return uint64(stat.Dev)
+	}
+	return 0
 }
 
 // targetKindOf follows a link with one metadata call to learn what its target
@@ -129,7 +161,7 @@ func targetKindOf(path string) Kind {
 // links before they were reported as links.
 func linkTarget(path string) (string, string) {
 	stored, err := os.Readlink(path)
-	if err != nil {
+	if err != nil || !utf8.ValidString(stored) {
 		return "", ""
 	}
 	if !filepath.IsAbs(stored) {
@@ -146,15 +178,32 @@ func ownerAndGroup(info os.FileInfo) (string, string) {
 		uid, gid = sys.Uid, sys.Gid
 	}
 
-	owner := strconv.FormatUint(uint64(uid), 10)
-	if found, err := user.LookupId(owner); err == nil && found.Username != "" {
-		owner = found.Username
-	}
+	return cachedName(&ownerNames, uid, func(id string) string {
+			if found, err := user.LookupId(id); err == nil {
+				return found.Username
+			}
+			return ""
+		}), cachedName(&groupNames, gid, func(id string) string {
+			if found, err := user.LookupGroupId(id); err == nil {
+				return found.Name
+			}
+			return ""
+		})
+}
 
-	group := strconv.FormatUint(uint64(gid), 10)
-	if found, err := user.LookupGroupId(group); err == nil && found.Name != "" {
-		group = found.Name
-	}
+// A lookup reads the account files again each time, which made sorting a big
+// folder by size take a second. A handful of ids covers every file.
+// ponytail: kept for the session; an account renamed meanwhile shows after a restart
+var ownerNames, groupNames sync.Map
 
-	return owner, group
+func cachedName(cache *sync.Map, id uint32, lookup func(string) string) string {
+	if name, ok := cache.Load(id); ok {
+		return name.(string)
+	}
+	name := strconv.FormatUint(uint64(id), 10)
+	if found := lookup(name); found != "" {
+		name = found
+	}
+	cache.Store(id, name)
+	return name
 }

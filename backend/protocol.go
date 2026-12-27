@@ -8,62 +8,116 @@ import (
 	"fmt"
 )
 
-// One request must fit in one small line. A large line is rejected instead of
-// being buffered without limit from a pipe we do not control.
-const maxRequestBytes = 64 * 1024
+// One request must fit in one line. A larger one is rejected instead of being
+// buffered without limit. Copying a big selection sends every path at once, so
+// the line has room for thousands of them.
+const maxRequestBytes = 4 << 20
 
 // Command names used in more than one place. A typo in one of these would
 // silently route a request to the wrong pool or cancel kind.
 const (
 	commandThumbnail = "thumbnail"
 	commandCancel    = "cancel"
+	commandPause     = "pause"
+	commandResume    = "resume"
 )
 
 // Request is one line in. Every request carries an id so replies can be
 // matched up when several are in flight.
 type Request struct {
-	ID             int      `json:"id"`
-	Cmd            string   `json:"cmd"`
-	Path           string   `json:"path,omitempty"`
-	Paths          []string `json:"paths,omitempty"`
-	Mode           string   `json:"mode,omitempty"`
-	Perm           *int     `json:"perm,omitempty"`
-	Name           string   `json:"name,omitempty"`
-	Target         string   `json:"target,omitempty"`
-	Conflict       string   `json:"conflict,omitempty"`
-	NoCrossDevice  bool     `json:"noCrossDevice,omitempty"`
-	Device         string   `json:"device,omitempty"`
-	Size           int      `json:"size,omitempty"`
-	Priority       int      `json:"priority,omitempty"`
-	CancelID       int      `json:"cancelId,omitempty"`
-	CancelKind     string   `json:"cancelKind,omitempty"`
-	Query          string   `json:"query,omitempty"`
-	FilterType     string   `json:"filterType,omitempty"`
-	MinSize        int64    `json:"minSize,omitempty"`
-	MaxSize        int64    `json:"maxSize,omitempty"`
-	ModifiedAfter  int64    `json:"modifiedAfter,omitempty"`
-	ModifiedBefore int64    `json:"modifiedBefore,omitempty"`
-	Content        string   `json:"content,omitempty"`
-	ShowHidden     bool     `json:"showHidden,omitempty"`
+	RecordHistory      bool            `json:"recordHistory,omitempty"`
+	HistoryCmd         string          `json:"historyCmd,omitempty"`
+	HistoryID          string          `json:"historyId,omitempty"`
+	HistoryDestination string          `json:"historyDestination,omitempty"`
+	HistoryName        string          `json:"historyName,omitempty"`
+	HistoryIDs         []string        `json:"historyIds,omitempty"`
+	ID                 int             `json:"id"`
+	Cmd                string          `json:"cmd"`
+	Path               string          `json:"path,omitempty"`
+	Dates              bool            `json:"dates,omitempty"`
+	Paths              []string        `json:"paths,omitempty"`
+	Names              []string        `json:"names,omitempty"`
+	Mode               string          `json:"mode,omitempty"`
+	IfOwned            bool            `json:"ifOwned,omitempty"`
+	Perm               *int            `json:"perm,omitempty"`
+	Name               string          `json:"name,omitempty"`
+	Target             string          `json:"target,omitempty"`
+	Conflict           string          `json:"conflict,omitempty"`
+	NoCrossDevice      bool            `json:"noCrossDevice,omitempty"`
+	PhoneContentsOnly  bool            `json:"phoneContentsOnly,omitempty"`
+	Device             string          `json:"device,omitempty"`
+	DeviceExpected     *DeviceIdentity `json:"deviceExpected,omitempty"`
+	Size               int             `json:"size,omitempty"`
+	Priority           int             `json:"priority,omitempty"`
+	CancelID           int             `json:"cancelId,omitempty"`
+	CancelKind         string          `json:"cancelKind,omitempty"`
+	Query              string          `json:"query,omitempty"`
+	FilterType         string          `json:"filterType,omitempty"`
+	MinSize            int64           `json:"minSize,omitempty"`
+	MaxSize            int64           `json:"maxSize,omitempty"`
+	MaxSizeSet         bool            `json:"maxSizeSet,omitempty"` // explicit maximum, including zero
+	ModifiedAfter      int64           `json:"modifiedAfter,omitempty"`
+	ModifiedBefore     int64           `json:"modifiedBefore,omitempty"`
+	Content            string          `json:"content,omitempty"`
+	ShowHidden         bool            `json:"showHidden,omitempty"`
+	Text               string          `json:"text,omitempty"`
+	Stamp              string          `json:"stamp,omitempty"`
+	From               int             `json:"from,omitempty"`
+	Longest            int             `json:"longest,omitempty"`
+	Quality            int             `json:"quality,omitempty"`
+	Box                []float64       `json:"box,omitempty"`
+}
+
+// DeviceIdentity captures the device attributes the user confirmed before a
+// mount, unmount or eject action so a swapped or changed block device is refused.
+type DeviceIdentity struct {
+	Kind      *string `json:"kind,omitempty"`
+	Label     *string `json:"label,omitempty"`
+	Size      *string `json:"size,omitempty"`
+	Model     *string `json:"model,omitempty"`
+	FSType    *string `json:"fsType,omitempty"`
+	UUID      *string `json:"uuid,omitempty"`
+	PartUUID  *string `json:"partUuid,omitempty"`
+	Serial    *string `json:"serial,omitempty"`
+	Removable *bool   `json:"removable,omitempty"`
+	Mounted   *bool   `json:"mounted,omitempty"`
 }
 
 // Response is one line out. Result stays raw so a new command never has to
 // change this envelope.
 type Response struct {
-	ID          int             `json:"id"`
-	OK          bool            `json:"ok"`
-	Error       string          `json:"error,omitempty"`
-	Code        string          `json:"code,omitempty"`
-	Source      string          `json:"source,omitempty"`
-	CrossDevice bool            `json:"crossDevice,omitempty"`
-	Result      json.RawMessage `json:"result,omitempty"`
+	HistoryID            string          `json:"historyId,omitempty"`
+	HistorySourceID      string          `json:"historySourceId,omitempty"`
+	HistoryIDs           []string        `json:"historyIds,omitempty"`
+	ID                   int             `json:"id"`
+	OK                   bool            `json:"ok"`
+	Error                string          `json:"error,omitempty"`
+	Code                 string          `json:"code,omitempty"`
+	Source               string          `json:"source,omitempty"`
+	CrossDevice          bool            `json:"crossDevice,omitempty"`
+	PhoneMetadataChanged bool            `json:"phoneMetadataChanged,omitempty"`
+	PhoneDestination     bool            `json:"phoneDestination,omitempty"`
+	Result               json.RawMessage `json:"result,omitempty"`
 }
 
-type moveResult struct {
-	path        string
-	source      string
-	crossDevice bool
+type transferResult struct {
+	path                 string
+	source               string
+	crossDevice          bool
+	phoneMetadataChanged bool
+	phoneDestination     bool
 }
+
+// A failed phone transfer can still have published a copy or left a
+// recoverable source. Only verified paths are reported.
+type transferDetails struct {
+	PublishedPath      string `json:"publishedPath,omitempty"`
+	RecoveryPath       string `json:"recoveryPath,omitempty"`
+	DestinationChanged bool   `json:"destinationChanged,omitempty"`
+	CleanupIncomplete  bool   `json:"cleanupIncomplete,omitempty"`
+}
+
+func (transferDetails) keepResultOnError() {}
 
 // APIError is a stable, machine-readable failure with a human message.
 type APIError struct {
@@ -82,7 +136,8 @@ func parseRequest(line string) (Request, *APIError) {
 	if len(line) > maxRequestBytes {
 		return req, apiError(errBadRequest, msgTooLarge)
 	}
-	if err := json.Unmarshal([]byte(line), &req); err != nil {
+	data := []byte(line)
+	if err := unmarshalIdentityJSON(data, &req); err != nil {
 		return req, apiError(errBadJSON, msgInvalidRequest)
 	}
 	if req.Cmd == tooLongCommand {
@@ -101,22 +156,34 @@ func encodeResponse(resp Response) ([]byte, error) {
 func okResponse(id int, result any) ([]byte, error) {
 	payload := result
 	var source string
-	var crossDevice bool
-	if moved, ok := result.(moveResult); ok {
-		payload = moved.path
-		source = moved.source
-		crossDevice = moved.crossDevice
+	var crossDevice, phoneMetadataChanged, phoneDestination bool
+	var historyID, historySourceID string
+	var historyIDs []string
+	if recorded, ok := result.(historyResult); ok {
+		payload, historyID, historySourceID, historyIDs = recorded.value, recorded.id, recorded.sourceID, recorded.ids
+	}
+	if transferred, ok := payload.(transferResult); ok {
+		payload = transferred.path
+		source = transferred.source
+		crossDevice = transferred.crossDevice
+		phoneMetadataChanged = transferred.phoneMetadataChanged
+		phoneDestination = transferred.phoneDestination
 	}
 	raw, err := json.Marshal(payload)
 	if err != nil {
 		return nil, fmt.Errorf("marshal result: %w", err)
 	}
 	return encodeResponse(Response{
-		ID:          id,
-		OK:          true,
-		Source:      source,
-		CrossDevice: crossDevice,
-		Result:      raw,
+		HistoryID:            historyID,
+		HistorySourceID:      historySourceID,
+		HistoryIDs:           historyIDs,
+		ID:                   id,
+		OK:                   true,
+		Source:               source,
+		CrossDevice:          crossDevice,
+		PhoneMetadataChanged: phoneMetadataChanged,
+		PhoneDestination:     phoneDestination,
+		Result:               raw,
 	})
 }
 
@@ -124,10 +191,34 @@ func errorResponse(id int, err *APIError) ([]byte, error) {
 	return encodeResponse(Response{ID: id, OK: false, Code: err.Code, Error: err.Message})
 }
 
+// resultOnError lets a command keep its structured result in an error reply
+// when the operation changed state before failing. Only commands whose UI
+// needs to reconcile partial progress should implement it.
+type resultOnError interface {
+	keepResultOnError()
+}
+
+func errorResponseWithResult(id int, err *APIError, result any) ([]byte, error) {
+	raw, marshalErr := json.Marshal(result)
+	if marshalErr != nil {
+		return nil, fmt.Errorf("marshal result: %w", marshalErr)
+	}
+	return encodeResponse(Response{
+		ID:     id,
+		OK:     false,
+		Code:   err.Code,
+		Error:  err.Message,
+		Result: raw,
+	})
+}
+
 // replyLine is the one place that decides between the ok and error envelope.
 // Callers own the output writer, its lock and stderr routing.
 func replyLine(id int, result any, apiErr *APIError) ([]byte, error) {
 	if apiErr != nil {
+		if partial, ok := result.(resultOnError); ok {
+			return errorResponseWithResult(id, apiErr, partial)
+		}
 		return errorResponse(id, apiErr)
 	}
 	return okResponse(id, result)

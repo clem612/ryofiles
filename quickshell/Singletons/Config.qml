@@ -4,6 +4,7 @@
 pragma Singleton
 import QtQuick
 import QtCore
+import Quickshell
 import Lithic
 import "../lib/viewsize.js" as ViewSize
 import "../lib/places.js" as Places
@@ -12,13 +13,18 @@ QtObject {
     readonly property string version: "0.36.1"
 
     readonly property string viewSize: ViewSize.modes.indexOf(layout.viewSize) >= 0
-        ? layout.viewSize : "normal"
+        ? layout.viewSize : "large"
     readonly property int sizeStep: ViewSize.indexOf(viewSize) + 1
     readonly property int sizeCount: ViewSize.modes.length
     readonly property string sizeSummary: sizeStep + " / " + sizeCount
     readonly property bool sortAscending: layout.sortAscending
+    readonly property string sortKey: ["type", "size", "modified", "owner", "permissions"].includes(layout.sortKey)
+        ? layout.sortKey : "name"
     readonly property bool showHidden: layout.showHidden
-    readonly property bool showPreview: layout.showPreview
+    readonly property bool showPreview: layout.showDetails
+    // pictures and text open in Ryofiles itself, not in their app
+    readonly property bool openHere: layout.openHere
+    readonly property real drawerShare: Math.max(0.3, Math.min(0.8, layout.drawerShare || 0.5))
     readonly property bool autoUpdate: layout.autoUpdate
     readonly property string searchScope: layout.searchScope === "everywhere"
         ? "everywhere" : "here"
@@ -26,42 +32,141 @@ QtObject {
     readonly property string sidebarIconColours: layout.sidebarIconColours === "category"
         ? "category" : "wallpaper"
 
-    // Store only the requested layout. The visible count can change as the
-    // pane resizes or the icon grows. Grid and Details keep the last List choice.
-    readonly property Settings layout: Settings {
-        location: StandardPaths.writableLocation(StandardPaths.GenericConfigLocation)
-            + "/ryofiles/view.ini"
-        property int listColumns: 2
-        property bool gridView: false
+    id: config
+
+    readonly property QtObject layout: QtObject {
+        property bool gridView: true
         property bool detailsView: false
-        property string viewSize: "normal"
+        property bool daysView: false
+        property bool homeOverview: true
+        property string viewSize: "large"
         property bool sortAscending: true
+        property string sortKey: "name"
         property bool showHidden: false
-        property bool showPreview: false
+        // named anew, so that everyone meets the details panel once
+        property bool showDetails: true
+        property bool openHere: true
+        // how much of the window a drawer takes
+        property real drawerShare: 0.5
         property bool autoUpdate: true
         property string searchScope: "here"
         property string sidebarIconColours: "wallpaper"
         property string detailColumns: "name,type,size,modified"
         property string detailWidths: "{}"
         property string customPlaces: "[]"
+        property string leftOff: "{}"
+        property string trusted: "[]"
+        property string shelf: "[]"
+        property string beside: ""
+    }
+
+    // Kept in view.json. Qt's own Settings waits for the disk in the thread that draws,
+    // up to a second at a time, so it only reads what an older Ryofiles left in view.ini.
+    readonly property string _folder: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/ryofiles/"
+    readonly property var _names: Object.keys(layout).filter(name => name !== "objectName" && typeof layout[name] !== "function")
+    readonly property Store _store: Store { path: config._folder + "view.json" }
+    readonly property Timer _soon: Timer { interval: 300; onTriggered: config._save() }
+    readonly property Component _older: Component { Settings { location: "file://" + encodeURI(config._folder) + "view.ini" } }
+    function _save() {
+        const all = {};
+        for (const name of config._names) all[name] = layout[name];
+        config._store.keep(JSON.stringify(all));
+    }
+    // before the window goes
+    function settle() {
+        if (config._soon.running) {
+            config._soon.stop();
+            config._save();
+        }
+        config._store.settle();
+    }
+    Component.onCompleted: {
+        let saved = null;
+        try {
+            saved = JSON.parse(config._store.text());
+        } catch (error) {
+            const older = config._older.createObject(config);
+            saved = {};
+            for (const name of config._names) {
+                const value = older.value(name), kind = typeof layout[name];
+                if (value !== undefined && value !== null) saved[name] = kind === "boolean" ? String(value) === "true" : kind === "number" ? Number(value) : String(value);
+            }
+            older.destroy();
+        }
+        for (const name of config._names) {
+            if (saved && typeof saved[name] === typeof layout[name] && saved[name] === saved[name]) layout[name] = saved[name];
+            layout[name + "Changed"].connect(config._soon.restart);
+        }
     }
     readonly property var pinnedPlaces: Places.parse(layout.customPlaces)
-    readonly property int listColumns: ViewSize.listColumnCount(layout.listColumns)
+    // the ways to look at a folder
+    readonly property int tilesLayout: 0
+    readonly property int listLayout: 1
     readonly property int detailsLayout: -1
+    readonly property int daysLayout: -2
     readonly property int currentLayout: layout.detailsView ? detailsLayout
-        : layout.gridView ? 0 : listColumns
-    readonly property int nextLayout: currentLayout === detailsLayout ? listColumns
-        : currentLayout === 0 ? detailsLayout : 0
+        : layout.daysView ? daysLayout : layout.gridView ? tilesLayout : listLayout
 
     function layoutGlyph(value) {
-        return value === detailsLayout ? "table_rows" : value === 0 ? "grid_view" : "view_list";
+        return value === detailsLayout ? "table_rows" : value === daysLayout ? "calendar_month"
+            : value === tilesLayout ? "grid_view" : "view_list";
     }
 
     function chooseLayout(value) {
-        if (value > 0) layout.listColumns = value;
-        layout.gridView = value === 0;
+        layout.gridView = value !== listLayout;
+        layout.daysView = value === daysLayout;
         layout.detailsView = value === detailsLayout;
     }
+
+    // Home opens on what the reader did last, unless they want its files
+    readonly property bool homeOverview: layout.homeOverview
+    function setHomeOverview(on) {
+        layout.homeOverview = !!on;
+    }
+
+    // the last folder the reader was in, and what they looked at there:
+    // { path, file, kind, at }, kind of the file, at in seconds
+    readonly property var leftOff: {
+        try {
+            const last = JSON.parse(layout.leftOff);
+            return last && Places.valid(last.path) ? last : ({});
+        } catch (error) {
+            return ({});
+        }
+    }
+    function setLeftOff(path, file, kind, at) {
+        layout.leftOff = JSON.stringify({ path: path, file: file, kind: kind, at: at });
+    }
+
+    // repositories that may run their own programs when the reader commits
+    readonly property var trusted: {
+        try {
+            const list = JSON.parse(layout.trusted);
+            return Array.isArray(list) ? list.filter(Places.valid) : [];
+        } catch (error) {
+            return [];
+        }
+    }
+    function trust(root) {
+        if (!trusted.includes(root)) layout.trusted = JSON.stringify(trusted.concat([root]).slice(-100));
+    }
+
+    // the paths that lie on the shelf
+    readonly property var shelf: {
+        try {
+            const list = JSON.parse(layout.shelf);
+            return Array.isArray(list) ? list.filter(Places.valid) : [];
+        } catch (error) {
+            return [];
+        }
+    }
+    function setShelf(paths) {
+        layout.shelf = JSON.stringify(paths);
+    }
+
+    // the second folder, while one stands beside the first
+    readonly property string beside: Places.valid(layout.beside) ? layout.beside : ""
+    function setBeside(path) { layout.beside = path; }
 
     function pinPlace(path) {
         const next = Places.add(pinnedPlaces, path);
@@ -90,20 +195,8 @@ QtObject {
     readonly property var viewMetrics: ViewSize.metrics(viewSize, viewBase)
     readonly property var detailMetrics: ViewSize.detailsMetrics(viewSize, viewBase)
 
-    function gridMetrics(width, itemCount) {
-        return ViewSize.gridMetrics(width, viewSize, viewBase, itemCount);
-    }
-
-    function listMetrics(width) {
-        return ViewSize.listMetrics(width, viewSize, viewBase, listColumns);
-    }
-
     function setSizeStep(step) {
         layout.viewSize = ViewSize.modeForStep(step);
-    }
-
-    function setListColumns(columns) {
-        layout.listColumns = ViewSize.listColumnCount(columns);
     }
 
     function setSortAscending(ascending) {
@@ -115,7 +208,15 @@ QtObject {
     }
 
     function setShowPreview(visible) {
-        layout.showPreview = !!visible;
+        layout.showDetails = !!visible;
+    }
+
+    function setOpenHere(here) {
+        layout.openHere = !!here;
+    }
+
+    function setDrawerShare(share) {
+        layout.drawerShare = Math.max(0.3, Math.min(0.8, share));
     }
 
     function setAutoUpdate(enabled) {

@@ -17,22 +17,24 @@ if [[ $# -gt 1 || ( $# -eq 1 && $1 != --adaptive-icon ) ]]; then
     exit 2
 fi
 
-mkdir -p "$apps"
-
 if [ -e /etc/NIXOS ]; then
-    # NixOS has no /usr/bin, so the checkout's pinned tools would never be
-    # found. Build the flake package instead: it pins every tool to a store
-    # path and carries its own lock helper and Ryoku QML modules. The
-    # out-link is a GC root, so garbage collection keeps the build alive
-    # until the next ./install.sh replaces it.
-    if ! command -v nix >/dev/null 2>&1; then
-        echo "nix is missing from PATH; it is needed to build Ryofiles." >&2
+    # Keep the user command and desktop entry on the same Nix GC root.
+    binary="$here/.nix-ryofiles/bin/ryofiles"
+    command_path="$HOME/.local/bin/ryofiles"
+    if [[ -e $command_path || -L $command_path ]] && [[ $(readlink -- "$command_path" || :) != "$binary" ]]; then
+        echo "A different Ryofiles launcher already exists at $command_path." >&2
         exit 1
     fi
-    echo "Building Ryofiles with Nix..."
-    nix --extra-experimental-features "nix-command flakes" \
-        build "$here#ryofiles" --out-link "$here/.nix-ryofiles"
-    target="\"$here/.nix-ryofiles/bin/ryofiles\""
+    if [[ -L $apps/ryofiles.desktop ]] || { [[ -e $apps/ryofiles.desktop ]] &&
+        ! grep -Fq -- "\"$binary\"" "$apps/ryofiles.desktop"; }; then
+        echo "A different Ryofiles desktop entry already exists at $apps/ryofiles.desktop." >&2
+        exit 1
+    fi
+    "$here/nix/build-desktop.sh"
+    [[ -x $binary ]] || exit 1
+    mkdir -p "$HOME/.local/bin"
+    if [[ ! -L $command_path ]]; then ln -sT -- "$binary" "$command_path"; fi
+    target="\"$binary\""
 else
     # Each required command maps to its Arch package. Only missing ones are
     # shown.
@@ -49,23 +51,17 @@ else
     fi
 
     echo "Building the backend..."
-    (cd "$here/backend" && go build -o ryofiles-backend .)
+    (cd "$here/backend" && go build -buildmode=pie -trimpath -o ryofiles-backend .)
 
     echo "Building the updater..."
-    (cd "$here/updater" && go build -o ryofiles-updater .)
+    (cd "$here/updater" && go build -buildmode=pie -trimpath -o ryofiles-updater .)
 
     mkdir -p "$HOME/.local/bin"
     ln -sfn "$here/ryoku-ryofiles-lock" "$HOME/.local/bin/ryoku-ryofiles-lock"
-    target="\"$here/ryoku-ryofiles-lock\" $(command -v qs) -p \"$here/quickshell\""
+    target="\"$here/ryoku-ryofiles-lock\" $(command -v qs) -p \"$here/quickshell\" --"
 fi
 
-# ryoku-summon focuses an open Ryofiles window instead of starting another.
-if command -v ryoku-summon >/dev/null 2>&1; then
-    launch="ryoku-summon \"Ryofiles\" $target"
-else
-    launch="$target"
-fi
-
+mkdir -p "$apps"
 cat > "$apps/ryofiles.desktop" <<EOF
 # SPDX-FileCopyrightText: 2026 Ryofiles contributors
 # SPDX-License-Identifier: GPL-3.0-only
@@ -75,10 +71,11 @@ Type=Application
 Name=Ryofiles
 GenericName=File Manager
 Comment=Browse files and places in the Ryoku style
-Exec=$launch
+Exec=$target %F
+MimeType=inode/directory;
 Terminal=false
 Icon=ryofiles
-Categories=Utility;FileManager;System;
+Categories=System;FileTools;FileManager;
 Keywords=file;manager;browser;files;folders;ryoku;
 EOF
 chmod 644 "$apps/ryofiles.desktop"

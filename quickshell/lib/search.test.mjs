@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
-const { matches, request, emptyFilters, hasFilters, parseSizeMB, dateFloor } = require("./search.js");
+const { matches, request, emptyFilters, hasFilters, parseSizeMB, dateFloor, keptSearch, keptEmpty, sameSearch, searchName } = require("./search.js");
 
 const files = [
     { name: "Documents", kind: "dir" },
@@ -61,10 +61,21 @@ console.log("ok search");
     }, true, now);
     assert.deepEqual(fields, {
         query: "report", content: "needle", filterType: "image",
-        minSize: 1048576, maxSize: 10485760,
+        minSize: 1048576, maxSize: 10485760, maxSizeSet: true,
         modifiedAfter: Math.floor(now / 1000) - 7 * 86400,
         showHidden: true
     });
+    // Requests without a maximum keep the older shape.
+    assert.deepEqual(request("x", {}, false, now), {
+        query: "x", content: "", filterType: "any",
+        minSize: 0, maxSize: 0, modifiedAfter: 0, showHidden: false
+    });
+    const zeroMax = request("", { maxSize: "0" }, false, now);
+    assert.equal(zeroMax.maxSize, 0);
+    assert.equal(zeroMax.maxSizeSet, true);
+    assert.equal(request("report", { maxSize: " 0 " }, false, now).maxSizeSet, true);
+    assert.equal(request("", { maxSize: "" }, false, now), null);
+    assert.equal(request("x", { minSize: "1", maxSize: "0" }, false, now), null);
     assert.equal(request("", { type: "dir" }, false, now).filterType, "dir");
     assert.equal(request("", { date: "today" }, false, now).modifiedAfter,
         Math.floor(new Date(2026, 11, 15).getTime() / 1000));
@@ -78,5 +89,43 @@ console.log("ok search");
     assert.equal(hasFilters({ content: " needle " }), true);
     assert.equal(hasFilters({ date: "7d" }), true);
     assert.equal(hasFilters({ minSize: "1" }), true);
+    assert.equal(hasFilters({ maxSize: "0" }), true);
     console.log("ok recursive search filters");
+}
+
+{
+    // what a kept search holds comes back as it was
+    const whole = { line: "photos this week", names: ["this week"], filters: { type: "image", minSize: "1", maxSize: "", date: "7d", content: "cat" }, type: "image", scope: "everywhere", root: "/home/a/Pictures" };
+    assert.deepEqual(keptSearch(whole), whole);
+    assert.deepEqual(keptSearch(JSON.parse(JSON.stringify(whole))), whole);
+    // anything wrong is left out, and a broken one is a plain empty search
+    const plain = { line: "", names: [], filters: emptyFilters(), type: "", scope: "here", root: "" };
+    for (const broken of [undefined, null, 0, "x", [], [1], true]) assert.deepEqual(keptSearch(broken), plain);
+    assert.deepEqual(keptSearch({ line: 5, names: "a", filters: "x", type: "virus", scope: "mars", root: "relative" }), plain);
+    assert.deepEqual(keptSearch({ line: "x".repeat(5000), root: "/a\u0000b", type: "any" }), plain);
+    const odd = keptSearch({ names: ["a", 3, "", null, "b".repeat(300), "c"], filters: { type: "bogus", date: "never", minSize: 4, maxSize: "9", content: {} } });
+    assert.deepEqual(odd.names, ["a", "c"]);
+    assert.deepEqual(odd.filters, { type: "any", minSize: "", maxSize: "9", date: "any", content: "" });
+    assert.equal(keptSearch({ names: new Array(50).fill("a") }).names.length, 20);
+    assert.equal(keptEmpty(plain), true);
+    assert.equal(keptEmpty(keptSearch({ line: "  " })), true);
+    assert.equal(keptEmpty(keptSearch({ filters: { date: "today" } })), false);
+    assert.equal(keptEmpty(whole), false);
+
+    // the same search is the same whatever its capitals; where it looks counts only for one folder
+    assert.equal(sameSearch(whole, Object.assign({}, whole, { line: " Photos This Week " })), true);
+    assert.equal(sameSearch(whole, Object.assign({}, whole, { root: "/elsewhere" })), true);
+    assert.equal(sameSearch(whole, Object.assign({}, whole, { scope: "here" })), false);
+    assert.equal(sameSearch(Object.assign({}, whole, { scope: "here" }), Object.assign({}, whole, { scope: "here", root: "/b" })), false);
+    assert.equal(sameSearch(whole, Object.assign({}, whole, { filters: Object.assign({}, whole.filters, { type: "video" }) })), false);
+    assert.equal(sameSearch(whole, Object.assign({}, whole, { names: [] })), false);
+    assert.equal(sameSearch(Object.assign({}, whole, { names: ["a", "b"] }), Object.assign({}, whole, { names: ["b", "a"] })), true);
+    assert.equal(sameSearch(null, undefined), true);
+
+    // the name: the line with a capital, or what the filters said
+    assert.equal(searchName("photos   this week ", []), "Photos this week");
+    assert.equal(searchName("", ["Images", "Last 7 days"]), "Images, Last 7 days");
+    assert.equal(searchName("  ", []), "");
+    assert.equal(searchName("\u00e9t\u00e9", []), "\u00c9t\u00e9");
+    console.log("ok kept searches");
 }

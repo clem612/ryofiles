@@ -12,12 +12,16 @@
   runCommand,
   makeWrapper,
   quickshell,
+  qsBin ? lib.getExe' quickshell "qs",
   bubblewrap,
   util-linux,
   udisks2,
   ffmpeg-headless,
   poppler-utils,
+  libarchive,
+  gitMinimal,
   glib,
+  xdg-terminal-exec,
   bash,
   coreutils,
   gnugrep,
@@ -37,7 +41,12 @@ let
   ffmpeg = lib.getExe' ffmpeg-headless "ffmpeg";
   ffprobe = lib.getExe' ffmpeg-headless "ffprobe";
   pdftoppm = lib.getExe' poppler-utils "pdftoppm";
+  pdftotext = lib.getExe' poppler-utils "pdftotext";
+  bsdtar = lib.getExe' libarchive "bsdtar";
+  bsdcat = lib.getExe' libarchive "bsdcat";
+  git = lib.getExe' gitMinimal "git";
   gio = lib.getExe' glib "gio";
+  terminalExec = lib.getExe xdg-terminal-exec;
 
   # qs with Ryoku's QML modules on the import path. The launcher uses it, and
   # the dev shell hands it to run.sh as RYOKU_QS.
@@ -48,11 +57,18 @@ let
         meta.mainProgram = "ryofiles-qs";
       }
       ''
-        makeWrapper ${lib.getExe' quickshell "qs"} $out/bin/ryofiles-qs \
+        makeWrapper ${qsBin} $out/bin/ryofiles-qs \
           --set QML_IMPORT_PATH "${ryokuQmlRuntime}/lib/qt-6/qml" \
           --set QML2_IMPORT_PATH "${ryokuQmlRuntime}/lib/qt-6/qml"
       '';
   qs = lib.getExe qsWrapper;
+
+  # The pinned buildGoModule owns GOFLAGS. Extend its vendor and trimpath
+  # flags in the build shell without defining a second derivation attribute.
+  goBuild = ''
+    export GOFLAGS="$GOFLAGS -buildmode=pie"
+    export GOMAXPROCS="$NIX_BUILD_CORES"
+  '';
 
   # The updater is a separate Go module. NixOS refuses to update through it
   # because the flake owns updates, but shipping it lets Settings name that
@@ -63,17 +79,20 @@ let
     src = ../updater;
     vendorHash = null;
     env.CGO_ENABLED = 0;
+    preBuild = goBuild;
     ldflags = [
       "-s"
       "-w"
     ];
   };
 
-  # Everything the two decoders load at run time, and nothing else.
+  # Everything the decoders load at run time, and nothing else.
   decoderClosure = closureInfo {
     rootPaths = [
       ffmpeg-headless
       poppler-utils
+      libarchive
+      gitMinimal
     ];
   };
 
@@ -87,7 +106,12 @@ let
       "-X ${pkg}.ffmpegBin=${ffmpeg}"
       "-X ${pkg}.ffprobeBin=${ffprobe}"
       "-X ${pkg}.pdftoppmBin=${pdftoppm}"
+      "-X ${pkg}.pdftotextBin=${pdftotext}"
+      "-X ${pkg}.bsdtarBin=${bsdtar}"
+      "-X ${pkg}.bsdcatBin=${bsdcat}"
+      "-X ${pkg}.gitBin=${git}"
       "-X ${pkg}.gioBin=${gio}"
+      "-X ${pkg}.terminalExecBin=${terminalExec}"
       "-X ${pkg}.lsblkBin=${lsblk}"
       "-X ${pkg}.udisksctlBin=${udisksctl}"
       "-X ${pkg}.sandboxClosure=${closure}/store-paths"
@@ -108,6 +132,8 @@ let
     rootPaths = [
       ffmpeg-headless
       poppler-utils
+      libarchive
+      gitMinimal
       testTools
     ];
   };
@@ -140,9 +166,10 @@ buildGoModule {
     ];
   };
   modRoot = "backend";
-  vendorHash = "sha256-PICHf10q3skhK8i6R1InLKqBJpCPcHbE44m7xslYXXM=";
+  vendorHash = "sha256-MEUaQvpi1fapdqp7DH+VQEm5+dgGyi1aJmx07A4cnPI=";
 
   env.CGO_ENABLED = 0;
+  preBuild = goBuild;
   ldflags = [
     "-s"
     "-w"
@@ -209,11 +236,13 @@ buildGoModule {
     ln -s ../licenses/ryofiles/LICENSE $share/LICENSE
 
     makeWrapper $out/libexec/ryoku-ryofiles-lock $out/bin/ryofiles \
-      --add-flags "${qs} -p $share/quickshell"
+      --set RYOFILES_AUTOUPDATE 0 \
+      --run 'if [ "''${1:-}" = --ask ]; then shift; export RYOKU_QS="''${RYOKU_QS:-${qs}}"; exec '"$share"'/backend/ryofiles-backend ask "$@"; fi' \
+      --add-flags "${qs} -p $share/quickshell --"
 
     substitute ../ryofiles.desktop $out/share/applications/ryofiles.desktop \
-      --replace-fail 'Exec=/usr/bin/env RYOFILES_AUTOUPDATE=0 ryoku-ryofiles-lock /usr/bin/qs -p /usr/share/ryofiles/quickshell' \
-      "Exec=$out/bin/ryofiles"
+      --replace-fail 'Exec=/usr/bin/env RYOFILES_AUTOUPDATE=0 ryoku-ryofiles-lock /usr/bin/qs -p /usr/share/ryofiles/quickshell -- %F' \
+      "Exec=$out/bin/ryofiles %F"
   '';
 
   passthru = {

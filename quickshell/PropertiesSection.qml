@@ -20,7 +20,8 @@ Item {
     CutRect {
         anchors.fill: parent
         cut: Tone.cardCut
-        fill: "transparent"
+        // Lithic draws the card by its hairline; the round styles have no stroke, so tone it
+        fill: Tone.engraved ? "transparent" : Tone.card
         strokeWidth: 1
         strokeColor: Tone.cardStroke
     }
@@ -30,10 +31,12 @@ Item {
         anchors.leftMargin: LithicTokens.space.s4
         anchors.top: parent.top
         anchors.topMargin: LithicTokens.space.s1
-        text: card.section ? I18n.tr(card.section.title) : ""
-        typeRole: Tone.engraved ? "proof" : "label"
-        inkRole: "fg3"
-        font.family: Tone.engraved ? Lithic.font.mono : Lithic.font.sans
+        text: !card.section ? "" : card.section.partial
+            ? I18n.tr("%1 (partial)").arg(I18n.tr(card.section.title))
+            : I18n.tr(card.section.title)
+        typeRole: Tone.engraved ? "proof" : "group"
+        inkRole: Tone.engraved ? "fg3" : "fg2"
+        font.family: Tone.engraved ? Lithic.font.mono : token.family
         font.letterSpacing: Tone.engraved ? 2 : 0
     }
 
@@ -55,6 +58,7 @@ Item {
         anchors.rightMargin: LithicTokens.space.s4
         anchors.top: parent.top
         anchors.topMargin: 28
+        visible: Tone.engraved
         height: 1
         color: Tone.line
     }
@@ -72,6 +76,7 @@ Item {
             y: 30 + index * card.rowH
 
             Label {
+                id: key
                 anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
                 text: I18n.tr(entry.label)
@@ -79,21 +84,27 @@ Item {
                 inkRole: "fg3"
             }
 
+            // A row is one line tall, so a long path keeps both ends and loses its middle
             Label {
+                objectName: "propertyValue"
+                anchors.left: key.right
+                anchors.leftMargin: LithicTokens.space.s3
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
+                horizontalAlignment: Text.AlignRight
                 text: card.host ? card.host.display(entry) : ""
                 typeRole: "row"
                 inkRole: "fg2"
                 font.family: entry.kind === "mono" ? Lithic.font.mono : Lithic.font.sans
-                elide: Text.ElideNone
-                wrapMode: Text.Wrap
+                elide: Text.ElideMiddle
+                maximumLineCount: 1
             }
 
             Rectangle {
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.bottom: parent.bottom
+                visible: Tone.engraved
                 height: 1
                 color: Tone.line
                 opacity: 0.5

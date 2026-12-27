@@ -11,13 +11,13 @@ here="$(cd "$(dirname "$script")" && pwd)"
 
 # On NixOS, `nix develop` sets RYOFILES_LDFLAGS to pin the backend's tools to
 # store paths and RYOKU_QS to a qs that can find Ryoku's QML modules.
-build=(go build)
+build=(go build -buildmode=pie -trimpath)
 if [ -n "${RYOFILES_LDFLAGS:-}" ]; then
     build+=(-ldflags "$RYOFILES_LDFLAGS")
 fi
 (cd "$here/backend" && "${build[@]}" -o ryofiles-backend .)
 # The updater is its own module; the backend's ldflags pins do not apply to
-# it and NixOS refuses it at runtime anyway, so it builds with plain go.
-(cd "$here/updater" && go build -o ryofiles-updater .)
+# it and NixOS refuses it at runtime anyway.
+(cd "$here/updater" && go build -buildmode=pie -trimpath -o ryofiles-updater .)
 qs_bin="${RYOKU_QS:-/usr/bin/qs}"
 exec "$qs_bin" -p "$here/quickshell"
