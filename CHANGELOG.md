@@ -7,8 +7,8 @@
   phone storage, updater and build tooling now have separate local branches
   stacked by dependency, while the combined integration branch keeps the full
   handoff docs on `feature/ryoku-port` in
-  `/home/ryoku/Projects/ryofiles-app-port`. All topic branch refs are
-  accessible from that single worktree.
+  `/home/ryoku/Projects/ryofiles-app`. All topic branch refs are accessible
+  from that single worktree.
 - **Keep file-job names unambiguous and recover their plans after a restart.**
   A name told to a file job now resolves to one place and is refused when two
   places fit, so a copy, move or rename cannot reach another folder with a
