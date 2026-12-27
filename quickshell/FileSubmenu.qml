@@ -17,6 +17,9 @@ FileContextMenu {
     property real rowTop: 0
     property bool keyboardOpened: false
 
+    // A stationary pointer can cause a hover while the host lays out.
+    // Only an explicit activation should take the host's next key.
+    focusOnShow: keyboardOpened
     parent: host
     visible: false
     z: 1
@@ -54,7 +57,13 @@ FileContextMenu {
     }
 
     function back() {
+        const child = visibleSubmenu();
+        if (child) {
+            child.back();
+            return;
+        }
         visible = false;
+        host.dismissedByKey = true;
         host.focusRow(hostIndex);
     }
 

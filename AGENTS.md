@@ -102,6 +102,63 @@ did not follow all of them.
   changelog entry, and verify it on a running system before proposing it.
 - Do not push until the maintainer says to.
 
+## Current state of the Ryoku fork, 2026-12-27 Open with
+
+Open with is on the local `feature/open-with` branch based on `unstable`
+at `6ee8388`. The maintainer approved a local commit after the live checks.
+Nothing was pushed. The local package
+at `/nix/store/0hd9ijflva907ayavlv4p3z967mbq5f9-ryofiles-0.36.1` is linked through
+`.nix-ryofiles` and `~/.local/bin/ryofiles`. The app menu follows the
+checkout link. The store verification, packaged QML comparison, desktop
+entry validation and installed launcher smoke check passed.
+A normal launch from the desktop entry also opened the app on the live
+session. The window process and its backend child both used this package.
+
+For one file, the submenu and picker list its handlers with the default
+first. **Other Apps...** opens the picker. Only **Show all apps** requests
+the full visible catalog. Check **Always use** before **Open** to save an
+eligible handler for that exact MIME type. Cancel leaves the default alone.
+Reset clears a single override. Generic types and desktop recommendations
+without a matching MIME declaration allow one-off launches. Keyboard
+activation enters the submenu, hover keeps focus on the host, and Escape
+closes one level without reopening on a stationary pointer. Create New
+uses the same dispatch and no longer reads the host width back during
+layout.
+
+Protocol 13 adds `openWith`, `openWithApps`, `setOpenWithDefault` and
+`clearOpenWithDefault`. The Go backend merges GIO associations and direct
+XDG declarations including aliases. Each row's `eligible` flag reflects
+the same declaration check used for saving. For example, this desktop
+recommends Writer for JSON even though its entry lacks that type. Set and
+Reset recheck the displayed `expectedContentType` before editing the user's
+`mimeapps.list` atomically. The existing guarded `open` request launches
+the validated `desktopId`. See [the security record](SECURITY.md#2026-12-27-open-with-a-chosen-installed-app).
+
+Verification on 2026-12-27 passed 46 direct host checks, full backend tests
+and race tests, vet, updater tests and vet, and all 44 Node test files.
+The full suites used an empty private `/mnt` because this machine's
+`/mnt/data/Documents` also makes the unmodified job test ambiguous.
+Both optional backend cases passed separately. Open With and Create New
+passed all 16 offscreen runs in the four designs, light and dark. The
+Open With test uses a 480 by 560 window, checks the complete launch log
+and defaults file, and reports success only after all steps finish.
+The 90 repeated keyboard and hover sequences and the tabs, conflict,
+drag-selection-actions, undo-redo and old-backend checks passed.
+
+A visible Wayland run used the packaged QML and backend with an automated
+test entry point, temporary home and real installed app catalog. The first
+run stopped at an Escape assertion after pausing on the menu. The traced
+rerun verified Escape and Enter, MKV and MP4 offering mpv and VLC, Valen
+only after **Show all apps**, an unchecked disabled Writer option for JSON,
+Cancel on MP4, a single real GIO launch into a test editor, and resetting
+the test text default. The user's real association file stayed byte-for-byte
+unchanged throughout the automated tests and initial normal launch. A later
+check in the normal session found a single added Matroska default. Omitting
+that line in memory reproduced the original checksum. The live selection
+was left in place. Screenshots and logs are in `/tmp/opencode/ryofiles-chooser.dpdZYl/live-observe/` until
+temporary files are cleared. The reported wrong video launch was not
+reproduced. The tests assert the exact application and file received.
+
 ## Current state of the Ryoku fork, 2026-12-27 topic branch split
 
 The combined branch `unstable` remains intact on the

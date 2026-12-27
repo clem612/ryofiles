@@ -99,8 +99,17 @@ than fixed ad hoc.
   Empty Trash is unavailable while Trash contains such names.
 - Copy and move have no detailed progress dialog. The bar at the foot shows
   running work and can pause or stop it.
-- There is no bulk rename, duplicate, open-with chooser or
-  session operation history.
+- There is no bulk rename, duplicate or session operation history.
+- **Open with** shows the desktop's associations and installed apps that
+  declare the file's MIME type or an alias. **Show all apps** loads the
+  remaining visible installed apps. An association alone can offer a one-off
+  launch. **Always use** requires a matching declaration and a specific
+  type. A desktop's existing default can remain visible even when it hides
+  its menu entry. Generic and unknown types cannot gain a default here.
+  Extensions sharing a MIME type share a default. The picker changes only
+  that type in the user's `mimeapps.list`. If the type changes before
+  saving or resetting, reopen the picker to review the new type. There
+  are no custom commands or controls for other association sections.
 - Undo and Redo live in memory for the current session and are lost when the
   app closes. They cover renames, same-filesystem moves, Trash and Restore,
   Create New, Copy, Link and permission edits. Permanent delete, Empty Trash
@@ -186,12 +195,13 @@ than fixed ad hoc.
   unmounted or ejected, eject refuses internal drives, and boot, swap,
   encrypted and kernel volume members are hidden. Unmounted partitions on the
   disk holding the running system are hidden.
-- There is no default-handler chooser or editor for `mimeapps.list`, no
-  Terminal Here action and no drag to the dock. Opening uses the desktop's
-  configured default handler; for empty files it prefers the configured
-  empty-file handler as GNOME Files does, then the type resolved from the
-  extension. Terminal apps open through `xdg-terminal-exec`; without a helper
-  the notice says the app needs a terminal.
+- The Open with picker can set a default for one file's MIME type, but there is
+  no standalone default-handler editor for `mimeapps.list`, no Terminal Here
+  action and no drag to the dock. Opening uses the desktop's configured default
+  handler; for empty files it prefers the configured empty-file handler as
+  GNOME Files does, then the type resolved from the extension. Terminal apps
+  open through `xdg-terminal-exec`; without a helper the notice says the app
+  needs a terminal.
 - The date in many new names is the day a file was changed, not the day a photo
   was taken. A pattern that takes very long to match holds the window up.
 - Live folder icons need a per-user launcher, `jq` and the optional

@@ -604,12 +604,88 @@ function validateClipboardResult(result) {
     };
 }
 
+// A desktop entry ID is the file name under an applications directory. The
+// backend refuses anything that could escape one, and the UI never guesses.
+function validDesktopId(id) {
+    if (typeof id !== "string" || id.length === 0 || id.length > 1024
+        || !id.endsWith(".desktop")) return false;
+    if (id === "." || id === ".." || id === "/") return false;
+    for (var i = 0; i < id.length; i++) {
+        const code = id.charCodeAt(i);
+        if (id[i] === "/" || id[i] === "\\" || code < 0x20 || code === 0x7f) return false;
+    }
+    return true;
+}
+
+// An app label stays on one line and is bounded the same way the backend
+// cleans it, so a reply cannot forge a row that looks like two.
+function validAppName(name) {
+    if (typeof name !== "string" || name.length === 0 || name.length > 256) return false;
+    for (var i = 0; i < name.length; i++) {
+        const code = name.charCodeAt(i);
+        if (code < 0x20 || code === 0x7f) return false;
+    }
+    return true;
+}
+
+// The apps GIO offers for one file, default first. Names are shown as text.
+function validateOpenWithResult(result) {
+    if (!result || typeof result.contentType !== "string" || result.contentType === ""
+        || !validAppName(result.typeLabel) || typeof result.canSetDefault !== "boolean"
+        || !Array.isArray(result.handlers) || result.handlers.length > 128) return null;
+    if (result.defaultId !== undefined
+        && (typeof result.defaultId !== "string"
+            || (result.defaultId !== "" && !validDesktopId(result.defaultId)))) return null;
+    if (result.defaultOverridden !== undefined && typeof result.defaultOverridden !== "boolean") return null;
+    const handlers = [];
+    for (var i = 0; i < result.handlers.length; i++) {
+        const app = result.handlers[i];
+        if (!app || !validDesktopId(app.id) || !validAppName(app.name)) return null;
+        if (app.eligible !== undefined && typeof app.eligible !== "boolean") return null;
+        handlers.push({ id: app.id, name: app.name, isDefault: app.default === true,
+            eligible: app.eligible === true });
+    }
+    return {
+        contentType: result.contentType,
+        typeLabel: result.typeLabel,
+        canSetDefault: result.canSetDefault,
+        defaultId: typeof result.defaultId === "string" ? result.defaultId : "",
+        defaultOverridden: result.defaultOverridden === true,
+        handlers: handlers
+    };
+}
+
+// The installed application catalog for the picker. The backend already
+// filters Hidden and NoDisplay entries and orders it by name.
+function validateOpenWithAppsResult(result) {
+    if (!result || !Array.isArray(result.apps) || result.apps.length > 2000) return null;
+    const apps = [];
+    for (var i = 0; i < result.apps.length; i++) {
+        const app = result.apps[i];
+        if (!app || !validDesktopId(app.id) || !validAppName(app.name)) return null;
+        const keywords = [];
+        if (Array.isArray(app.keywords)) {
+            for (var k = 0; k < app.keywords.length; k++) {
+                if (typeof app.keywords[k] === "string" && app.keywords[k] !== "" && keywords.length < 32)
+                    keywords.push(app.keywords[k]);
+            }
+        }
+        apps.push({
+            id: app.id, name: app.name,
+            genericName: typeof app.genericName === "string" ? app.genericName : "",
+            keywords: keywords,
+            command: typeof app.command === "string" ? app.command : ""
+        });
+    }
+    return { apps: apps };
+}
+
 // A JS string counts UTF-16 code units. One unit maps to at most three UTF-8
 // bytes (RFC 3629), so this cap guarantees a line stays below the backend's
 // 4 MiB byte limit without needing a Web API like TextEncoder in QML.
 var maxRequestCodeUnits = 1000000;
 // The same number as apiVersion in backend/model.go: raise both together.
-var apiVersion = 10;
+var apiVersion = 13;
 // Metadata is asked for in small batches, so visible rows never wait for all.
 var statBatchCodeUnits = 16000;
 var codes = { requestTooLarge: "request_too_large", unknownCommand: "unknown_command", changed: "changed", password: "password", noFolder: "no_folder", phoneCopyMetadata: "phone_copy_metadata" };
@@ -668,6 +744,10 @@ var kinds = {
     clearClipboard: "clearClipboard",
     jobAsk: "jobAsk",
     jobView: "jobView",
+    openWith: "openWith",
+    setOpenWithDefault: "setOpenWithDefault",
+    clearOpenWithDefault: "clearOpenWithDefault",
+    openWithApps: "openWithApps",
     operation: "operation",
     ping: "ping",
     cancel: "cancel",
@@ -688,6 +768,10 @@ function validatorFor(kind) {
     if (kind === kinds.listDir) return validateListResult;
     if (kind === kinds.jobAsk) return validateJobAskResult;
     if (kind === kinds.jobView) return validateJobViewResult;
+    if (kind === kinds.openWith) return validateOpenWithResult;
+    if (kind === kinds.setOpenWithDefault || kind === kinds.clearOpenWithDefault)
+        return validateOpenWithResult;
+    if (kind === kinds.openWithApps) return validateOpenWithAppsResult;
     if (kind === kinds.listTrash) return validateListResult;
     if (kind === kinds.search) return validateSearchResult;
     if ([kinds.watchDir, kinds.unwatchDir, kinds.watchBeside].includes(kind)) return validateWatchResult;
@@ -765,6 +849,8 @@ if (typeof module !== "undefined" && module.exports) {
         validatePermissionsResult: validatePermissionsResult,
         validateClipboardStateResult: validateClipboardStateResult,
         validateClipboardResult: validateClipboardResult,
+        validateOpenWithResult: validateOpenWithResult,
+        validateOpenWithAppsResult: validateOpenWithAppsResult,
         kinds: kinds,
         codes: codes,
         trashLocation: trashLocation,

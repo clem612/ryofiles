@@ -162,6 +162,23 @@ ShellRoot {
                 tryCompare(dialog, "visible", false);
 
                 rightClick("");
+                // Hovering through both levels leaves focus on the host.
+                // Escape still goes back one level at a time.
+                mouseMove(menu, 1, 1);
+                mouseMove(menu, menu.width / 2, first);
+                tryCompare(create, "visible", true);
+                mouseMove(create, create.width / 2, first + step);
+                tryCompare(types, "visible", true);
+                verify(!create.activeFocus && !types.activeFocus);
+                keyClick(Qt.Key_Escape);
+                verify(!types.visible && create.visible && menu.visible);
+                keyClick(Qt.Key_Escape);
+                verify(!create.visible && menu.visible);
+                keyClick(Qt.Key_Escape);
+                tryCompare(menu, "visible", false);
+
+                rightClick("");
+                mouseMove(menu, 1, 1);
                 mouseMove(menu, menu.width / 2, first);
                 tryCompare(create, "visible", true);
                 mouseMove(create, create.width / 2, first + step);

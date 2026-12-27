@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Choose an app for one file or make it the default for that file type.**
+  Right-click a file and choose **Open with** to see matching apps, with the
+  default first. **Other Apps...** opens a searchable picker. Music-only apps
+  stay out of the video list unless the desktop associates them with that
+  type. **Show all apps** lets you try another app once. Tick **Always use**
+  before **Open** to save the choice for that MIME type. MP4 and MKV keep
+  independent defaults. **Reset to system default** clears just that type's
+  override. If saving fails or the file has changed type, the picker explains
+  why and keeps the file closed.
 - **Split the port work into topic branches for testing.** Search, recovery,
   transfers and Trash, views, devices, previews, selection, security, tests,
   phone storage, updater and build tooling now have separate local branches
