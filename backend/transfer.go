@@ -63,6 +63,32 @@ func transferEntry(ctx context.Context, path, target string, move, noCrossDevice
 	if apiErr != nil {
 		return "", "", false, apiErr
 	}
+	base := gvfsRootDir()
+	phoneGateHeld := false
+	acquirePhoneGate := func() *APIError {
+		if phoneGateHeld {
+			return nil
+		}
+		if err := beginPhoneOperation(ctx); err != nil {
+			return err
+		}
+		phoneGateHeld = true
+		return nil
+	}
+	defer func() {
+		if phoneGateHeld {
+			phoneGateHeld = false
+			endPhoneOperation()
+		}
+	}()
+	// Take the serialized phone gate before any path lookup or stat reaches
+	// MTP. Otherwise parallel copy requests contend on the single GVfs MTP
+	// session before they even queue here.
+	if mtpTransferPath(base, clean) != "" || mtpTransferPath(base, folder) != "" {
+		if err := acquirePhoneGate(); err != nil {
+			return "", "", false, err
+		}
+	}
 	if err := checkSourceExists(clean); err != nil {
 		return "", "", false, err
 	}
@@ -100,7 +126,6 @@ func transferEntry(ctx context.Context, path, target string, move, noCrossDevice
 	defer unix.Close(src)
 	name := filepath.Base(clean)
 	original := filepath.Join(parent, name)
-	base := gvfsRootDir()
 	fromPhone, toPhone := mtpTransferPath(base, parent), mtpTransferPath(base, d.parent)
 	if parent == base && mtpTransferPath(base, original) != "" {
 		return "", "", false, apiError(errBadTarget, msgPhoneTransferRoot)
@@ -109,10 +134,9 @@ func transferEntry(ctx context.Context, path, target string, move, noCrossDevice
 		return "", "", false, apiError(errBadTarget, msgPhoneCopyTarget)
 	}
 	if fromPhone != "" || toPhone != "" {
-		if err := beginPhoneOperation(ctx); err != nil {
+		if err := acquirePhoneGate(); err != nil {
 			return "", "", false, err
 		}
-		defer endPhoneOperation()
 		if phone == nil {
 			phone = &phoneTransfer{}
 		}

@@ -39,8 +39,9 @@ function runBatched(items, limit, send, onError, done) {
 
 // Phone storage uses one MTP session, so deleting several items one at a time
 // avoids contention and advances the work row after each item completes.
-function concurrencyFor(command) {
-    return command === "deletePhoneItem" ? 1 : 4;
+// Transfers that touch phone storage take the same one-at-a-time path.
+function concurrencyFor(command, phoneStorage) {
+    return command === "deletePhoneItem" || phoneStorage === true ? 1 : 4;
 }
 
 if (typeof module !== "undefined" && module.exports) {

@@ -95,6 +95,15 @@ DesignScope {
     property var _missingDeviceMounts: ({})
     property int _devicesScanSeq: 0
     property bool _devicesRefreshPending: false
+    // A phone transfer or delete touches one slow MTP session. Device scans and
+    // live listing refreshes wait until it is finished instead of contending.
+    property int _phoneOperations: 0
+    readonly property bool phoneOperationActive: window._phoneOperations > 0
+    onPhoneOperationActiveChanged: {
+        if (window.phoneOperationActive) return;
+        if (window._devicesRefreshPending) window.scheduleDeviceRefresh();
+        if (window.liveRefreshPending && !liveRefreshTimer.running) liveRefreshTimer.restart();
+    }
     property string _lastDeviceNotice: ""
     readonly property var _deviceRevalidateLabels: ({
         missing: I18n.tr("That device is no longer connected"),
@@ -1718,6 +1727,8 @@ DesignScope {
 
     function runOperations(command, requests, success, onSuccess, recordHistory = true) {
         const fieldsList = requests.slice();
+        const phoneBatch = fieldsList.length > 0 && window.operationTouchesPhoneStorage(fieldsList);
+        if (phoneBatch) window._phoneOperations++;
         const tracked = Progress.tracked(command);
         const taskId = tracked ? window.startTask(command, window.operationLabel(command), fieldsList.length) : 0;
         const disposed = [];
@@ -1904,6 +1915,7 @@ DesignScope {
             finished = true;
             delete window._taskStops[taskId];
             delete window._taskPauses[taskId];
+            if (phoneBatch && window._phoneOperations > 0) window._phoneOperations--;
             if (locked) {
                 window.dismissTask(taskId);
                 window.askPassword(locked.fields, success, locked.message);
@@ -2056,7 +2068,7 @@ DesignScope {
         }
 
         // RF-004: one request per file overflowed the 256-slot backend queue.
-        stopQueued = Operations.runBatched(fieldsList, Operations.concurrencyFor(command),
+        stopQueued = Operations.runBatched(fieldsList, Operations.concurrencyFor(command, phoneBatch),
             (fields, callback) => sendTransfer(fields, (ok, code, message, result, crossDevice, source, reply, skippedByChoice) => {
                 if (stopped && code === "cancelled") {
                     callback(true, "", "");
@@ -3142,6 +3154,25 @@ DesignScope {
         return true;
     }
 
+    // A batch touches phone storage when any source or destination endpoint is
+    // on a mounted phone volume.
+    function operationTouchesPhoneStorage(requests) {
+        const list = Selection.toArray(requests);
+        for (let i = 0; i < list.length; i++) {
+            const fields = list[i];
+            if (!fields) continue;
+            if (Devices.phoneCoversPath(window.devices, fields.path)
+                || Devices.phoneCoversPath(window.devices, fields.target)) return true;
+            if (fields.paths) {
+                const paths = Selection.toArray(fields.paths);
+                for (let j = 0; j < paths.length; j++) {
+                    if (Devices.phoneCoversPath(window.devices, paths[j])) return true;
+                }
+            }
+        }
+        return false;
+    }
+
     function startPhoneDelete(paths) {
         const list = Selection.toArray(paths);
         if (!list.length) return;
@@ -4153,8 +4184,19 @@ DesignScope {
         repeat: false
         // New files under the hand would end a drag, so they wait for it.
         // What a recipe has half done is not shown, the folder is read when it is through.
-        onTriggered: selectionBox.tracking || fileDrag.active || dropMenu.visible || recipeRunner.running
-            || window.job && window.planView.state === "running" && Job.kindOf(window.planView) !== "make" ? restart() : window.applyLiveRefresh()
+        onTriggered: {
+            // Phone work owns the slow MTP session; resume the pending refresh
+            // when the last phone batch ends.
+            if (window.phoneOperationActive) {
+                stop();
+                return;
+            }
+            if (selectionBox.tracking || fileDrag.active || dropMenu.visible || recipeRunner.running
+                || window.job && window.planView.state === "running" && Job.kindOf(window.planView) !== "make")
+                restart();
+            else
+                window.applyLiveRefresh();
+        }
     }
 
     Timer {
@@ -4626,6 +4668,10 @@ DesignScope {
 
     function refreshDevices() {
         if (window.deviceActionBusy) return;
+        if (window.phoneOperationActive) {
+            window._devicesRefreshPending = true;
+            return;
+        }
         if (window.devicesScanning) {
             window._devicesRefreshPending = true;
             return;

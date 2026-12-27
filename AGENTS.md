@@ -102,6 +102,35 @@ did not follow all of them.
   changelog entry, and verify it on a running system before proposing it.
 - Do not push until the maintainer says to.
 
+## Current state of the Ryoku fork, 2026-12-27 phone transfer speed
+
+The phone transfer speed follow-up is committed locally on
+`rebase/on-ryoku-dev-unstable-dev` after `751ff87`; nothing was pushed.
+`backend/transfer.go` now takes the serialized phone gate before any source,
+destination or symlink check can touch MTP when either expanded endpoint is
+on an MTP mount, keeping the post-resolution gate for symlinked endpoints and
+releasing it once. `quickshell/MainWindow.qml` tracks active phone batches,
+defers device polling, monitor scans and live listing refreshes during them,
+resumes both after the last batch ends and schedules one device refresh.
+`quickshell/lib/operations.js` runs phone-related batches one at a time.
+`backend/phone_transfer_test.go`, `tests/DeviceGvfs.qml` and
+`quickshell/lib/operations.test.mjs` cover the serialization and deferral.
+The same verification model and byte/tree checks are unchanged.
+
+Backend Go tests (`-count=1`, focused `-race` phone and transfer tests,
+`go vet`), Node `operations.test.mjs` and focused QML suites (`device-gvfs`,
+`device-polling-overlap`, `live-refresh`, `pause`, `conflict`) passed. The
+rebuilt Nix package at
+`/nix/store/g8sbkbav46mdmg0fbb09wivm7zxdfx7s-ryofiles-0.36.1` matches
+`quickshell/` and passed all 12 visible installed-window transfer cases on
+the realme RMX3636 with matching structure and SHA-256 digests and no new
+hidden stage. The 72-file paste dropped from 338 seconds to 44.25 seconds
+(about 0.61 seconds per file) and the 72-file return copy took 3.04 seconds.
+Evidence is `/tmp/opencode/ryofiles-speed-qa/`. `CHANGELOG.md`,
+`SECURITY.md`, `REBASE.md`, `docs/phone-transfer-plan.md`,
+`docs/known-limitations.md` and `docs/hand-test-v1.0.0.md` are updated.
+Awaiting maintainer hand testing; nothing was pushed.
+
 ## Current state of the Ryoku fork, 2026-12-27
 
 Live transfer testing on the installed package found OB-038 (phone
@@ -130,8 +159,8 @@ real-phone stress cases and focused QML checks (`device-gvfs`, `conflict`,
 worktree QML and passed the visible installed-window matrix on the realme
 RMX3636 (12/12 cases, all source and destination byte checks true, including
 the 72-file paste and return copy, no new hidden stage). The 72-file paste
-took 338 seconds in the work panel; repeated per-file MTP verification round
-trips are the next performance target. Evidence is
+took 338 seconds in the work panel; the phone transfer speed follow-up above
+reduced that to 44.25 seconds while keeping the same verification. Evidence is
 `/tmp/opencode/ryofiles-phone-fix.2UEmwT/live-paste-72-fixed.png`,
 `live-installed-results.json` and `live-installed.log`. See
 [the repair record](docs/phone-transfer-plan.md) and

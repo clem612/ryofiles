@@ -7,6 +7,11 @@
   contents when permissions or attributes cannot be preserved, verify every
   copied file and folder before removing a move's source, and report a
   recoverable hidden name if a folder move cannot finish.
+- **Paste to phone storage without long waits.** Transfers that touch a phone
+  run one at a time, take the shared phone lock before path checks reach MTP,
+  and quiet device polling and live folder refreshes while they run. A
+  72-file paste to a realme phone finished in 44 seconds instead of 338
+  seconds, with the same byte and folder checks.
 - **Build numbered snapshots for testers.** Run
   `./scripts/experimental-release.sh` to create a source archive that records
   its exact commit and includes vendored Go modules. Each archive gets its

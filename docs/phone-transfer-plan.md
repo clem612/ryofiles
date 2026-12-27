@@ -223,13 +223,43 @@ hand testing. No commit or push was made.
   recorded no Undo, and the attribute Move kept its source. No new hidden
   stage remained and the test removed both disposable trees. The work panel
   showed `Copying 72/72 338 s` during the 72-file paste, about 4.7 seconds per
-  tiny file. That is a performance follow-up: repeated per-file MTP open,
-  readback, stat and directory checks each incur serialized GVfs round trips.
-  Evidence: `live-installed-results.json`, `live-installed.log` and
-  `live-paste-72-fixed.png`.
+  tiny file. Evidence: `live-installed-results.json`, `live-installed.log`
+  and `live-paste-72-fixed.png`.
 - The only hidden folder left on the phone is the pre-existing
   `.ryofiles-copy-6O4DCWDXRRPLLX67YYLF72SN32` from the 25 December RF-QA-025
   check, not created by this run.
+
+### Speed follow-up
+
+The 338-second paste came from three overlapping costs. Raw MTP round trips
+are slow (a sequential backend copy took about 0.6 seconds per tiny file),
+parallel copy requests each performed pre-lock path checks on the phone
+before queuing behind the serialized phone gate, and every phone operation
+set off `devicesChanged` scans and live listing refreshes on the same MTP
+session. Four concurrent backend copies timed out in order at 2.4, 4.5, 7.0
+and 9.6 seconds, and monitor events fired several device scans during a
+single copy.
+
+The speed fix keeps every safety check:
+
+- `backend/transfer.go` takes the phone gate before source, destination or
+  symlink checks when the cleaned endpoint is lexically on an MTP mount, with
+  the post-resolution gate retained for symlinked endpoints.
+- `quickshell/lib/operations.js` runs phone-related batches one request at a
+  time.
+- `quickshell/MainWindow.qml` defers device polling, monitor-triggered scans,
+  manual device refreshes and live-folder refreshes while any phone batch is
+  active, then resumes them once the last batch ends.
+
+The rebuilt package
+`/nix/store/g8sbkbav46mdmg0fbb09wivm7zxdfx7s-ryofiles-0.36.1` matches the
+worktree QML and passed the visible installed-window 12-case matrix on the
+realme RMX3636 again. The 72-file paste took 44.25 seconds (about 0.61
+seconds per file) and the 72-file return copy took 3.04 seconds. Every source
+and destination structure and SHA-256 digest matched, conflicts and
+contents-only consent behaved the same, no new hidden stage remained and both
+disposable trees were removed. Evidence is in
+`/tmp/opencode/ryofiles-speed-qa/`.
 
 Local evidence directories: `/tmp/opencode/ryofiles-transfer-qa.YTsInw/`
 for the original reproduction and `/tmp/opencode/ryofiles-phone-fix.2UEmwT/`

@@ -64,7 +64,8 @@ than fixed ad hoc.
   attributes cannot be carried, Copy asks before copying file contents only,
   while Move keeps the original. Moves also verify the full tree before
   removing a phone source and report any verified hidden recovery name if
-  cleanup cannot finish.
+  cleanup cannot finish. Phone transfers run one at a time and defer device
+  scans and live folder refreshes until they finish.
 
 ## Files, folders and Trash
 

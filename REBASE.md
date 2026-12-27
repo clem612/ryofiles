@@ -1649,6 +1649,45 @@ Verification before the installed-window matrix:
   round trips is left for the next commit.
 - Evidence directory: `/tmp/opencode/ryofiles-phone-fix.2UEmwT/`.
 
+## Phone transfer speed follow-up
+
+Committed locally on `rebase/on-ryoku-dev-unstable-dev` after the phone
+transfer repair; nothing pushed. Diagnosis of the 338-second 72-file paste
+showed that queued copy requests did path and destination checks on MTP
+before waiting for the serialized phone gate, and that each phone operation
+set off `devicesChanged` scans and live listing refreshes on the same single
+MTP session. A sequential backend copy measured about 0.6 seconds per tiny
+file and four concurrent requests waited 2.4 to 23 seconds as the session
+serialized them.
+
+Changed:
+
+- `backend/transfer.go` takes the phone gate before source, destination and
+  symlink checks whenever a cleaned source or target path is lexically on an
+  MTP mount, keeps the post-resolution gate for symlinked endpoints, and
+  releases it once on every return path.
+- `quickshell/MainWindow.qml` tracks active phone batches, defers device
+  polls, monitor-event scans and manual refreshes while phone work runs,
+  stops the live-refresh timer during phone work and resumes it afterwards,
+  and schedules one device refresh when the last phone batch ends.
+- `quickshell/lib/operations.js` runs phone batches one item at a time while
+  keeping local batches at four.
+- `backend/phone_transfer_test.go` and `tests/DeviceGvfs.qml` cover early
+  gate waiting, phone endpoint detection, deferred scans and refreshes and
+  their resumption. `quickshell/lib/operations.test.mjs` covers phone batch
+  concurrency.
+
+Verification: backend Go tests passed with `-count=1`, focused `-race` phone
+and transfer tests and `go vet` passed, and `quickshell/lib/operations.test.mjs`
+passed with the QML suites `device-gvfs`, `device-polling-overlap`,
+`live-refresh`, `pause` and `conflict`. The rebuilt package at
+`/nix/store/g8sbkbav46mdmg0fbb09wivm7zxdfx7s-ryofiles-0.36.1` matches
+`quickshell/` and its backend passed the visible installed-window matrix on
+native Wayland with the realme RMX3636: all 12/12 cases, matching structure
+and SHA-256 digests, no new hidden stage and both disposable trees removed.
+The 72-file paste took 44.25 seconds instead of 338 seconds; the 72-file
+return copy took 3.04 seconds. Evidence is in `/tmp/opencode/ryofiles-speed-qa/`.
+
 ## feature/experimental-snapshot-helper plan
 
 Branch tip `d2b3e3a`, parent `e62f68c` (the fork tip). It is 1 commit ahead of

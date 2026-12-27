@@ -58,8 +58,12 @@ await new Promise(function (resolve) {
     });
 });
 
-// Phone storage has one MTP session, so its deletes run one at a time.
+// Phone storage has one MTP session, so its deletes and transfers run one at a
+// time.
 assert.equal(concurrencyFor("deletePhoneItem"), 1);
+assert.equal(concurrencyFor("copy", true), 1);
+assert.equal(concurrencyFor("move", true), 1);
+assert.equal(concurrencyFor("copy", false), 4);
 assert.equal(concurrencyFor("trash"), 4);
 
 await new Promise(function (resolve) {

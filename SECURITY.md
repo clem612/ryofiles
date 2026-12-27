@@ -280,6 +280,40 @@ the format stays familiar and auditable.
 
 ## Change log
 
+### 2026-12-27, phone transfers share one MTP session
+
+Phone transfers now take the serialized phone gate immediately after path
+expansion when either endpoint is lexically inside an MTP mount, before
+source existence, destination and symlink checks can touch GVfs. A later
+post-resolution check still covers endpoints that reach MTP through a
+symlink, and every return path releases the gate once. The single-item
+verification, staging, no-replace publication, tree checks, source
+retirement and recovery rules are unchanged.
+
+The window counts active batches whose source or target is on a phone volume.
+While any is active, device scans from the two-second poll, the 80 ms
+monitor-event timer and manual refresh wait until the last batch ends, and a
+pending live-folder refresh waits instead of listing the slow phone folder
+again. Phone batches run one request at a time. The deferred device scan and
+live refresh run after completion. This adds no path authority, relaxes no
+check, and introduces no network or shell use.
+
+`backend/phone_transfer_test.go` holds the phone gate before both a phone
+source and a phone destination and proves both transfers wait before path
+checks and then fail honestly after release. `tests/DeviceGvfs.qml` checks
+phone source and destination detection, deferred device scans and deferred
+live refresh during a marked phone operation, plus their automatic
+resumption. Backend Go tests (`-count=1`, focused race tests, `go vet`),
+Node `quickshell/lib/operations.test.mjs`, and focused QML suites
+(`device-gvfs`, `device-polling-overlap`, `live-refresh`, `pause`, `conflict`)
+passed. The rebuilt Nix package at
+`/nix/store/g8sbkbav46mdmg0fbb09wivm7zxdfx7s-ryofiles-0.36.1` matches
+`quickshell/` and passed the full 12-case visible installed-window matrix on
+the realme RMX3636. The 72-file paste dropped from 338 seconds to 44.25
+seconds (about 0.61 seconds per file), the 72-file return copy took 3.04
+seconds, and every source and destination structure and SHA-256 check passed
+with no new hidden stage. Evidence is in `/tmp/opencode/ryofiles-speed-qa/`.
+
 ### 2026-12-27, phone storage transfers follow a verified MTP policy (OB-038, OB-039)
 
 Transfers touching a local GVfs MTP storage no longer apply POSIX metadata

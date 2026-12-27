@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -228,6 +229,49 @@ func TestPhoneTransferRefusesReplaceAndLinks(t *testing.T) {
 		t.Fatalf("shortcut was copied: %v", err)
 	}
 	assertNoStage(t, phone)
+}
+
+func TestPhoneTransferWaitsForPhoneGateBeforePathChecks(t *testing.T) {
+	_, _, storage := phoneTestStorage(t)
+	local := t.TempDir()
+	source := filepath.Join(local, "source.txt")
+	writeTestFile(t, source, "contents")
+	cases := []struct {
+		name   string
+		path   string
+		target string
+	}{
+		{"destination", source, filepath.Join(storage, "missing-folder")},
+		{"source", filepath.Join(storage, "missing.txt"), local},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := beginPhoneOperation(testCtx); err != nil {
+				t.Fatal(err)
+			}
+			done := make(chan struct{})
+			var err *APIError
+			go func() {
+				_, err = HandleContext(testCtx, Request{Cmd: "copy", Path: tc.path, Target: tc.target})
+				close(done)
+			}()
+			select {
+			case <-done:
+				endPhoneOperation()
+				t.Fatalf("transfer returned before waiting for the phone gate: %v", err)
+			case <-time.After(100 * time.Millisecond):
+			}
+			endPhoneOperation()
+			select {
+			case <-done:
+				if err == nil {
+					t.Fatal("transfer of a missing phone path succeeded")
+				}
+			case <-time.After(2 * time.Second):
+				t.Fatal("transfer stayed blocked after the phone gate was released")
+			}
+		})
+	}
 }
 
 func TestCancelledPhoneOperationDoesNotTakeGate(t *testing.T) {

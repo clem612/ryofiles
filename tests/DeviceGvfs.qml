@@ -302,6 +302,34 @@ ShellRoot {
             compare(main.undoLabel, "Undo");
             runHost("test -z \"$(ls -A \"$1\")\"", batchPath);
 
+            // While phone work runs, device polling and live refresh wait so
+            // they do not contend with the single MTP session.
+            verify(main.operationTouchesPhoneStorage([{ path: batchPath + "/from-phone", target: home }]),
+                "phone source not detected");
+            verify(main.operationTouchesPhoneStorage([{ paths: [batchPath + "/to-phone"], target: internalPath }]),
+                "phone destination not detected");
+            verify(!main.operationTouchesPhoneStorage([{ path: home, target: home }]),
+                "local batch treated as phone storage");
+            main._devicesRefreshPending = false;
+            main._phoneOperations++;
+            verify(main.phoneOperationActive, "phone work marker missing");
+            const heldListing = main.lastListingId;
+            main.refreshDevices();
+            compare(main.devicesScanning, false);
+            verify(main._devicesRefreshPending, "device scan was not deferred");
+            runHost("printf 'held\\n' > \"$1/held.txt\"", batchPath);
+            wait(400);
+            compare(main.lastListingId, heldListing);
+            main._phoneOperations--;
+            verify(!main.phoneOperationActive, "phone work marker stuck");
+            tryVerify(() => !main._devicesRefreshPending && !main.devicesScanning, 2000);
+            tryVerify(() => main.files.some(entry => entry.name === "held.txt"), 2000);
+            verify(main.lastListingId > heldListing, "live refresh did not resume");
+            runHost("rm -f \"$1/held.txt\"", batchPath);
+            main.refreshFolder();
+            tryVerify(() => main.files.length === 0);
+            main._devicesRefreshPending = false;
+
             // A failing item does not stop the remaining selected phone
             // items, and the failure is reported with the row still present.
             const partialPath = internalPath + "/Partial";
