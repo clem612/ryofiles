@@ -104,7 +104,7 @@ did not follow all of them.
 
 ## Current state of the Ryoku fork, 2026-12-27 very large payloads
 
-The large-payload follow-up is prepared locally on
+The large-payload follow-up is committed locally as `f73d7a9` on
 `rebase/on-ryoku-dev-unstable-dev` after `43dec97`; nothing was pushed.
 `backend/operations.go` copies through a pooled 1 MiB buffer with pause and
 cancellation checks between chunks, and single regular-file copies take their
@@ -132,8 +132,38 @@ SHA-256 digests matched, no hidden stages remained, and both disposable
 trees were removed. Evidence is `/tmp/opencode/ryofiles-large-qa/`.
 `CHANGELOG.md`, `SECURITY.md`, `REBASE.md`, `POLICIES.md`,
 `docs/phone-transfer-plan.md`, `docs/known-limitations.md` and
-`docs/hand-test-v1.0.0.md` are updated. Awaiting maintainer hand testing and
-local commit; next is microSD storage.
+`docs/hand-test-v1.0.0.md` are updated. Committed locally as `f73d7a9`; the
+microSD storage pass below followed it.
+
+## Current state of the Ryoku fork, 2026-12-27 microSD storage
+
+The microSD storage pass is verified locally on
+`rebase/on-ryoku-dev-unstable-dev` after `f73d7a9`; nothing was pushed.
+No app code changed: the existing phone path already treats every mounted
+MTP storage root as its own phone storage, and GVfs reports each root's own
+capacity. `backend/phone_transfer_test.go` covers Copy between internal
+storage and the SD card root and Move back from it.
+`backend/phone_delete_test.go` covers permanent deletion of an SD-card file
+and nested folder and refuses deleting the SD card root.
+`tests/DeviceGvfs.qml` requires an SD card size, SD-card path recognition
+and cross-storage phone-work detection.
+
+Full backend Go tests (`-count=1`, pinned flags, umask 022, 61.532s),
+focused `-race` phone tests, `go vet`, all 44 Node test files and
+`tests/device-gvfs.sh` passed. On the connected realme RMX3636 with the
+microSD card mounted, the installed package at
+`/nix/store/4gcf1vjqxd6wp6zx4k7l27grnid17plz-ryofiles-0.36.1` listed
+Internal shared storage at 223.9G and SD card at 29.1G. A real-card wire
+probe against the installed backend passed all 22 disposable cases,
+including transfers and moves both ways between desktop and SD card and
+between internal storage and SD card, Keep Both, permanent delete of card
+files and folders, and refusal to delete the SD card root. A visible
+installed-window run on native Wayland passed four transfer cases and a
+3-item delete through the confirmation dialog, with matching snapshots and
+no new hidden stage. Evidence is `/tmp/opencode/ryofiles-sd-qa/`. The only
+hidden phone folder is the pre-existing
+`.ryofiles-copy-6O4DCWDXRRPLLX67YYLF72SN32` from 25 December, left
+untouched. Next is PTP/AFC, then unplugging during an active transfer.
 
 ## Current state of the Ryoku fork, 2026-12-27 phone transfer speed
 

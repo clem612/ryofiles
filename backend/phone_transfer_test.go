@@ -59,6 +59,32 @@ func TestPhoneTransferFileAndTree(t *testing.T) {
 	}
 }
 
+func TestPhoneTransferUsesSDCardRoot(t *testing.T) {
+	_, phone, internal := phoneTestStorage(t)
+	card := filepath.Join(phone, "SD card")
+	source := filepath.Join(internal, "folder")
+	writePhoneTestFile(t, filepath.Join(source, "nested", "photo.txt"), "from internal")
+	if _, err := Handle(Request{Cmd: "copy", Path: source, Target: card}); err != nil {
+		t.Fatal(err)
+	}
+	checkBody(t, filepath.Join(card, "folder", "nested", "photo.txt"), "from internal")
+	checkBody(t, filepath.Join(source, "nested", "photo.txt"), "from internal")
+	assertNoStage(t, internal)
+	assertNoStage(t, card)
+
+	back := filepath.Join(card, "back.txt")
+	writePhoneTestFile(t, back, "from sd card")
+	if _, err := Handle(Request{Cmd: "move", Path: back, Target: internal, RecordHistory: true}); err != nil {
+		t.Fatal(err)
+	}
+	checkBody(t, filepath.Join(internal, "back.txt"), "from sd card")
+	if _, err := os.Lstat(back); !os.IsNotExist(err) {
+		t.Fatalf("SD card source still present: %v", err)
+	}
+	assertNoStage(t, internal)
+	assertNoStage(t, card)
+}
+
 func TestPhoneMetadataNeedsConsentToCopyContents(t *testing.T) {
 	_, _, phone := phoneTestStorage(t)
 	source := filepath.Join(t.TempDir(), "restricted.txt")

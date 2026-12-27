@@ -268,6 +268,7 @@ Use a fresh destination name so it is clear which file this move created.
 - [ ] A phone conflict offers Skip and Keep Both but not Replace; Keep Both preserves the existing phone item
 - [ ] Copying a file with a user attribute or restricted permissions to phone storage asks before Copy File Contents; Cancel keeps the original, and Confirm copies it; Move keeps the original instead
 - [ ] Stopping a phone transfer leaves the source intact and does not publish a partial destination
+- [ ] Copying, moving and permanently deleting items inside the microSD card storage all work, report the card as its own storage row, and refuse to delete the card root itself
 - [ ] After a folder move off the phone, the local copy matches the phone original's tree and bytes, the phone folder is gone, and no hidden `.ryofiles-move-*` folder remains
 
 ## Preview pane

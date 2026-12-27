@@ -280,6 +280,40 @@ the format stays familiar and auditable.
 
 ## Change log
 
+### 2026-12-27, microSD storage uses the same verified phone path
+
+A second mounted phone storage root such as `SD card` needs no separate
+write path. `backend/phone_storage.go` treats every validated storage root
+under the MTP mount as its own phone storage, with its own per-root size,
+and the phone transfer, delete, gate and containment checks already use
+that storage root. GVfs reports each root's own capacity through MTP.
+
+`backend/phone_transfer_test.go` now covers copying between internal
+storage and the SD card root and moving back from the SD card.
+`backend/phone_delete_test.go` covers permanent deletion of an SD-card file
+and nested folder while refusing deletion of the SD card root itself.
+`tests/DeviceGvfs.qml` requires the SD card row to show a size, SD-card
+paths to count as phone storage, and cross-storage requests to count as
+phone work.
+
+Full backend Go tests (`-count=1`, pinned flags, umask 022), focused
+`-race` phone tests, `go vet`, all 44 Node test files and
+`tests/device-gvfs.sh` passed. On the connected realme RMX3636 with the
+microSD card mounted, the installed package
+`/nix/store/4gcf1vjqxd6wp6zx4k7l27grnid17plz-ryofiles-0.36.1` listed
+Internal shared storage at 223.9G and SD card at 29.1G. A disposable wire
+matrix against the installed backend passed all 22 cases: Copy and Move
+of files, empty files and folders between the desktop and the SD card,
+Copy and Move across internal storage and the SD card in both directions,
+Keep Both on the SD card, permanent deletion of a card file and folder,
+and refusal to delete the SD card root. Copy, Move, source retention,
+metadata notices, SHA-256 checks and stage cleanup matched; one pre-existing
+hidden phone folder from 25 December was left untouched. A visible installed
+window on native Wayland passed four transfer cases and a 3-item permanent
+delete through the phone-storage confirmation dialog, with distinct row
+sizes and matching source and destination snapshots. No test leftovers
+remained. Evidence is in `/tmp/opencode/ryofiles-sd-qa/`.
+
 ### 2026-12-27, very large phone transfers stream, pause and show verification
 
 Copies now use one pooled 1 MiB buffer per active copy instead of a fresh

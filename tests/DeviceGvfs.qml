@@ -117,6 +117,7 @@ ShellRoot {
             compare(internal.removable, false);
             compare(internal.unmountable, false);
             verify(internal.size.length > 0, "phone storage size missing");
+            verify(card.size.length > 0, "SD card storage size missing");
             const internalDrive = sidebar.drives.find(row => row.device
                 && row.device.path === internalPath);
             verify(internalDrive && internalDrive.glyph === "smartphone",
@@ -389,6 +390,10 @@ ShellRoot {
             tryCompare(main, "currentPath", sdPath);
             tryVerify(() => main.files.some(entry => entry.name === "card.txt"));
             compare(main.tabs.length, 2);
+            verify(main.pathsOnPhoneStorage([sdPath + "/card.txt"]),
+                "SD card path not treated as phone storage");
+            verify(main.operationTouchesPhoneStorage([{ path: sdPath + "/card.txt", target: internalPath }]),
+                "cross-storage phone work not detected");
 
             // An active nested folder on one storage and an inactive tab on
             // the other both survive the first missing scan. Stop automatic

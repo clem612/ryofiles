@@ -156,8 +156,9 @@ The smallest safe change is to avoid a redundant permission write and let
 cleanup proceed for a still-private, writable stage. The recommended repair
 includes the endpoint policy, data verification and guarded retirement so
 both transfer directions have predictable results. The large-payload follow-up
-below covers streaming, pause and the verification phase; microSD storage,
-PTP, AFC, and unplugging during an active transfer remain untested.
+below covers streaming, pause and the verification phase; microSD storage is
+verified against a real card, while PTP, AFC and unplugging during an active
+transfer remain untested.
 
 ## Repair implementation
 
@@ -297,6 +298,32 @@ empty source folder). Every SHA-256 matched, no hidden stages remained, and
 the desktop and phone test trees were removed. Evidence:
 `/tmp/opencode/ryofiles-large-qa/` (`live-large.log`,
 `live-large-results.json`, `LargeLive.qml`, `live-large.py`).
+
+### MicroSD storage verification
+
+The second MTP storage root (`SD card`) already uses the same validated
+per-storage-root path as internal storage: GVfs reports each root's own
+capacity, and transfer, move, permanent-delete, phone-gate and containment
+checks all key off the storage root. No app code changed in this pass.
+`backend/phone_transfer_test.go` now covers Copy and Move between internal
+storage and the SD card root, `backend/phone_delete_test.go` covers
+permanent deletion of SD-card files and nested folders and refusal to delete
+the card root, and `tests/DeviceGvfs.qml` requires an SD card size, SD-card
+path recognition and cross-storage phone-work detection.
+
+Verification: full backend Go tests (`-count=1`, pinned flags, umask 022),
+focused `-race` phone tests, `go vet`, all 44 Node tests and
+`tests/device-gvfs.sh` passed. On the connected realme RMX3636 with the
+microSD card mounted, the installed package listed Internal shared storage
+at 223.9G and SD card at 29.1G, and the installed backend passed all 22
+disposable real-card cases: Copy and Move of files, empty files and folders
+between desktop and SD card; Copy and Move between internal storage and SD
+card both ways; Keep Both; permanent deletion of a card file and folder;
+and refusal to delete the card root. A visible installed-window run on
+native Wayland passed four transfer cases and a 3-item permanent delete
+through the confirmation dialog with matching snapshots. No new hidden
+stage remained; the pre-existing 25 December hidden folder was untouched.
+Evidence: `/tmp/opencode/ryofiles-sd-qa/`.
 
 Local evidence directories: `/tmp/opencode/ryofiles-transfer-qa.YTsInw/`
 for the original reproduction and `/tmp/opencode/ryofiles-phone-fix.2UEmwT/`

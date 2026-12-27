@@ -58,6 +58,45 @@ func TestDeletePhoneItemRemovesFileAndNestedFolder(t *testing.T) {
 	}
 }
 
+func TestDeletePhoneItemInsideSDCard(t *testing.T) {
+	_, phone, internal := phoneTestStorage(t)
+	card := filepath.Join(phone, "SD card")
+	file := filepath.Join(card, "note.txt")
+	folder := filepath.Join(card, "DCIM", "album")
+	writePhoneTestFile(t, file, "x")
+	writePhoneTestFile(t, filepath.Join(folder, "photo.jpg"), "x")
+	keep := filepath.Join(internal, "keep.txt")
+	writePhoneTestFile(t, keep, "keep")
+
+	rootPath, relative, _, err := gvfsPhoneStoragePath(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rootPath != card || relative != "note.txt" {
+		t.Fatalf("location = %q, %q; want %q, note.txt", rootPath, relative, card)
+	}
+	if err := deletePhoneItem(context.Background(), file); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(file); !os.IsNotExist(err) {
+		t.Fatalf("SD card file still present: %v", err)
+	}
+	if err := deletePhoneItem(context.Background(), folder); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(folder); !os.IsNotExist(err) {
+		t.Fatalf("SD card folder still present: %v", err)
+	}
+	if err := deletePhoneItem(context.Background(), card); err == nil ||
+		err.Code != errBadTarget || err.Message != msgPhoneRoot {
+		t.Fatalf("SD card root delete error = %+v", err)
+	}
+	if _, err := os.Lstat(card); err != nil {
+		t.Fatalf("SD card root was removed: %v", err)
+	}
+	checkBody(t, keep, "keep")
+}
+
 func TestDeletePhoneItemSupportsMountAsStorageRoot(t *testing.T) {
 	base := useGVFSFixture(t)
 	phone := filepath.Join(base, "gphoto2:host=Camera")

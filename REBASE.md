@@ -1690,9 +1690,9 @@ return copy took 3.04 seconds. Evidence is in `/tmp/opencode/ryofiles-speed-qa/`
 
 ## Very large payload follow-up
 
-Uncommitted on `rebase/on-ryoku-dev-unstable-dev` after `43dec97`; nothing
-pushed. This covers large files and honest progress before moving to microSD,
-PTP/AFC and mid-transfer unplugging.
+Committed locally on `rebase/on-ryoku-dev-unstable-dev` as `f73d7a9` after
+`43dec97`; nothing pushed. This covers large files and honest progress
+before moving to microSD, PTP/AFC and mid-transfer unplugging.
 
 Changed:
 
@@ -1730,6 +1730,39 @@ bytes steady, move from phone 15.43 s with Pause during **Verifying** and an
 empty source folder. All SHA-256 digests matched, no hidden stages remained
 and the disposable trees were removed. Evidence:
 `/tmp/opencode/ryofiles-large-qa/`.
+
+## MicroSD phone storage verification
+
+Verified on `rebase/on-ryoku-dev-unstable-dev` after `f73d7a9`; nothing
+pushed. No transfer or delete code changed: the existing per-storage-root
+logic already handles a second MTP storage, and GVfs reports the SD card's
+own capacity. Added fixture coverage only.
+
+Changed:
+
+- `backend/phone_transfer_test.go` covers Copy between internal storage and
+  `SD card` and Move back from `SD card`.
+- `backend/phone_delete_test.go` covers permanent deletion of an SD-card file
+  and nested folder and refuses deletion of the SD card root.
+- `tests/DeviceGvfs.qml` requires an SD card size, treats SD-card paths as
+  phone storage and detects cross-storage phone work.
+
+Verification: full backend Go tests (`-count=1`, pinned flags, umask 022,
+61.532s), focused `-race` phone tests, `go vet`, all 44 Node test files and
+`tests/device-gvfs.sh` passed. On the connected realme RMX3636 with the
+microSD card mounted, the installed package
+`/nix/store/4gcf1vjqxd6wp6zx4k7l27grnid17plz-ryofiles-0.36.1` listed
+Internal shared storage at 223.9G and SD card at 29.1G. A real-card wire
+probe passed all 22 disposable cases (Copy and Move of files, empty files
+and folders between desktop and SD card; Copy and Move between internal
+storage and SD card both ways; Keep Both; permanent deletion of a file and
+folder on the card; refusal to delete the card root), with no hidden
+stages. A visible installed-window run on native Wayland passed four
+transfer cases and a 3-item permanent delete through the confirmation
+dialog, with matching SHA-256 and structure snapshots. Evidence:
+`/tmp/opencode/ryofiles-sd-qa/`. The only hidden phone folder is the older
+pre-existing `.ryofiles-copy-6O4DCWDXRRPLLX67YYLF72SN32` from 25 December,
+left untouched.
 
 ## feature/experimental-snapshot-helper plan
 
