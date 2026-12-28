@@ -28,6 +28,7 @@ var progressPause = 120 * time.Millisecond
 
 type progress struct {
 	total, done, last atomic.Int64
+	verifying         atomic.Int32
 	phase             atomic.Value
 	tell              func(done, total int64)
 }
@@ -44,6 +45,22 @@ func (p *progress) currentPhase() string {
 		return phase
 	}
 	return ""
+}
+
+// beginVerifying keeps one continuous Verifying phase across a whole tree
+// check instead of toggling the phase for every file.
+func (p *progress) beginVerifying() func() {
+	if p == nil {
+		return func() {}
+	}
+	if p.verifying.Add(1) == 1 {
+		p.setPhase(progressVerifying)
+	}
+	return func() {
+		if p.verifying.Add(-1) == 0 {
+			p.setPhase("")
+		}
+	}
 }
 
 // setPhase tells the window at once, not only when the next bytes move.

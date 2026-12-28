@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -71,41 +72,140 @@ func (s *transferStage) finish() {
 	}
 }
 
+var (
+	makeStageWritable = unix.Fchmod
+	discardUnlinkat   = unix.Unlinkat
+)
+
+var errDiscardChanged = errors.New("staging entry changed")
+
+const cleanupAttempts = 3
+
+func retryableCleanupError(err error) bool {
+	return errors.Is(err, unix.EINTR) || errors.Is(err, unix.EAGAIN) ||
+		errors.Is(err, unix.ESTALE) || errors.Is(err, unix.EBUSY) ||
+		errors.Is(err, unix.EIO) || errors.Is(err, unix.ETIMEDOUT)
+}
+
+func cleanupPause(attempt int) {
+	time.Sleep(time.Duration(attempt+1) * 15 * time.Millisecond)
+}
+
+func cleanupStampAt(parent int, name string) (fileStamp, bool, error) {
+	for attempt := range cleanupAttempts {
+		current, err := transferStampAt(parent, name)
+		if err == nil {
+			return current, true, nil
+		}
+		if errors.Is(err, unix.ENOENT) {
+			if attempt+1 == cleanupAttempts {
+				return fileStamp{}, false, nil
+			}
+			cleanupPause(attempt)
+			continue
+		}
+		if !retryableCleanupError(err) || attempt+1 == cleanupAttempts {
+			return fileStamp{}, false, err
+		}
+		cleanupPause(attempt)
+	}
+	return fileStamp{}, false, nil
+}
+
+func retryCleanup(op func() error) error {
+	var err error
+	for attempt := range cleanupAttempts {
+		if err = op(); err == nil || !retryableCleanupError(err) {
+			return err
+		}
+		if attempt+1 < cleanupAttempts {
+			cleanupPause(attempt)
+		}
+	}
+	return err
+}
+
 // Only entries created and recorded by this copy are eligible for cleanup.
-// Temporarily make our own completed read-only folders writable again.
+// Continue past one bad entry so a transient phone error cannot strand the
+// rest of a stage. Temporarily make our own completed read-only folders
+// writable again.
 func (node *copyRecord) discard(parent int, name string) error {
 	if node.dst == (fileStamp{}) {
 		return nil
 	}
-	current, err := transferStampAt(parent, name)
-	if err != nil {
-		return err
+	if node.dst.isDir() {
+		return node.discardDir(parent, name)
 	}
-	if !node.dst.sameObject(current) {
-		return unix.ESTALE
-	}
-	if !current.isDir() {
-		return unix.Unlinkat(parent, name, 0)
-	}
-	fd, err := current.openAt(parent, name)
-	if err != nil {
-		return err
-	}
-	defer unix.Close(fd)
-	if current.uid != uint32(unix.Geteuid()) || current.mode&0o700 != 0o700 {
-		if err := makeStageWritable(fd, 0o700); err != nil {
+	return retryCleanup(func() error {
+		current, present, err := cleanupStampAt(parent, name)
+		if err != nil || !present {
 			return err
 		}
-	}
-	for _, child := range node.children {
-		if err := child.discard(fd, child.name); err != nil {
+		if !node.dst.sameObject(current) {
+			return errDiscardChanged
+		}
+		if err := discardUnlinkat(parent, name, 0); err != nil && !errors.Is(err, unix.ENOENT) {
 			return err
 		}
-	}
-	return unix.Unlinkat(parent, name, unix.AT_REMOVEDIR)
+		return nil
+	})
 }
 
-var makeStageWritable = unix.Fchmod
+func (node *copyRecord) discardDir(parent int, name string) error {
+	var (
+		fd       = -1
+		recorded fileStamp
+		err      error
+	)
+	for attempt := range cleanupAttempts {
+		var current fileStamp
+		var present bool
+		current, present, err = cleanupStampAt(parent, name)
+		if err != nil || !present {
+			return err
+		}
+		if !node.dst.sameObject(current) {
+			return errDiscardChanged
+		}
+		fd, err = current.openAt(parent, name)
+		if err == nil {
+			recorded = current
+			break
+		}
+		if errors.Is(err, unix.ENOENT) {
+			return nil
+		}
+		if !retryableCleanupError(err) || attempt+1 == cleanupAttempts {
+			return err
+		}
+		cleanupPause(attempt)
+	}
+	if fd < 0 {
+		return unix.ESTALE
+	}
+	defer unix.Close(fd)
+	if recorded.uid != uint32(unix.Geteuid()) || recorded.mode&0o700 != 0o700 {
+		if err := retryCleanup(func() error { return makeStageWritable(fd, 0o700) }); err != nil {
+			return err
+		}
+	}
+	var childErrs []error
+	for _, child := range node.children {
+		if err := child.discard(fd, child.name); err != nil {
+			childErrs = append(childErrs, fmt.Errorf("%s: %w", child.name, err))
+		}
+	}
+	if err := retryCleanup(func() error {
+		err := discardUnlinkat(parent, name, unix.AT_REMOVEDIR)
+		if errors.Is(err, unix.ENOENT) {
+			return nil
+		}
+		return err
+	}); err != nil {
+		return errors.Join(append(childErrs, err)...)
+	}
+	return nil
+}
 
 // File and directory fsync must fail closed. Kept as a seam to test storage
 // errors at each phase without damaging or filling a real device.
