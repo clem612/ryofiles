@@ -320,7 +320,11 @@ FocusScope {
     Keys.onEscapePressed: event => {
         // A submenu opened by pointer leaves focus here; Escape closes it first.
         const open = visibleSubmenu();
-        if (!open) return;
+        if (!open) {
+            // No submenu: let a host popup's CloseOnEscape handle the key.
+            event.accepted = false;
+            return;
+        }
         open.back();
         event.accepted = true;
     }
