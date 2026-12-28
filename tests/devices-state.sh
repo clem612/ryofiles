@@ -4,7 +4,9 @@
 
 # Exercise loading, empty, unavailable, and stale device inventory states
 # against the real QML window and Go backend with a controlled lsblk fixture.
-set -euo pipefail
+set -Eeuo pipefail
+# a failing line says which one it was; 124 means the time ran out
+trap 'code=$?; echo "FAILED at $0:$LINENO, exit $code: $BASH_COMMAND" >&2' ERR
 cd "$(dirname "$0")/.."
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
@@ -44,6 +46,7 @@ chmod 755 "$scratch/tools/lsblk"
 
 cp -R quickshell "$scratch/"
 { grep '^//@ pragma' quickshell/shell.qml; cat tests/DevicesState.qml; } > "$scratch/quickshell/shell.qml"
+cp tests/Case.qml "$scratch/quickshell/"
 (cd backend && go build \
     -ldflags "${RYOFILES_LDFLAGS:-} -X main.lsblkBin=$scratch/tools/lsblk" \
     -o "$scratch/backend/ryofiles-backend" .)

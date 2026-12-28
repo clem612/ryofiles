@@ -3,7 +3,9 @@
 # SPDX-License-Identifier: GPL-3.0-only
 
 # Simulate Nix's dry-run plans. Never run a real build or touch a user profile.
-set -euo pipefail
+set -Eeuo pipefail
+# a failing line says which one it was; 124 means the time ran out
+trap 'code=$?; echo "FAILED at $0:$LINENO, exit $code: $BASH_COMMAND" >&2' ERR
 cd "$(dirname "$0")/.."
 if [[ ! -x /run/current-system/sw/bin/qs || ! -f /run/current-system/sw/lib/qt-6/qml/Lithic/qmldir ]]; then
     echo "Skipping the NixOS desktop fixture outside Ryoku."

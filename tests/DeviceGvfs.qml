@@ -35,7 +35,7 @@ ShellRoot {
         }
     }
 
-    TestCase {
+    Case {
         when: main.usingBackend && main.devicesStatus === "ready"
 
         function runHost(script, arg) {

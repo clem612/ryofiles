@@ -28,7 +28,7 @@ ShellRoot {
             id: changeMode
         }
 
-        TestCase {
+        Case {
             id: test
             when: main.usingBackend
             readonly property string docs: Quickshell.env("HOME") + "/Documents"

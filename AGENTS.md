@@ -102,6 +102,54 @@ did not follow all of them.
   changelog entry, and verify it on a running system before proposing it.
 - Do not push until the maintainer says to.
 
+## Current state, 2026-12-28 Wave 1 test diagnostics
+
+On branch `port/wave1-test-diagnostics` off `unstable` at `3902a7d`, the
+test-only Wave 1 port is committed above the separate `[ryoku] ryofiles:
+close path and drop menus on Escape` fix. It
+ports fork commits `95f1156`, `79b8236`, `7c23dbe` and `983b9e1`:
+`tests/Case.qml` gives failing window tests their line, values and longest
+stall; all 49 `TestCase` QML tests now extend `Case`; all 59 shell test
+scripts use `set -Eeuo pipefail` with the `ERR` trap; 49 scripts copy
+`Case.qml` into their scratch QML tree; `PermissionsEdit.qml` waits on
+`dialog.opened`; `Recipe.qml`, `Layout.qml` and `Names.qml` wait for layout;
+`open-folder.sh` names the missing log marker; `tests/speed/speed.py` is the
+benchmark table from the fork; and `README.md` lists `Case.qml`.
+
+`bash -n` passed on all 59 scripts, `diff --check` passed, and
+`python3 -m py_compile tests/speed/speed.py` passed. With pinned tools and
+the packaged QML wrapper, `permissions-edit.sh`, `recipe.sh`, `names.sh`
+(run with `bash`, its repo mode is 100644), `update-install-type.sh` and
+`file-open-with.sh` passed. A deliberate failing QML test printed
+`FAILED at line 9 ... the window stood still for 2 ms at most`. A
+`speed.py list1k` smoke run against a fresh backend produced a valid row.
+`layout.sh` fails at `Layout.qml` `tryVerify(() => more.opened)` (line 254);
+the untouched baseline at `3902a7d` fails the same way with the same log
+progress, so this is pre-existing and not from Wave 1.
+
+The same install was hand-tested live on the real Wayland desktop on
+2026-12-28 with the installed package `/nix/store/9q6843pz734pnynqrjs3vhc7qf620qrw-ryofiles-0.36.1`,
+isolated config/cache, and disposable fixtures. The manual window listed the
+fixture and its Properties dialog toggled permissions on disk; the wrapper,
+backend and QML ran from the installed package. Against the packaged QML,
+backend and updater with `LITHIC_DESIGN=material LITHIC_MODE=dark`,
+`PermissionsEdit.qml` (with disk mode checks), `Recipe.qml` (with file/notes
+checks) and `Names.qml` passed. A deliberate failing test printed
+`FAILED at line 23 - deliberate live Case check - the window stood still for
+376 ms at most`. `speed.py list1k --only ryofiles` produced a valid row from
+the installed backend (2.4 ms median, 1000 entries). Live `Layout.qml` failed
+at line 257 (`tryVerify(() => !more.visible)` after synthetic Escape) in 63 s;
+the unchanged baseline test failed in the same 63 s with the same log
+progress. The failure was a real UI bug: `FileContextMenu` consumed Escape in
+its `Keys.onEscapePressed` handler even when no submenu was open, stopping the
+host path popup and `FileDropMenu` from closing. The separate fix sets
+`event.accepted = false` when `visibleSubmenu()` is null. With only that
+workspace QML overlaid on the installed package, live `Layout.qml` passed at
+scale 1 and 1.6, and offscreen `keyboard.sh` and `file-gestures.sh` passed.
+The real Ryofiles config and cache matched the before snapshot exactly;
+disposable fixtures were removed. Live logs are under
+`/tmp/opencode/wave1-live-evidence/`. Nothing was pushed.
+
 ## Current state of the Ryoku fork, 2026-12-28 phone verify and cleanup
 
 On branch `fix/phone-copy-verifying` off `unstable` at `649d888`, two

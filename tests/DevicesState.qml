@@ -29,7 +29,7 @@ ShellRoot {
             }
         }
 
-        TestCase {
+        Case {
             when: main.usingBackend
 
             function writeStateFile(path, content) {

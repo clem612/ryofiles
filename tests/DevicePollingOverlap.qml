@@ -29,7 +29,7 @@ ShellRoot {
             }
         }
 
-        TestCase {
+        Case {
             when: main.usingBackend && main.devices.length === 1 && !main.devicesScanning
 
             function test_device_polling_overlap() {

@@ -17,7 +17,7 @@ ShellRoot {
             anchors.fill: parent
         }
 
-        TestCase {
+        Case {
             when: main.currentPath.endsWith("/delete") && main.files.length === 4
 
             function go(path, count) {

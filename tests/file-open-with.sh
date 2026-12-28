@@ -5,7 +5,9 @@
 # Exercise the real app and backend with a pinned fake gio and disposable
 # desktop entries, so app handlers, type metadata and the picker catalog stay
 # deterministic.
-set -euo pipefail
+set -Eeuo pipefail
+# a failing line says which one it was; 124 means the time ran out
+trap 'code=$?; echo "FAILED at $0:$LINENO, exit $code: $BASH_COMMAND" >&2' ERR
 cd "$(dirname "$0")/.."
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
@@ -154,6 +156,7 @@ chmod +x "$scratch/gio"
 cp -R quickshell/. "$scratch/quickshell"
 { grep '^//@ pragma' quickshell/shell.qml; cat tests/FileOpenWith.qml; } > "$scratch/entry.qml"
 mv -f "$scratch/entry.qml" "$scratch/quickshell/shell.qml"
+cp tests/Case.qml "$scratch/quickshell/"
 (cd backend && go build -ldflags "${RYOFILES_LDFLAGS:-} -X main.gioBin=$scratch/gio" -o "$scratch/backend/ryofiles-backend" .)
 
 env -i PATH="$PATH" HOME="$scratch/home" LANG=C.UTF-8 \

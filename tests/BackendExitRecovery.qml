@@ -36,7 +36,7 @@ ShellRoot {
             }
         }
 
-        TestCase {
+        Case {
             when: Quickshell.env("BACKEND_RESTART_PHASE") !== ""
             property string phase: Quickshell.env("BACKEND_RESTART_PHASE")
             property string root: Quickshell.env("BACKEND_RESTART_ROOT")

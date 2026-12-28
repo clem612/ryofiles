@@ -458,6 +458,7 @@ updater helper does, and the Go backend keeps its no-network rule.
 - `tests/release-channels.sh` checks target branches, drafts and asset digests with a simulated GitHub CLI
 - `tests/experimental-release.sh` tests experimental snapshots against a disposable local remote and a stub `gh`
 - `tests/app-icon.sh` checks the four folder icons and launcher handling with `jq` in a disposable directory
+- `tests/Case.qml` is the `TestCase` of all window tests: a failure prints the line, the values and how long the window stood still
 - `tests/file-gestures.sh` runs the app offscreen with QtTest and a disposable home
 - `tests/home.sh` covers Home, the way into a folder and back, and the double click
 - `tests/tabs.sh`, `tests/search.sh` and `tests/live-refresh.sh` cover folder tabs, recursive search and live refresh

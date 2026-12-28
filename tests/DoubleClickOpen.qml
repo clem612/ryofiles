@@ -35,7 +35,7 @@ ShellRoot {
         }
     }
 
-    TestCase {
+    Case {
         when: main.usingBackend
         readonly property string root: Quickshell.env("DOUBLE_CLICK_ROOT")
         readonly property string docs: Quickshell.env("HOME") + "/Documents"
