@@ -79,6 +79,16 @@ assert.equal(rowName({ name: "a.txt", relative: "a.txt" }), "a.txt");
 assert.equal(found[0].hidden, false);
 assert.equal(contentOpacity(true), 0.55);
 assert.equal(contentOpacity(false), 1);
+// closing a folder rereads it, and the same answer is not put twice
+const listed = [
+    { name: "a.txt", path: "/a.txt", kind: "file" },
+    { name: "b.txt", path: "/b.txt", kind: "text" }
+];
+assert.equal(Files.same(decorate(listed), decorate(listed)), true);
+assert.equal(Files.same(decorate(listed), decorate([])), false);
+assert.equal(Files.same(decorate(listed), decorate([{ name: "a.txt", path: "/a.txt", kind: "image" }])), false);
+assert.equal(Files.same(decorate(listed), decorate([{ name: "a.txt", path: "/a.txt", kind: "file", modified: 5 }])), false);
+assert.equal(Files.same(decorate([{ name: "a.txt", path: "/a.txt", kind: "file", modified: 5 }]), decorate(listed)), false);
 {
     const now = new Date(2026, 0, 1, 9, 30);
     const at = (...parts) => new Date(...parts).getTime() / 1000;

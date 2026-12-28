@@ -24,7 +24,7 @@ FocusScope {
     // the keyboard was here last, so keys and menus are meant for this side
     property bool leads: false
     property bool showHidden: false
-    property var cut: new Set()
+    property var cut: Selection.among([])
     property real windowWidth: 0
     // where a chain of folders can begin: { path, title }
     property var roots: []
@@ -352,8 +352,8 @@ FocusScope {
             transfer: root.transfer
             live: root.shown
             entries: root.rows
-            marked: box.dragging ? box.preview : new Set(root.chosen)
-            cut: root.verdict ? new Set(root.verdict.same) : root.cut
+            marked: box.dragging ? box.preview : Selection.among(root.chosen)
+            cut: root.verdict ? Selection.among(root.verdict.same) : root.cut
             signs: root.verdict ? root.verdict.here : ({})
             // a drawer has no room for the table
             layout: Config.currentLayout === Config.tilesLayout ? Config.tilesLayout : Config.listLayout

@@ -102,6 +102,58 @@ did not follow all of them.
   changelog entry, and verify it on a running system before proposing it.
 - Do not push until the maintainer says to.
 
+## Current state, 2026-12-28 Wave 3 big-folder port
+
+On branch `port/wave3-big-folders` off the committed Wave 2 `73e036d`, the
+Wave 3 big-folder and listing-speed frontend port is committed locally on
+`port/wave3-big-folders` and passed automated, offscreen and isolated
+real-display checks; maintainer acceptance is still pending. Nothing was
+pushed.
+
+It ports fork commits `8e733a7`, `6220e2e`, `672e0f2`, `bfad8e3`, `fc7af62`,
+`d91270c`, `3c9ad76`, `3b07df6`, `106135d`, `9099166`, `6382f29`, `1ed8ede`,
+`4cfa6f3`, `86f55d7`, `8381b10`, `c445373`, `277ccb6`, `121ca23` and
+`00d5b4b`. `MainWindow.qml` adapts the fork's two-frame landing onto the
+standalone `_requestListing`/`_showListing`/`_tabListingPending` flow:
+folders over 500 entries are dressed and ordered once, then landed a frame
+later while `paneHeld`/`_heldLanding`/`tellPane` keep the pane and scroll bar
+steady; closing the find bar or returning to a tab with the same listing
+keeps `window.files`, its order and its pictures when `Files.same` matches;
+twin tabs reset the quiet flag; `Details.nameOrder` remembers the last eight
+tabs and `Details.forget` drops forgotten lists on replacement and close;
+`Selection.among` backs highlighted, cut and faded paths. `Board.qml` and
+`board.js` lay big sheets near the screen first and the rest in 8 ms pieces,
+with the full-height scroll bar from the first frame and `_whole()` on a
+jump past the laid area. `DetailsView.qml`, `DetailsRow.qml`,
+`DetailsModel.qml`, `FileDrag.qml`, `Paper.qml`, `PreviewPane.qml` and
+`BesidePane.qml` draw and look up rows in turns, and `selection.js`,
+`beside.js`, `conflict.js` and `drop.js` replace slow Qt maps and sets with
+plain tables while preserving answers and order. `files.js` adds `Files.same`
+with Node coverage. `tests/BigFolder.qml` and `tests/big-folder.sh` are new;
+`tests/Tabs.qml` gains the same-listing and twin-tab checks with a picture
+fixture in `tests/tabs.sh`; `tests/FileGestures.qml` gains the drag-ended
+check when a dragged file leaves the list. The unrelated fork commits
+`db0021f` (drive focus), `cfe92aa` (documents switch), `a7b072c` (gone drive
+keys) and `374bdb0` (slow copy test) were left out, as were the backend copy,
+device and delete commits; `5f267a1` was already ported in Wave 2.
+
+Verification with pinned tools (`/tmp/opencode/wave2-env.sh`) and
+`RYOKU_QS=/nix/store/kjkr0psd1gq20n4n0b24q52d96x2wbap-ryofiles-qs/bin/ryofiles-qs`
+(the wrapper in `wave2-env.sh` points at a runtime where `Lithic.CutClip` is
+internal and fails to load `Spine.qml`): all 44 Node test files passed,
+`git diff --check` and `bash -n tests/big-folder.sh tests/tabs.sh` passed, and
+`tests/big-folder.sh` and `tests/tabs.sh` passed in the default and Material
+dark styles. Related offscreen suites `file-gestures`, `preview-pane`,
+`beside`, `live-refresh`, `conflict`, `drag-selection-actions`, `search`,
+`session` and `navigation` passed. On the real Wayland display in an isolated
+Material dark HOME/config/cache/runtime with disposable fixtures and the
+workspace backend and QML, `BigFolder` passed in 27 s and `Tabs` passed in 8 s.
+A normal isolated window listing 6,000 files also showed select-all, Details
+rows, tab switching, the find bar closing back to the same big folder and End
+jumping to the last tile with no QML errors. Evidence is under
+`/tmp/opencode/wave3-live-handtest/` and `/tmp/opencode/wave3-live-tests.log`.
+No security behavior changed, so `SECURITY.md` was not updated.
+
 ## Current state, 2026-12-28 Wave 2 search port
 
 On branch `port/wave2-search` off `unstable` at `85df655`, the Wave 2 search

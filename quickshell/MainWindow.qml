@@ -200,12 +200,14 @@ DesignScope {
     property var _listingRequests: ({})
     property var _tabListingPending: ({})
     property var _tabListingErrors: ({})
+    // a listing asked of a folder that is shown already, after a search or a tab change
+    property int _quiet: 0
     // the search was run again in place of the listing under it
     property bool _behind: false
     // The folder is read again after the find bar has closed only when its listing
     // may be old, and late: the walk through a big one holds up frames.
     function _readIfBehind() { if (window._behind || window.watchedPath !== window.currentPath) reread.restart(); }
-    Timer { id: reread; interval: 500; onTriggered: window.refreshListing() }
+    Timer { id: reread; interval: 500; onTriggered: window._quiet = window.refreshListing() }
     property bool _noticeFromListing: false
     // A listing lost to a backend exit is not a folder error: remember the
     // request so recovery can reissue only that current read.
@@ -330,11 +332,11 @@ DesignScope {
     property var arrival: null
     // the folder that is selected because the reader came out of it
     property string cameFrom: ""
-    readonly property var highlighted: selectionBox.dragging ? selectionBox.preview : new Set(Selection.toArray(window.selectedPaths))
+    readonly property var highlighted: selectionBox.dragging ? selectionBox.preview : Selection.among(window.selectedPaths)
     // cut files fade until they are pasted
-    readonly property var cutPaths: new Set(window.clipboard && window.clipboard.mode === "cut" ? window.clipboard.paths : [])
+    readonly property var cutPaths: Selection.among(window.clipboard && window.clipboard.mode === "cut" ? window.clipboard.paths : [])
     // and so do those that are the same in both folders while they are compared
-    readonly property var fadedPaths: besidePane.verdict ? new Set(besidePane.verdict.same) : window.cutPaths
+    readonly property var fadedPaths: besidePane.verdict ? Selection.among(besidePane.verdict.same) : window.cutPaths
     readonly property string selectedPath: window.selectedPaths.length
         ? window.selectedPaths[window.selectedPaths.length - 1] : ""
     readonly property var selectedEntry: {
@@ -410,7 +412,7 @@ DesignScope {
         if (Reader.mayRead(entry.kind)) textPane.show(entry);
         else textPane.clear();
     }
-    onSelectedEntryChanged: window._follow()
+    onSelectedEntryChanged: { window._follow(); window.tellPane(); }
 
     readonly property var openFolder: {
         if (!window.panelShown || window.selectedPaths.length || window.showsResults) return null;
@@ -420,6 +422,36 @@ DesignScope {
         const counts = {};
         for (const file of window._orderedFiles) counts[file.kind] = (counts[file.kind] || 0) + 1;
         return counts;
+    }
+    onOpenFolderChanged: window.tellPane()
+    // The panel is told of the folder, the choice in it and the picked files in one
+    // word, in the order that never leaves it without a picture to draw. A landing
+    // holds the word until it is through, so the panel is dressed once.
+    property bool paneHeld: false
+    function tellPane() {
+        if (!window.panelShown || window.paneHeld) return;
+        previewPane.entry = window.selectedEntry;
+        previewPane.stat = window.selectedStats;
+        previewPane.total = window.selectedTotal;
+        previewPane.selectedCount = window.selectedPaths.length;
+        previewPane.path = window.selectedPath;
+        const paths = Selection.toArray(window.selectedPaths);
+        const marks = paths.length > 1
+            ? paths.slice(0, 3).map(window.findEntry).filter(entry => entry) : [];
+        const held = previewPane.chosen;
+        if (held.length !== marks.length || marks.some((entry, at) => held[at] !== entry)) previewPane.chosen = marks;
+        previewPane.place = window.openFolder;
+    }
+    onPanelShownChanged: window.tellPane()
+    onSelectedPathChanged: window.tellPane()
+    onSelectedStatsChanged: window.tellPane()
+    onSelectedFolderSizeChanged: window.tellPane()
+    onSelectedTotalChanged: window.tellPane()
+    // A landing is told in the frame after it: the files, the choice and the way
+    // stand together by then, so the panel is dressed once for the whole folder.
+    FrameAnimation {
+        id: paneTurn
+        onTriggered: { paneTurn.running = false; window.paneHeld = false; window.tellPane(); }
     }
     property int previewRefresh: 0
     property string selectionAnchor: ""
@@ -522,6 +554,7 @@ DesignScope {
         if (fileDrag.active) fileDrag.cancel();
         window.refreshSelectedStats();
         window._noteLeftOff();
+        window.tellPane();
     }
 
     readonly property string statusText: {
@@ -1436,6 +1469,10 @@ DesignScope {
     }
 
     function _loadTab(tab, destination = "") {
+        // longer turns: a tab has no motion that a long one would hold up
+        window._heldLanding(tab.path !== window.currentPath, () => window._openTab(tab, destination), 9);
+    }
+    function _openTab(tab, destination = "") {
         if (tab.path !== window.currentPath) window._invalidateWatch(true);
         if (tab.id !== window.activeTabId && window._noticeFromListing) {
             window._tabListingErrors[window.activeTabId] = window.notice;
@@ -1453,6 +1490,8 @@ DesignScope {
         const recovered = !!tab.unavailable && (!!destination || Devices.deviceCoversPath(window.devices, tab.path));
         const isUnavailable = !!tab.unavailable && !recovered;
         window.activeTabUnavailable = isUnavailable;
+        // two tabs on one folder have one list between them: the change to it tells nobody
+        const twin = window.files === tab.files;
         window.files = isUnavailable ? [] : (tab.files || []);
         window.trashListingReady = false;
         window.listingUnsupportedNames = isUnavailable ? 0 : (tab.listingUnsupportedNames || 0);
@@ -1471,6 +1510,8 @@ DesignScope {
         // does not see the previous tab's results against the new selection.
         window.selectedPaths = isUnavailable ? [] : Selection.toArray(tab.selectedPaths);
         window.selectionAnchor = isUnavailable ? "" : (tab.selectionAnchor || "");
+        // the arrows go on from this tab's choice, not from the other's
+        window.cursorPath = window.selectedPaths.length === 1 ? window.selectedPaths[0] : window.selectionAnchor;
         window._switchingTab = false;
         stage.land();
         if (!window.searchBarOpen && findBar.searchField.activeFocus)
@@ -1493,10 +1534,13 @@ DesignScope {
         } else if (listingError) {
             window._showListingError(listingError);
         }
-        if (destination && destination !== tab.path)
+        window._quiet = 0;
+        if (destination && destination !== tab.path) {
             window._requestListing(destination, tab.id, { kind: "initial" });
-        else
-            window._requestListing(tab.path, tab.id, null, !recovered && !!listingError);
+        } else {
+            window._quiet = window._requestListing(tab.path, tab.id, null, !recovered && !!listingError);
+            if (twin) window._quiet = 0;
+        }
         if (window._restoreSearchPending[tab.id]) {
             delete window._restoreSearchPending[tab.id];
             if (tab.path !== Protocol.trashLocation
@@ -1567,7 +1611,9 @@ DesignScope {
         delete window._restoreSearchPending[id];
         if (wasActive && window._noticeFromListing) window.setNotice("", false);
         const remaining = window.tabs.filter(tab => tab.id !== id);
+        const gone = window.tabs[index].files;
         window.tabs = remaining;
+        if (!remaining.some(tab => tab.files === gone)) Details.forget(gone);
         if (!wasActive) return;
         window._loadTab(remaining[Math.min(index, remaining.length - 1)]);
     }
@@ -1594,6 +1640,8 @@ DesignScope {
         const files = window.filteredFiles;
         const atTop = !window.detailsView && stage.board.contentY < 4;
         const held = window.detailsView ? "" : stage.board.held;
+        // the rows of the details come in turns, as with another tab
+        if (columns === Config.detailsLayout) fileDetails.land(9);
         Config.chooseLayout(columns);
         // another order can move the file that was on top; keep it in sight,
         // and the chosen one before that
@@ -3908,7 +3956,34 @@ DesignScope {
     }
 
     Timer { id: patience; property var over: null; interval: 150; onTriggered: over() }
-    function _showListing(id, path, entries, unsupportedNames) {
+    // one more thing that is waited for: a frame, to land a big folder whole
+    FrameAnimation {
+        id: later
+        property var go: null
+        onTriggered: { later.running = false; later.go(); }
+    }
+    // another: the sheet shows another folder, whose rows come in turns
+    function _heldLanding(another, land, turn) {
+        window.paneHeld = true;
+        if (another && window.detailsView) fileDetails.land(turn);
+        try { land(); }
+        finally {
+            paneTurn.running = false;
+            paneTurn.running = true;
+        }
+    }
+    // nobody asks for the order of a list that went
+    function _replaceFiles(files) {
+        Details.forget(window.files);
+        window.files = files;
+    }
+    function _showListing(id, path, entries, unsupportedNames, prepared) {
+        window._heldLanding(window._listingOwners[id] === window.activeTabId && path !== window.currentPath
+                && !!window._tabListingPending[window.activeTabId]
+                && window._tabListingPending[window.activeTabId].id === id,
+            () => window._listed(id, path, entries, unsupportedNames, prepared));
+    }
+    function _listed(id, path, entries, unsupportedNames, prepared) {
         const pending = window._takeListing(id);
         if (!pending) return;
         const ownerId = pending.tabId;
@@ -3916,7 +3991,7 @@ DesignScope {
         if (!tab) return;
         const samePlace = tab.path === path;
         const visited = window.historyForListing(tab, path, pending.navigation);
-        const decorated = Files.decorate(entries);
+        const decorated = prepared || Files.decorate(entries);
         if (!samePlace) delete window._restoreSearchPending[ownerId];
         if (ownerId !== window.activeTabId) {
             const updated = Object.assign({}, tab, visited, {
@@ -3974,7 +4049,9 @@ DesignScope {
             window.clearSelection();
         }
         window.unread = false;
-        window.files = decorated;
+        // a folder that says what it said before is not laid out anew
+        const kept = id === window._quiet && samePlace && Files.same(window.files, decorated);
+        if (!kept) window._replaceFiles(decorated);
         window.currentPath = path;
         window.listingUnsupportedNames = unsupportedNames || 0;
         window.activeTabUnavailable = false;
@@ -4009,7 +4086,7 @@ DesignScope {
             if (arrival.look && found.length) window.lookAt(found[0].path);
             if (arrival.filters) window.runSearch(arrival.query || "", arrival.filters, false);
         }
-        stage.land();
+        if (!kept) stage.land();
         if (window.askedPath) {
             const asked = window.askedPath;
             window.askedPath = "";
@@ -4068,6 +4145,13 @@ DesignScope {
             // A slow disk is not waited for.
             // In another order than by name the first may be any of them.
             const here = ownerId === window.activeTabId, again = window.currentPath === path;
+            // a big new folder is made ready in this tick and drawn in the next frame
+            let prepared = null;
+            if (here && !again && entries.length > 500) {
+                prepared = Files.decorate(entries);
+                if (!window.daysView && Config.sortKey === "name") Details.nameOrder(FileSearch.matches(prepared, "", window.showHidden), prepared,
+                    window.showHidden, window.sortAscending);
+            }
             const most = Backend.shapesBatch * (window.daysView || Config.sortKey !== "name" || !window.sortAscending ? 8 : 1);
             const unknown = !here || again || window.detailsView ? []
                 : entries.filter(entry => entry.kind === "image" && !Backend.shapes[entry.path]).slice(0, most).map(entry => entry.path);
@@ -4078,7 +4162,7 @@ DesignScope {
                 shown = true;
                 if (window._listingOwners[id] === undefined) return;
                 if (here) fileDetails.ahead = facts;
-                window._showListing(id, path, entries, unsupportedNames);
+                window._showListing(id, path, entries, unsupportedNames, prepared);
             };
             const come = () => { if (--left === 0) show(); };
             for (const paths of Details.batches(unknown, Backend.shapesBatch, Infinity)) {
@@ -4091,6 +4175,11 @@ DesignScope {
                     left++;
                     Backend.stat(paths, rows => { for (const row of rows) if (row) facts[row.path] = row; come(); }, come);
                 }
+            if (prepared) {
+                left++;
+                later.go = come;
+                later.running = true;
+            }
             come();
             if (shown) return;
             patience.over = show;
@@ -4941,11 +5030,12 @@ DesignScope {
     readonly property var filteredFiles: window.showsResults
         ? window.searchResults
         : window.folderFiles
-    // the folder's own list and order outlive a search, so the way back is the
-    // very array that stood here before, not one sorted anew
+    // it outlives a search, so the way back finds the order it had (nameOrder)
     readonly property var folderFiles: FileSearch.matches(window.files, "", window.showHidden)
-    readonly property var folderOrdered: Details.nameOrder(window.folderFiles, window.files,
-        window.showHidden, window.sortAscending)
+    // The details list by name shows this very array, which was worked out in the
+    // tick of the reply, so the frame that lands the folder sorts nothing.
+    readonly property var detailsOrder: window.daysView || window.showsResults || Config.sortKey !== "name"
+        ? null : Details.nameOrder(window.folderFiles, window.files, window.showHidden, window.sortAscending)
     onFilteredFilesChanged: {
         const selected = Selection.toArray(window.selectedPaths);
         const kept = Selection.visibleOnly(selected, window.filteredFiles.map(entry => entry.path));
@@ -4966,7 +5056,7 @@ DesignScope {
             && window.recentDate && window.recentDate !== "any" ? window.filteredFiles
         : window.detailsView || Config.sortKey !== "name" ? fileDetails.ordered
         : window.showsResults ? Details.sort(window.filteredFiles, "name", window.sortAscending, null)
-        : window.folderOrdered
+        : Details.nameOrder(window.folderFiles, window.files, window.showHidden, window.sortAscending)
 
     implicitWidth: 820
     implicitHeight: 560
@@ -5324,7 +5414,9 @@ DesignScope {
                     height: parent.height
                     visible: window.detailsView
                     opacity: stage.head
-                    entries: window.detailsView || window.daysView || Config.currentLayout === Config.listLayout || Config.sortKey !== "name" ? window.filteredFiles : []
+                    entries: window.detailsView && window.detailsOrder !== null ? window.detailsOrder
+                        : window.detailsView || window.daysView || Config.currentLayout === Config.listLayout || Config.sortKey !== "name" ? window.filteredFiles : []
+                    named: window.detailsView && window.detailsOrder !== null
                     // a list shows the facts of its files
                     factsWanted: !window.overview && Config.currentLayout === Config.listLayout
                     factsFrom: stage.board.firstIndex
@@ -5583,19 +5675,8 @@ DesignScope {
                 wideSize: Math.max(1024, Math.min(Backend.viewMost, Math.ceil(window.drawerWidth * Backend.pixelRatio / 512) * 512))
                 // it keeps what it showed while it slides away, and a hidden one
                 // decodes and reads nothing
-                Binding { target: previewPane; when: window.panelShown; restoreMode: Binding.RestoreNone; property: "entry"; value: window.selectedEntry }
-                Binding { target: previewPane; when: window.panelShown; restoreMode: Binding.RestoreNone; property: "stat"; value: window.selectedStats }
-                Binding { target: previewPane; when: window.panelShown; restoreMode: Binding.RestoreNone; property: "total"; value: window.selectedTotal }
-                Binding { target: previewPane; when: window.panelShown; restoreMode: Binding.RestoreNone; property: "selectedCount"; value: window.selectedPaths.length }
-                Binding { target: previewPane; when: window.panelShown; restoreMode: Binding.RestoreNone; property: "path"; value: window.selectedPath }
-                Binding {
-                    target: previewPane; when: window.panelShown; restoreMode: Binding.RestoreNone; property: "chosen"
-                    value: Selection.toArray(window.selectedPaths).length > 1
-                        ? Selection.toArray(window.selectedPaths).slice(0, 3).map(window.findEntry).filter(entry => entry) : []
-                }
                 refreshTick: window.previewRefresh
                 atTrash: window.atTrash
-                place: window.openFolder
                 canCreate: window.canCreate
                 onActed: kind => {
                     if (kind === "open") window.activateEntry(window.selectedPath, true);

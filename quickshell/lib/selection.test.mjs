@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
-const { toArray, toggle, range, pick, all, visibleOnly, inBox, step, typed } = require("./selection.js");
+const { toArray, toggle, range, pick, all, among, visibleOnly, inBox, step, typed } = require("./selection.js");
 
 function arrayLike(items) {
     const value = { length: items.length };
@@ -30,6 +30,10 @@ assert.deepEqual(visibleOnly(["x", "y"], visible), []);
 assert.deepEqual(visibleOnly(["c", "a"], visible), ["c", "a"], "keeps selection order");
 assert.deepEqual(visibleOnly(null, visible), []);
 assert.deepEqual(visibleOnly(["a"], null), []);
+const some = among(["b", "a", "b", "__proto__"]);
+assert.deepEqual([some.size, some.has("a"), some.has("c"), some.has("__proto__"), some.has("constructor")], [3, true, false, true, false]);
+assert.equal(among(["a"]).values().next().value, "a");
+assert.equal(among([]).size, 0);
 // Inherited object keys are not paths on screen.
 assert.deepEqual(visibleOnly(["constructor", "__proto__"], visible), []);
 
@@ -58,17 +62,19 @@ const areas = new Map([
 const start = { x: 1, y: 70 };
 const end = { x: 60, y: 25 };
 const original = ["b", "c"];
-assert.deepEqual([...inBox(areas, start, end, original)], ["a", "b"]);
-assert.deepEqual([...inBox(areas, end, start, original)], ["a", "b"]);
-assert.deepEqual([...inBox(areas, start, { x: 65, y: 50 }, original)], ["b"]);
-assert.deepEqual([...inBox(areas, start, { x: 42, y: 45 }, original)], []);
-assert.deepEqual([...inBox(areas, start, end, original, true)], ["c", "a"]);
-assert.deepEqual([...inBox(areas, start, end, original, false, true)], ["b", "c", "a"]);
-assert.deepEqual([...inBox(areas, start, { x: 3, y: 20 }, original, true)], original);
+assert.deepEqual([...inBox(areas, start, end, original).values()], ["a", "b"]);
+assert.deepEqual([...inBox(areas, end, start, original).values()], ["a", "b"]);
+assert.deepEqual([...inBox(areas, start, { x: 65, y: 50 }, original).values()], ["b"]);
+assert.deepEqual([...inBox(areas, start, { x: 42, y: 45 }, original).values()], []);
+assert.deepEqual([...inBox(areas, start, end, original, true).values()], ["c", "a"]);
+assert.deepEqual([...inBox(areas, start, end, original, false, true).values()], ["b", "c", "a"]);
+assert.deepEqual([...inBox(areas, start, { x: 3, y: 20 }, original, true).values()], original);
 assert.deepEqual(original, ["b", "c"]);
+const boxed = inBox(areas, start, end, original, true);
+assert.deepEqual([boxed.size, boxed.has("a"), boxed.has("b"), boxed.has("c"), boxed.has("constructor")], [2, true, false, true, false]);
 // A Ctrl drag starts from the array-like selection when it crosses QML.
-assert.deepEqual([...inBox(areas, start, end, arrayLike(original), true)], ["c", "a"]);
-assert.deepEqual([...inBox(areas, start, end, arrayLike(original), false, true)], ["b", "c", "a"]);
+assert.deepEqual([...inBox(areas, start, end, arrayLike(original), true).values()], ["c", "a"]);
+assert.deepEqual([...inBox(areas, start, end, arrayLike(original), false, true).values()], ["b", "c", "a"]);
 
 // eight items in rows of three: 0 1 2 / 3 4 5 / 6 7
 const at = (index, move) => step(8, index, 3, move, 2);
