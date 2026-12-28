@@ -280,6 +280,43 @@ the format stays familiar and auditable.
 
 ## Change log
 
+### 2026-12-28 Phone verification phase and staging cleanup
+
+Phone tree verification now holds one `Verifying` progress phase across an
+entire staged or published tree check. `progress.beginVerifying` uses a
+nested counter so per-file digest checks no longer toggle the phase and make
+the window flicker. Local transfers keep their existing progress behavior.
+
+Failed phone copies clean up only entries recorded by the private staging
+copy. `copyRecord.discard` retries transient stat, unlink, chmod and rmdir
+errors up to three times with short pauses and continues past one failed
+child, so a single GVfs error cannot strand the rest of the hidden stage.
+Identity checks remain in place: a replaced entry is refused with
+`errDiscardChanged` and never deleted, and an unrecorded child still blocks
+directory removal.
+
+Verification:
+
+- `backend/transfer_stage_test.go` covers a missing child, a transient
+  unlink retry, a replaced entry preserved while other tracked children are
+  cleaned, and exactly two steady `verifying` spans for a simulated
+  multi-file phone copy.
+- `(cd backend && go vet ./...)`, focused `go test -count=1` and `-race`
+  transfer, phone and cleanup tests passed. All 44 Node test files passed.
+  The Nix package check with pinned tools passed and built
+  `/nix/store/zw8fxsbdg62mfqs6wd2yvmksipmszfym-ryofiles-0.36.1`.
+- On the connected realme RMX3636 over GVfs MTP, the packaged backend copied
+  a disposable 4-file folder: phase runs were `"" -> verifying -> "" ->
+  verifying -> ""` (two steady spans), all SHA-256 values matched, no hidden
+  stage remained, and the test folder was removed. A throwaway build injected
+  two transient `EAGAIN` failures per cleanup unlink/rmdir; a cancelled
+  12-file copy retried every failed cleanup call, returned `cancelled`,
+  preserved the source and left neither a destination nor a `.ryofiles-*`
+  stage. Both tests used unique disposable folders under `Download`, and
+  the final phone listing matched the pre-test baseline.
+
+Nothing was committed or pushed.
+
 ### 2026-12-28 Release channels
 
 The updater embeds `updater/CHANNEL`. The installed marker must be a

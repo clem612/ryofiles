@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Keep Verifying steady and clean up failed phone copies.** Phone transfers
+  now hold one **Verifying** status for a whole check instead of toggling it
+  for every file. If one created entry cannot be removed, cleanup keeps going
+  and retries transient errors, so a failed copy no longer leaves most of its
+  hidden staging folder behind on the phone.
+
 - **Ryofiles reloads once after an update.** Leaving the Updates panel open
   no longer floods the log with warnings during reload.
 

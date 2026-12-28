@@ -15,6 +15,9 @@ import (
 // Validate both complete trees before publishing and again before removing
 // any source entry. A write to an existing child need not change the parent.
 func (r *copyRecord) verify(ctx context.Context, src int, srcName string, dst int, dstName string, phase transferVerification) error {
+	if r.phone != nil {
+		defer progressOf(ctx).beginVerifying()()
+	}
 	r = r.primary()
 	if err := ctx.Err(); err != nil {
 		return err
@@ -73,6 +76,9 @@ func (r *copyRecord) verify(ctx context.Context, src int, srcName string, dst in
 // Removal has no ReadDir and no RemoveAll. Only names in the finished copy
 // are candidates, rechecked at each step. An added child blocks rmdir.
 func (r *copyRecord) removeCopied(ctx context.Context, src int, srcName string, dst int, dstName string, published func() bool) error {
+	if r.phone != nil {
+		defer progressOf(ctx).beginVerifying()()
+	}
 	r = r.primary()
 	if !r.src.matchesAt(src, srcName) || !r.dst.matchesAt(dst, dstName) || !published() {
 		return unix.ESTALE
