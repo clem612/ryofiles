@@ -1,5 +1,8 @@
 # Stable and unstable releases
 
+For the short decision guide on snapshots, tester bumps and stable releases,
+see [release rules](release-rules.md).
+
 Ryofiles uses one repository. Development and tester builds stay on
 `unstable`. Reserve `main` for reviewed stable releases. The current
 `main` is still the original pre-alpha. Keep it locked and leave

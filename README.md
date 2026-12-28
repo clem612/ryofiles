@@ -203,7 +203,8 @@ the in-app updater stays out of the package manager's way.
 
 For future stable builds, `./scripts/release.sh X.Y.Z --stable` prepares a
 separate review branch. A manual run on `main` creates a draft for review.
-See [release channels](docs/release-channels.md) for migration of older
+See [release rules](docs/release-rules.md) for which release to make, and
+[release channels](docs/release-channels.md) for migration of older
 installs, branch protection, verification and publication.
 
 For maintainers, `./scripts/release.sh 0.36.2` is an example of preparing the
@@ -455,7 +456,7 @@ updater helper does, and the Go backend keeps its no-network rule.
 - `./package.sh --tarball` builds the release archive and checksum under `dist/`
 - `tests/release.sh` tests version bumps against a disposable local Git remote
 - `tests/release-channels.sh` checks target branches, drafts and asset digests with a simulated GitHub CLI
-- `tests/experimental-release.sh` tests fork-style experimental snapshots against a disposable local remote and a stub `gh`
+- `tests/experimental-release.sh` tests experimental snapshots against a disposable local remote and a stub `gh`
 - `tests/app-icon.sh` checks the four folder icons and launcher handling with `jq` in a disposable directory
 - `tests/file-gestures.sh` runs the app offscreen with QtTest and a disposable home
 - `tests/home.sh` covers Home, the way into a folder and back, and the double click
