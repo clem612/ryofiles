@@ -338,6 +338,14 @@ func serve(in io.Reader, out io.Writer, handle func(context.Context, Request) (a
 			})
 			far = progressOf(ctx)
 			return handle(ctx, req)
+		case "search":
+			// what the walk has matched so far, while it still runs
+			ctx = withFound(ctx, func(part SearchResult) {
+				if raw, err := json.Marshal(foundEvent{Event: "found", Request: req.ID, Result: part}); err == nil {
+					writeLine(raw)
+				}
+			})
+			return handle(ctx, req)
 		case "watchDir":
 			return watcher.watch(req.Path)
 		// no path ends it

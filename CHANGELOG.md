@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- **Find reads many folders at once.** Searching used to open one folder,
+  wait, then the next, so a search of a whole home was a long silent wait.
+  Several folders are read together now, and the same names in the same order
+  come faster than before. A spinning disk and a network folder are still read
+  one folder at a time, so opening a folder there does not wait for a search.
+- **Finding words inside files is faster.** Text matching no longer lowercases
+  a whole file first unless it has to, and several workers share a folder. The
+  content size limit and skip notice are unchanged.
+- **A long search says what it has found while it goes on.** It used to show
+  nothing until the whole walk was done, so a search over your files sat on
+  "Searching..." for seconds. The files it has found show on the screen now,
+  and the last answer replaces them.
+- **The folder keeps its order while a search shows.** Emptying or closing the
+  find bar brings back the same list in the same order without sorting it
+  again, and the folder is only read again when its listing may be out of
+  date.
 - **Close the path and drop menus with Escape.** The folded folder list on
   the path strip and the menu that asks Copy Here, Move Here, Link Here or
   Cancel now close when you press Escape.
