@@ -38,7 +38,13 @@ function validateCheckResult(result) {
 function validateInfoResult(result) {
     if (!result || result.install !== "user"
         || typeof result.current !== "string" || result.current === "") return null;
-    return { install: "user", current: result.current };
+    const info = { install: "user", current: result.current };
+    // Older helpers do not identify a channel.
+    if (result.channel !== undefined) {
+        if (result.channel !== "stable" && result.channel !== "unstable") return null;
+        info.channel = result.channel;
+    }
+    return info;
 }
 
 var knownStates = { none: true, staged: true, done: true, failed: true };
@@ -72,6 +78,7 @@ var permanentCodes = {
     not_writable: true,
     no_runtime_dir: true,
     bad_install: true,
+    bad_channel: true,
     helper_missing: true
 };
 

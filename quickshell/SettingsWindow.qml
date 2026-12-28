@@ -448,6 +448,15 @@ FloatingWindow {
         return Config.autoUpdate ? I18n.tr("On") : I18n.tr("Off");
     }
 
+    function updateVersionTitle() {
+        const title = Updater.updateAvailable
+            ? I18n.tr("Update available")
+            : I18n.tr("Version %1").arg(Config.version);
+        if (Updater.releaseChannel === "stable") return I18n.tr("%1 (stable)").arg(title);
+        if (Updater.releaseChannel === "unstable") return I18n.tr("%1 (unstable)").arg(title);
+        return title;
+    }
+
     function updateStatusText() {
         if (Updater.installUnavailable) {
             return settingsWin.updateNoticeFor
@@ -1295,9 +1304,7 @@ FloatingWindow {
                                             width: parent.width
                                             first: true
                                             last: true
-                                            title: Updater.updateAvailable
-                                                ? I18n.tr("Update available")
-                                                : I18n.tr("Version %1").arg(Config.version)
+                                            title: settingsWin.updateVersionTitle()
                                             detail: settingsWin.updateStatusText()
                                             highlighted: settingsWin.highlightRowId === "upd-action"
 

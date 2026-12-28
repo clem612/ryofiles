@@ -29,11 +29,11 @@ trap 'rm -rf -- "$scratch"' EXIT
 src="$scratch/src"
 mkdir -p "$src"
 cp -a --parents nix/{desktop,package}.nix \
-    backend/{*.go,go.mod,go.sum} updater/{*.go,go.mod} quickshell \
+    backend/{*.go,go.mod,go.sum} updater/{*.go,go.mod,CHANNEL} quickshell \
     assets/{icons,ryofiles.png} LICENSE NOTICE VERSION third_party/go/LICENSE \
     ryoku-ryofiles-lock ryofiles.desktop run.sh flake.nix flake.lock "$src"
 
-export NIX_PATH= LC_ALL=C NO_COLOR=1
+export NIX_PATH='' LC_ALL=C NO_COLOR=1
 nx=(nix --extra-experimental-features 'nix-command flakes' --offline
     --option allow-import-from-derivation false --log-format raw)
 export RYOFILES_QML_ROOT="$root"

@@ -48,6 +48,13 @@ if [ ! -x "$stage/bin/ryofiles" ] || [ ! -f "$stage/share/ryofiles/VERSION" ]; t
     echo "The release directory is incomplete; nothing was installed." >&2
     exit 1
 fi
+channel_file="$stage/share/ryofiles/CHANNEL"
+if [[ ! -f "$channel_file" || -L "$channel_file" ]] ||
+    { ! cmp -s "$channel_file" <(printf 'unstable\n') && ! cmp -s "$channel_file" <(printf 'stable\n'); }; then
+    echo "The release channel is missing or invalid. Nothing was installed." >&2
+    exit 1
+fi
+channel=$(cat "$channel_file")
 for asset in "$stage"/share/icons/hicolor/256x256/apps/ryofiles.png \
              "$stage"/share/icons/hicolor/scalable/apps/ryofiles-ink-{lithic,material,adwaita,fluent}.svg \
              "$stage"/share/ryofiles/icons/{install.sh,ryofiles-icon,ryofiles-icon.path,ryofiles-icon.service}; do
@@ -107,7 +114,7 @@ if command -v update-desktop-database >/dev/null 2>&1; then
     update-desktop-database "$apps" >/dev/null 2>&1 || true
 fi
 
-echo "Installed Ryofiles $version in $target."
+echo "Installed Ryofiles $version ($channel) in $target."
 echo "Open your app menu and search for Ryofiles."
 case ":$PATH:" in
     *":$bindir:"*) ;;

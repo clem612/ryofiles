@@ -37,6 +37,9 @@ type fixture struct {
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
+	originalChannel := channelFile
+	t.Cleanup(func() { channelFile = originalChannel })
+	channelFile = "unstable\n"
 	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
 	// A real tarball install sits inside the user's data directory; the
 	// fixture must too, or the per-user tree guard refuses it.
@@ -72,6 +75,14 @@ func newFixture(t *testing.T) *fixture {
 
 func (f *fixture) serve(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
+	case "/releases/latest":
+		if len(f.releases) == 0 {
+			http.NotFound(w, r)
+			return
+		}
+		if err := json.NewEncoder(w).Encode(f.releases[0]); err != nil {
+			f.t.Errorf("write latest release: %v", err)
+		}
 	case "/releases":
 		if err := json.NewEncoder(w).Encode(f.releases); err != nil {
 			f.t.Errorf("write releases: %v", err)
@@ -91,8 +102,9 @@ func (f *fixture) serve(w http.ResponseWriter, r *http.Request) {
 }
 
 func (f *fixture) releaseFor(version string) *releaseInfo {
+	draft, pre := false, channelName() == "unstable"
 	return &releaseInfo{
-		Tag: "v" + version,
+		Tag: "v" + version, Draft: &draft, Prerelease: &pre,
 		Assets: []releaseAsset{
 			{Name: tarballName(version), Size: int64(len(f.tarball)), URL: f.server.URL + "/asset/archive"},
 			{Name: tarballName(version) + ".sha256", Size: 200, URL: f.server.URL + "/asset/sha"},
@@ -115,8 +127,8 @@ func (f *fixture) add(version string, prerelease, draft bool) {
 	f.tarball = buildTarball(f.t, version, nil)
 	f.sumBody = nil
 	release := f.releaseFor(version)
-	release.Prerelease = prerelease
-	release.Draft = draft
+	release.Prerelease = &prerelease
+	release.Draft = &draft
 	f.releases = append(f.releases, release)
 }
 
@@ -134,6 +146,7 @@ func writeInstallTree(t *testing.T, root, version string) {
 		filepath.Join(appDir, "quickshell", "shell.qml"):     "// old shell\n",
 		filepath.Join(appDir, "backend", "ryofiles-backend"): "old backend\n",
 		filepath.Join(appDir, "updater", "ryofiles-updater"): "old updater\n",
+		filepath.Join(appDir, "CHANNEL"):                     channelFile,
 		filepath.Join(appDir, versionFile):                   version + "\n",
 	}
 	for rel, content := range files {
@@ -155,6 +168,7 @@ func buildTarball(t *testing.T, version string, extra map[string]string) []byte 
 	t.Helper()
 	files := map[string]string{
 		"bin/ryofiles":                                       "#!/bin/sh\nnew launcher\n",
+		filepath.Join(appDir, "CHANNEL"):                     channelFile,
 		filepath.Join(appDir, versionFile):                   version + "\n",
 		filepath.Join(appDir, "quickshell", "shell.qml"):     "// new shell\n",
 		filepath.Join(appDir, "backend", "ryofiles-backend"): "new backend\n",
@@ -246,9 +260,7 @@ func TestCheckSeesNewerRelease(t *testing.T) {
 	}
 }
 
-// Every 0.x release is published as a GitHub pre-release, and /releases/latest
-// would hide all of them. The list is the channel, so a pre-release must be
-// picked exactly like a normal one.
+// Only numeric pre-releases can advance an unstable install.
 func TestCheckUsesNewestPrerelease(t *testing.T) {
 	f := newFixture(t)
 	f.publish("0.14.0")

@@ -222,6 +222,7 @@ buildGoModule {
     install -Dm755 ${updater}/bin/ryofiles-updater \
       $share/updater/ryofiles-updater
     install -Dm644 ../VERSION $share/VERSION
+    install -Dm644 ../updater/CHANNEL $share/CHANNEL
 
     install -Dm755 ../ryoku-ryofiles-lock $out/libexec/ryoku-ryofiles-lock
     substituteInPlace $out/libexec/ryoku-ryofiles-lock \

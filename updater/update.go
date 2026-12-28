@@ -40,11 +40,9 @@ func inspect(ctx context.Context) (*updateInfo, *failure) {
 	if !ok {
 		return nil, &failure{codeBadRelease, "release tag is not a version"}
 	}
-	// Pre-releases are the channel while the app is 0.x, so only a draft is
-	// refused. fetchLatest already filters both, but a future caller must not
-	// install a draft by accident.
-	if release.Draft {
-		return nil, &failure{codeBadRelease, "release is a draft"}
+	// Keep the apply gate independent of release discovery.
+	if !release.inChannel() {
+		return nil, &failure{codeWrongChannel, errWrongChannel.Error()}
 	}
 	remote, _ := parseVersion(remoteText)
 	if !remote.newerThan(current) {
@@ -161,6 +159,9 @@ func installRelease(info *updateInfo, stage string) *failure {
 		return &failure{codeUnpack, "release directory is named for another version"}
 	}
 	if err := swapInstall(info.root, filepath.Join(stage, top), info.remote); err != nil {
+		if err == errWrongChannel {
+			return &failure{codeWrongChannel, err.Error()}
+		}
 		return &failure{codeInstallFailed, err.Error()}
 	}
 	return nil

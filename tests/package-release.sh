@@ -29,6 +29,11 @@ reject() {
     fi
 }
 
+cp updater/CHANNEL "$work/channel"
+printf 'preview\n' > updater/CHANNEL
+reject --tarball
+cp "$work/channel" updater/CHANNEL
+
 ln -s "$work" dist
 reject
 reject --tarball
@@ -44,6 +49,7 @@ rm "$work/pkg/usr"
 
 ./package.sh
 system="dist/$name/usr"
+cmp updater/CHANNEL "$system/share/ryofiles/CHANNEL"
 grep -Fxq 'export RYOFILES_AUTOUPDATE=0' "$system/bin/ryofiles"
 for tool in backend updater; do
     elf="$system/share/ryofiles/$tool/ryofiles-$tool"
@@ -58,13 +64,21 @@ test -x "$work/pkg/opt/ryofiles/bin/ryofiles"
 
 # The local tarball sees working-copy edits. The release must use the commit.
 echo dirty > quickshell/release-fixture
+if grep -qx unstable updater/CHANNEL; then
+    printf 'stable\n' > updater/CHANNEL
+else
+    printf 'unstable\n' > updater/CHANNEL
+fi
 ./package.sh --tarball
+tar -xOzf "dist/$binary" "$name/share/ryofiles/CHANNEL" | cmp updater/CHANNEL -
 test "$(tar -xOzf "dist/$binary" "$name/share/ryofiles/quickshell/release-fixture")" = dirty
 packaging/build-release.sh "$revision"
 (cd dist && sha256sum --check --strict ./*.sha256)
 source_archive="dist/$name-source.tar.gz"
 test "$(tar -xOzf "$source_archive" "$name/REVISION")" = "$revision"
 test "$(tar -xOzf "$source_archive" "$name/SOURCE_DATE_EPOCH")" = "$(git show -s --format=%ct HEAD)"
+tar -xOzf "$source_archive" "$name/updater/CHANNEL" | cmp "$work/channel" -
+tar -xOzf "dist/$binary" "$name/share/ryofiles/CHANNEL" | cmp "$work/channel" -
 tar -tzf "$source_archive" > "$work/members"
 grep -Fxq "$name/backend/vendor/modules.txt" "$work/members"
 for module in image sys; do

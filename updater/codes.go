@@ -14,6 +14,8 @@ const (
 	codeNotWritable   = "not_writable"
 	codeNoRuntimeDir  = "no_runtime_dir"
 	codeBadInstall    = "bad_install"
+	codeBadChannel    = "bad_channel"
+	codeWrongChannel  = "wrong_channel"
 	codeNetwork       = "network"
 	codeBadRelease    = "bad_release"
 	codeChecksum      = "checksum"

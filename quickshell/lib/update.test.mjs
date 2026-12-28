@@ -42,6 +42,12 @@ check("validates local install info results", () => {
     assert.equal(validateInfoResult({ install: "user", current: "" }), null);
     assert.equal(validateInfoResult({ install: "user" }), null);
     assert.equal(validateInfoResult(null), null);
+    for (const channel of ["stable", "unstable"]) {
+        const info = { install: "user", current: "2.0.0", channel };
+        assert.deepEqual(validateInfoResult(info), info);
+    }
+    for (const channel of [null, "beta", "", false, "Stable"])
+        assert.equal(validateInfoResult({ install: "user", current: "2.0.0", channel }), null);
 });
 
 check("validates status states and defaults", () => {
@@ -58,6 +64,8 @@ check("classifies permanent codes", () => {
     assert.equal(isPermanent("not_writable"), true);
     assert.equal(isPermanent("system_install"), true);
     assert.equal(isPermanent("helper_missing"), true);
+    assert.equal(isPermanent("bad_channel"), true);
+    assert.equal(isPermanent("wrong_channel"), false);
     assert.equal(isPermanent("network"), false);
     assert.equal(isPermanent("checksum"), false);
     assert.equal(isPermanent(""), false);

@@ -280,6 +280,73 @@ the format stays familiar and auditable.
 
 ## Change log
 
+### 2026-12-28 Release channels
+
+The updater embeds `updater/CHANNEL`. The installed marker must be a
+bounded regular file matching that value before any network check. The
+updater requires explicit draft and prerelease flags, rejects snapshots
+and downgrades, and validates the staged channel before rename. It
+rechecks the installed version and marker before discarding the old tree.
+The backend remains offline. A local marker error stops polling. A wrong
+download stays out of the install. Legacy 0.36.0 and 0.36.1 clients still
+consider both kinds of numeric release. See the
+[transition checklist](docs/release-channels.md).
+
+The workflow checks the channel against the PR base or release event.
+Only a version change on unstable may publish a prerelease. A manually
+confirmed main version creates a stable draft. A failed release lookup
+stops the job. Retrying a partial prerelease draft requires the same
+commit and channel, preserves existing files and uploads only missing
+ones. The local source revision, package version, markers and checksums
+are checked before upload. All four reported GitHub asset digests must
+match before the job can publish a prerelease. The release account
+remains trusted. Checksums do not authenticate a publisher.
+
+Checks on the prepared code:
+
+- `(cd updater && go test -count=1 ./... && go test -race -count=1 ./... && go vet ./...)`
+  passed, including wrong-channel refusal, bad checksums and rollback.
+- `(cd backend && go vet ./...)` and
+  `(cd backend && go test -count=1 -ldflags "$RYOFILES_TEST_LDFLAGS" -json ./...)`
+  passed with pinned tools, umask 022 and an empty test mount at /mnt.
+  The suite passed 743 top-level tests including `TestSandboxIsolation`.
+  `TestSmallerPDF` passed separately with Ghostscript and its sandbox
+  closure. `TestSandboxStoreBindsEmptyWithoutClosure` passed separately
+  without the Nix closure.
+- `node --test quickshell/lib/*.test.mjs` passed all 44 files.
+  `bash tests/update-install-type.sh` passed all five cases in each
+  design and mode, including older helper and package-managed behavior.
+  `tests/launch.sh`, `tests/app-icon.sh`, `tests/file-open-with.sh` and
+  `tests/file-creation.sh` passed.
+- `tests/release.sh`, `tests/release-channels.sh`,
+  `tests/experimental-release.sh`, `tests/package-release.sh`,
+  `tests/nix-desktop.sh`, `nix/build-desktop.sh` in a disposable copy,
+  ShellCheck and `actionlint .github/workflows/release.yml` passed.
+  The Nix guard initially stopped after store cleanup. Restoring the
+  cached inputs and test helpers allowed the guarded build to complete.
+- Local release servers exercised both built archives, the original
+  v0.36.1 updater and a rejected checksum. The files installed by the
+  three successful paths matched the corresponding disposable installs.
+  No GitHub draft or release was created. The first real publication and
+  public upgrade through the UI remain pending.
+
+The OB-044 and OB-045 follow-up changes the restart and panel lifetime only.
+`MainWindow` skips a restart for an empty or already running target, and a
+failed reload can start one idle recovery helper restart. The secondary
+Updates/Settings window now loads through a Qt `Loader` that clears its
+context before deferred destruction, and retains requests made during
+compilation. No network, sandbox, decoder, path or protocol rule changed.
+Live Wayland upgrades on disposable private feeds reloaded once for both
+stable and unstable, kept both saved tabs and the active folder, matched
+all 217 installed files, and logged zero undefined binding or panel
+warnings. Interrupted, corrupt and wrong-channel downloads left the tree
+unchanged. The forced failed-reload case recovered once while the window
+browsed a new folder. All 16 style/mode update-panel runs and all 44
+JavaScript test files passed. The rebuilt package is
+`/nix/store/9q6843pz734pnynqrjs3vhc7qf620qrw-ryofiles-0.36.1`. The
+remaining clipboard ownership limit is recorded with OB-044 in `FIXES.md`.
+Evidence is under `/tmp/opencode/ryofiles-channels.DGvdSJ/fixes.3z8ekQ/`.
+
 ### 2026-12-27, Open with a chosen installed app
 
 The file context menu can now hand one local file to an installed desktop app

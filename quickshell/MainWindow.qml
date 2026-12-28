@@ -4244,17 +4244,21 @@ DesignScope {
         }
         function onSettled(state, code, to) {
             if (state === "done") {
-                // The swapped tree may carry a new backend, and the shell has
-                // to reload to run the new QML. Bounce the backend first so
-                // even a failed reload leaves the new binary in charge.
-                Backend.restart();
+                // OB-044: the file watcher may have loaded the target before its receipt arrived.
+                if (to !== "" && to !== Config.version)
+                    Updater.reload();
                 window.setNotice(to !== ""
                     ? I18n.tr("Updated to %1").arg(to)
                     : I18n.tr("Already up to date"), false);
-                Updater.reload();
                 return;
             }
             window.setNotice(window.updateNotice(code), true);
+        }
+        function onUpdateReloadFailed() {
+            // Only a failed reload leaves this window with the previous helper.
+            if (!window.updateBusy)
+                Backend.restart();
+            window.setNotice(I18n.tr("The update installed, but the window could not reload. Reopen Ryofiles."), true);
         }
         function onUnavailable(code) {
             console.warn("ryofiles auto-update unavailable:", code);
@@ -4277,6 +4281,8 @@ DesignScope {
         if (code === "system_install") return I18n.tr("This copy belongs to the system or another account. Update it through your package manager or reinstall from the release tarball");
         if (code === "not_writable") return I18n.tr("Update failed: the install folder is not writable by your account");
         if (code === "no_runtime_dir") return I18n.tr("The update helper has no runtime directory to report through");
+        if (code === "bad_channel") return I18n.tr("The installed release channel is missing or invalid. Reinstall the Ryofiles tarball");
+        if (code === "wrong_channel") return I18n.tr("Update stopped because the download does not match your release channel. Nothing was changed");
         if (code === "bad_install") return I18n.tr("Update failed: this install is incomplete. Reinstall from the release tarball");
         if (code === "helper_missing") return I18n.tr("The update helper is missing. Reinstall from the release tarball");
         if (code === "network") return I18n.tr("Could not reach GitHub for Ryofiles updates");
@@ -6504,12 +6510,23 @@ DesignScope {
     function warmSettings() {
         if (!window._settings) window._settings = Qt.createComponent("SettingsWindow.qml", Component.Asynchronous);
     }
-    LazyLoader {
+    // OB-045: Qt's Loader clears the panel's bindings before its QML context goes away.
+    Loader {
         id: settingsLoader
-        component: window._settings && window._settings.status === Component.Ready ? window._settings : null
-        onComponentChanged: if (component) loading = true
-        // a function, which a Binding would not carry
-        onItemChanged: if (item) item.updateNoticeFor = window.updateNotice
+        property int requestedTab: -1
+        asynchronous: requestedTab < 0
+        sourceComponent: window._settings
+        onLoaded: {
+            item.updateNoticeFor = window.updateNotice;
+            if (requestedTab >= 0) {
+                item.openTab(requestedTab);
+                requestedTab = -1;
+            }
+        }
+        onStatusChanged: if (status === Loader.Error && requestedTab >= 0) {
+            requestedTab = -1;
+            window.setNotice(I18n.tr("Ryofiles could not load the Settings window"), true);
+        }
     }
     readonly property var settingsWindow: settingsLoader.item
     Binding { target: window.settingsWindow; property: "selectedPath"; value: window.selectedPath }
@@ -6521,9 +6538,13 @@ DesignScope {
         function onApplyUpdateRequested() { window.acceptUpdate(); }
     }
     function openSettings(tab) {
-        // asked for by its key: there is no menu to wait behind
-        if (!settingsLoader.component) window._settings = Qt.createComponent("SettingsWindow.qml");
-        settingsLoader.active = true;
-        settingsLoader.item.openTab(tab);
+        if (settingsLoader.item) {
+            settingsLoader.item.openTab(tab);
+            return;
+        }
+        // A shortcut can arrive while the menu is still compiling the component.
+        settingsLoader.requestedTab = tab;
+        if (!window._settings || settingsLoader.status === Loader.Error)
+            window._settings = Qt.createComponent("SettingsWindow.qml");
     }
 }

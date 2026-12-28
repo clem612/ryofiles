@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Ryofiles reloads once after an update.** Leaving the Updates panel open
+  no longer floods the log with warnings during reload.
+
+- **Tarball updates stay on their release channel.** The version row shows
+  stable or unstable. Stable builds skip prereleases and tester builds stay
+  on prereleases. Ryofiles checks the channel before replacing an install.
+  The first stable release still needs review and publication.
+
 - **Choose an app for one file or make it the default for that file type.**
   Right-click a file and choose **Open with** to see matching apps, with the
   default first. **Other Apps...** opens a searchable picker. Music-only apps
