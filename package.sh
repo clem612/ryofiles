@@ -13,7 +13,7 @@
 #
 #   ./package.sh --tarball
 #
-# The tree holds the launcher, lock helper, QML, backend, updater, VERSION,
+# The tree holds the launcher, lock helper, QML, backend, updater, VERSION, CHANNEL,
 # desktop entry, icon and license. The target machine needs no Go or Node
 # toolchain.
 set -euo pipefail
@@ -54,6 +54,13 @@ fi
 version="$(tr -d '[:space:]' < "$here/VERSION")"
 if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     echo "VERSION does not hold a MAJOR.MINOR.PATCH version: $version" >&2
+    exit 1
+fi
+
+channel_file="$here/updater/CHANNEL"
+if [[ ! -f "$channel_file" || -L "$channel_file" ]] ||
+    { ! cmp -s "$channel_file" <(printf 'unstable\n') && ! cmp -s "$channel_file" <(printf 'stable\n'); }; then
+    echo "updater/CHANNEL must contain stable or unstable on one line." >&2
     exit 1
 fi
 
@@ -122,6 +129,7 @@ install -m755 "$here/ryoku-ryofiles-lock" "$out/bin/ryoku-ryofiles-lock"
 install -m755 "$build/ryofiles-backend" "$out/share/ryofiles/backend/ryofiles-backend"
 install -m755 "$build/ryofiles-updater" "$out/share/ryofiles/updater/ryofiles-updater"
 install -m644 "$here/VERSION" "$out/share/ryofiles/VERSION"
+install -m644 "$channel_file" "$out/share/ryofiles/CHANNEL"
 cp -a "$here/quickshell" "$out/share/ryofiles/quickshell"
 
 if [ "$tarball" -eq 0 ]; then

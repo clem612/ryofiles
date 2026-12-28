@@ -10,6 +10,7 @@ import "os"
 // from a user-requested RYOFILES_AUTOUPDATE=0 opt-out.
 type installReport struct {
 	Install string `json:"install"`
+	Channel string `json:"channel"`
 	Current string `json:"current"`
 }
 
@@ -45,6 +46,9 @@ func localInstall() (root, current string, fail *failure) {
 	if _, ok := parseVersion(current); !ok {
 		return "", "", &failure{codeBadInstall, "VERSION is not a version"}
 	}
+	if !matchesChannel(root) {
+		return "", "", &failure{codeBadChannel, errWrongChannel.Error()}
+	}
 	return root, current, nil
 }
 
@@ -55,5 +59,5 @@ func runInfo() (any, *failure) {
 	if fail != nil {
 		return nil, fail
 	}
-	return installReport{Install: installUser, Current: current}, nil
+	return installReport{Install: installUser, Current: current, Channel: channelName()}, nil
 }

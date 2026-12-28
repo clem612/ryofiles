@@ -261,13 +261,18 @@ The auto-updater combines network access with code execution, so it gets
 the strictest failure posture in the app (founding precedent: the
 2026-12-04 updater).
 
-- Everything that can fail happens before the live checkout moves: gates,
-  fetch, a build in a scratch worktree and staged binary swaps with
-  rollback copies. The fast-forward is the last step.
-- A running executable is replaced by a rename inside its own directory,
-  never written in place and never across filesystems.
-- The update channel never weakens a component rule: the network stays out
-  of the backend (hard rule 1).
+- Only a verified per-user release tree can be replaced. Check the install,
+  release, artifact size, SHA-256, extracted layout and version before
+  moving the old tree. A checkout is never an update target.
+- Stage beside the installed tree, swap by rename on the same filesystem
+  and keep the previous tree for rollback until verification succeeds.
+- Only the updater talks to the release service. The backend stays offline
+  (hard rule 1).
+- A tarball update must match the updater's compiled channel, the local and
+  staged channel files, and GitHub's explicit publication flags. Refuse
+  drafts, snapshots and downgrades. A stable build accepts only full
+  releases. An unstable build accepts only prereleases. Check the swapped
+  tree before discarding the previous one. See [release channels](docs/release-channels.md).
 - Every skip and failure carries its own code, and the UI names the cause
   (P1). An update that cannot proceed says so instead of retrying
   silently forever.
@@ -280,5 +285,5 @@ the strictest failure posture in the app (founding precedent: the
   it.
 
 Enforcement: `updater/updater_test.go` (gates and both rollback
-promises), `updater/info_test.go`, an end-to-end probe against a local bare
-origin, `update.test.mjs`, and `tests/update-install-type.sh`.
+promises), `updater/info_test.go`, `updater/channel_test.go`,
+`tests/release-channels.sh`, `update.test.mjs` and `tests/update-install-type.sh`.

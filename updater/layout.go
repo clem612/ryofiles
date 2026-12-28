@@ -15,6 +15,7 @@ import (
 //
 //	<root>/bin/ryofiles
 //	<root>/share/ryofiles/VERSION
+//	<root>/share/ryofiles/CHANNEL
 //	<root>/share/ryofiles/quickshell/shell.qml
 //	<root>/share/ryofiles/backend/ryofiles-backend
 //	<root>/share/ryofiles/updater/ryofiles-updater

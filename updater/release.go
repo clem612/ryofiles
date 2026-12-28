@@ -68,8 +68,8 @@ type releaseAsset struct {
 // releaseInfo is the part of GitHub's answer the updater reads.
 type releaseInfo struct {
 	Tag        string         `json:"tag_name"`
-	Draft      bool           `json:"draft"`
-	Prerelease bool           `json:"prerelease"`
+	Draft      *bool          `json:"draft"`
+	Prerelease *bool          `json:"prerelease"`
 	Assets     []releaseAsset `json:"assets"`
 }
 
@@ -100,14 +100,20 @@ func tarballName(version string) string {
 	return "ryofiles-" + version + "-" + platformName() + ".tar.gz"
 }
 
-// fetchLatest asks for the newest published release. GitHub's /releases/latest
-// hides pre-releases, and every 0.x release is a pre-release, so the list is
-// read and the highest plain version wins. Drafts never count; a tag that is
-// not vMAJOR.MINOR.PATCH is skipped rather than guessed at. A 404 or an empty
-// list means the project has no release yet, which is "nothing to do", not a
-// failure.
+// GitHub's latest endpoint excludes drafts and pre-releases. Stable uses it
+// so frequent test snapshots cannot push the stable build off the first page.
+// Unstable keeps the highest numeric pre-release on the bounded releases page.
+// Both paths verify the flags and version independently of the endpoint.
 func fetchLatest(ctx context.Context) (*releaseInfo, bool, error) {
-	address := strings.TrimRight(releaseAPI, "/") + "/releases?per_page=100"
+	address := strings.TrimRight(releaseAPI, "/") + "/releases"
+	switch channelName() {
+	case "stable":
+		address += "/latest"
+	case "unstable":
+		address += "?per_page=100"
+	default:
+		return nil, false, errWrongChannel
+	}
 	body, status, err := getBounded(ctx, apiClient, address, apiMaxBytes, "application/vnd.github+json")
 	if err != nil {
 		return nil, false, err
@@ -119,14 +125,20 @@ func fetchLatest(ctx context.Context) (*releaseInfo, bool, error) {
 		return nil, false, fmt.Errorf("release API answered %d", status)
 	}
 	var releases []releaseInfo
-	if err := json.Unmarshal(body, &releases); err != nil {
+	if channelName() == "stable" {
+		var release releaseInfo
+		if err := json.Unmarshal(body, &release); err != nil {
+			return nil, false, fmt.Errorf("stable release answer is not JSON: %w", err)
+		}
+		releases = append(releases, release)
+	} else if err := json.Unmarshal(body, &releases); err != nil {
 		return nil, false, fmt.Errorf("release answer is not JSON: %w", err)
 	}
 	var newest *releaseInfo
 	var newestVersion semver
 	for index := range releases {
 		release := &releases[index]
-		if release.Draft {
+		if !release.inChannel() {
 			continue
 		}
 		text, ok := versionFromTag(release.Tag)

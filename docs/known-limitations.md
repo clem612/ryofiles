@@ -165,6 +165,9 @@ than fixed ad hoc.
 - Copy, cut and paste between Ryofiles and other apps need Wayland
   data-control (`ext_data_control_v1` or `zwlr_data_control_v1`). When it is
   unavailable, the clipboard falls back to working inside Ryofiles only.
+  On a desktop without a clipboard manager, an update can clear a file
+  selection copied in Ryofiles when its backend restarts. Paste before
+  updating or copy the files again afterward. The originals stay in place.
 
 ## Viewing, sorting and previews
 
@@ -207,9 +210,12 @@ than fixed ad hoc.
 - Live folder icons need a per-user launcher, `jq` and the optional
   `./install.sh --adaptive-icon` systemd user watch. System packages use
   the static icon. An in-app upgrade alone leaves an older launcher unchanged.
-- The updater follows the highest published numeric version, including
-  GitHub pre-releases. There is no stable-only channel yet. It works only for a
-  release tarball install under your own home or data directory. Source
+- There is no published stable build yet. New tarballs follow their own
+  [release channel](release-channels.md). The unstable updater considers
+  the first page of up to 100 releases. The 0.36.0 and 0.36.1 updaters can
+  offer either kind of release. Switching channels requires a manual install.
+  Automatic updates require a release tarball under your own home or data
+  directory. Source
   checkouts, NixOS and distro
   packages under `/usr` do not update themselves; the checkout, the flake and
   the package manager own those. A system copy, a tree owned by another

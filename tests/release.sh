@@ -16,7 +16,8 @@ cd "$scratch/work"
 git config user.name "Release test"
 git config user.email "test@example.invalid"
 git remote add origin "$scratch/remote.git"
-mkdir -p quickshell/Singletons
+mkdir -p quickshell/Singletons updater
+echo unstable > updater/CHANNEL
 echo 0.1.0 > VERSION
 echo 'readonly property string version: "0.1.0"' > quickshell/Singletons/Config.qml
 touch CHANGELOG.md
@@ -35,6 +36,7 @@ reject() {
 }
 
 reject 0.1.1 --push
+reject 2.0.0 --stable --push
 git switch -q --detach
 reject 0.1.1 --push
 git switch -q unstable
@@ -43,6 +45,9 @@ reject 0.0.9
 reject 0.01.1
 reject 0.1.1234567890
 reject 0.1.1-alpha
+git tag v2.9.0
+reject 2.9.0 --stable
+reject 2.9.0
 ./scripts/release.sh 0.1.1 > "$scratch/plan"
 grep -Fq 'git switch -c release/v0.1.1' "$scratch/plan"
 test "$(git branch --show-current)" = unstable
@@ -54,7 +59,29 @@ test "$(git show origin/release/v0.1.1:VERSION)" = 0.1.1
 git switch -q -c fix/example
 ./scripts/release.sh 0.1.2 --push
 test "$(git show origin/fix/example:VERSION)" = 0.1.2
+test "$(git show origin/fix/example:updater/CHANNEL)" = unstable
+git switch -q unstable
+./scripts/release.sh 2.0.0 --stable > "$scratch/stable-plan"
+grep -Fq 'pull request into main' "$scratch/stable-plan"
+grep -Fq 'updater/CHANNEL' "$scratch/stable-plan"
+test "$(git branch --show-current)" = release/stable-v2.0.0
+test "$(cat updater/CHANNEL)" = stable
+test "$(cat VERSION)" = 2.0.0
+if git -C "$scratch/remote.git" show-ref --verify --quiet refs/heads/release/stable-v2.0.0; then
+    echo "Stable preparation pushed a branch without --push." >&2
+    exit 1
+fi
+git add VERSION quickshell/Singletons/Config.qml updater/CHANNEL
+git commit -qm "Stable fixture"
+reject 2.0.1 --push
+
+git switch -q unstable
+./scripts/release.sh 2.0.1 --stable --push > "$scratch/stable-push"
+test "$(git show origin/release/stable-v2.0.1:updater/CHANNEL)" = stable
+test "$(git show origin/release/stable-v2.0.1:VERSION)" = 2.0.1
+test "$(git show origin/unstable:updater/CHANNEL)" = unstable
 for ref in main unstable origin/main origin/unstable; do
     test "$(git rev-parse "$ref")" = "$initial"
 done
 test -z "$(git -C "$scratch/remote.git" tag)"
+echo "Both release helpers preserved the protected branches and remote tags."

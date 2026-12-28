@@ -32,7 +32,7 @@ func TestInfoReportsUserInstallWithoutNetwork(t *testing.T) {
 	if !ok {
 		t.Fatalf("result is %T, want installReport", value)
 	}
-	if report.Install != installUser || report.Current != "0.13.0" {
+	if report.Install != installUser || report.Current != "0.13.0" || report.Channel != "unstable" {
 		t.Fatalf("report = %+v", report)
 	}
 	if requests.Load() != 0 {

@@ -102,11 +102,63 @@ did not follow all of them.
   changelog entry, and verify it on a running system before proposing it.
 - Do not push until the maintainer says to.
 
+## Current state of the Ryoku fork, 2026-12-28 release channels
+
+The local branch `feature/release-channels` starts at the merged `unstable`
+commit `3d3f0fe`. Channel preparation is uncommitted and awaits maintainer
+hand testing. No version bump, release, stable promotion, branch unlock
+or default-branch change was made. See the
+[release guide](docs/release-channels.md) for the migration and approval steps.
+
+`updater/CHANNEL` is embedded in the helper and shipped in the package.
+Unstable builds follow numeric prereleases. Stable builds follow the
+latest full release. A PR checks the target marker. Only a version bump
+on unstable can publish automatically. A manual run on main with the
+reviewed version prepares a draft. Verify the draft before publication.
+
+The Go suites, isolation check, updater race tests, vet, all 44 JavaScript
+files, 40 update-panel cases, packaging and simulated publishing passed.
+The two conditional backend tests passed in separate configurations.
+Both disposable tarballs launched. The original v0.36.1 updater installed
+the new unstable fixture through a local server. The two new update paths
+also matched all 216 installed files each. The final archives were rebuilt
+and their SHA-256 values checked for reproducibility. The installed Nix
+package is
+`/nix/store/9q6843pz734pnynqrjs3vhc7qf620qrw-ryofiles-0.36.1`, linked from
+`.nix-ryofiles` and `~/.local/bin/ryofiles`; its launcher and backend use
+that package and its shipped channel marker is `unstable`.
+See [the verification record](SECURITY.md#2026-12-28-release-channels).
+The production workflow and public in-app upgrade still need verification.
+
+On 2026-12-28 the live Wayland checks used disposable installs, a private
+release feed and test versions. Stable and unstable rejected interrupted,
+corrupt and wrong-channel downloads. Retrying and relaunching preserved
+both saved tabs and the active folder. A build from the v0.36.1 tag also
+recovered from an interrupted download and upgraded to unstable. Separate
+runs installed the unmodified target archives. All 217 files matched each
+archive after the swap and after relaunch, including the installer. The
+new helpers correctly left further updates to NixOS.
+
+[OB-044 and OB-045](FIXES.md) are fixed in the checkout and await
+maintainer hand testing. Stable and unstable each reloaded once with the
+Updates panel open, kept both saved tabs and the active folder, and logged
+zero undefined binding or panel teardown warnings. A forced failed reload
+ran one recovery restart while the surviving window could still browse.
+All 16 update-panel and settings style/mode runs passed with zero warnings.
+A private Wayland session without a clipboard manager can still lose a Copy
+selection owned by Ryofiles across an update; the original files stay
+intact. Local evidence is in
+`/tmp/opencode/ryofiles-channels.DGvdSJ/fixes.3z8ekQ/` until temporary
+files are cleared.
+
 ## Current state of the Ryoku fork, 2026-12-27 Open with
 
-Open with is on the local `feature/open-with` branch based on `unstable`
-at `6ee8388`. The maintainer approved a local commit after the live checks.
-Nothing was pushed. The local package
+The maintainer approved and pushed `feature/open-with` at `79f889b`.
+[PR 16](https://github.com/clem612/ryofiles/pull/16) passed the required
+check and merged into `unstable` at `3d3f0fe`. Both GitHub commits have
+tree `86c6fd33e93fe377249426f7cd27df9e2fcbabd8`. A separate SHA-256
+comparison of the paths, modes and contents of all 628 files matched.
+The local package
 at `/nix/store/0hd9ijflva907ayavlv4p3z967mbq5f9-ryofiles-0.36.1` is linked through
 `.nix-ryofiles` and `~/.local/bin/ryofiles`. The app menu follows the
 checkout link. The store verification, packaged QML comparison, desktop

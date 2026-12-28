@@ -14,7 +14,8 @@ trap 'rm -rf -- "$scratch"' EXIT
 mkdir "$scratch/bin"
 export PATH="$scratch/bin:$PATH" HOME="$scratch/home" XDG_DATA_HOME="$scratch/data"
 export fixture="$scratch"
-export drv="/nix/store/00000000000000000000000000000000-ryofiles-$(cat VERSION).drv"
+drv="/nix/store/00000000000000000000000000000000-ryofiles-$(cat VERSION).drv"
+export drv
 cat > "$scratch/bin/nix" <<'FAKE'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -23,6 +24,7 @@ if [[ " $* " == *" eval "* ]]; then
     while [[ $1 != --file ]]; do shift; done
     src=$(dirname "$(dirname "$2")")
     [[ -f $src/backend/transfer.go && -f $src/quickshell/ConfirmationPaths.qml ]]
+    cmp updater/CHANNEL "$src/updater/CHANNEL"
     [[ ! -e $src/.git && ! -e $src/backend/ryofiles-backend && ! -e $src/updater/ryofiles-updater ]]
     echo "$drv"
     exit 0

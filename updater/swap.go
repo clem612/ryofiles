@@ -23,6 +23,9 @@ func verifyTree(root, version string) error {
 	if !looksInstalled(root) {
 		return errors.New("release is missing the installed layout")
 	}
+	if !matchesChannel(root) {
+		return errWrongChannel
+	}
 	got, err := installedVersion(root)
 	if err != nil {
 		return err
@@ -55,6 +58,9 @@ func swapInstall(root, staged, version string) error {
 	if err := verifyTree(staged, version); err != nil {
 		return err
 	}
+	if !matchesChannel(root) {
+		return errWrongChannel
+	}
 	parent := filepath.Dir(root)
 	old := filepath.Join(parent, ".ryofiles-old-"+strconv.FormatInt(time.Now().UnixNano(), 36))
 	os.RemoveAll(old)
@@ -65,10 +71,10 @@ func swapInstall(root, staged, version string) error {
 		renameEntry(old, root)
 		return err
 	}
-	if installed, err := installedVersion(root); err != nil || installed != version {
+	if installed, err := installedVersion(root); err != nil || installed != version || !matchesChannel(root) {
 		renameEntry(root, staged)
 		renameEntry(old, root)
-		return errors.New("swapped tree reports the wrong version")
+		return errors.New("swapped tree reports the wrong version or channel")
 	}
 	os.RemoveAll(old)
 	return nil

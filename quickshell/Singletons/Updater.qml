@@ -22,6 +22,7 @@ Singleton {
     signal updateReady(string version)
     // One apply finished: state is done or failed and code names the cause.
     signal settled(string state, string code, string to)
+    signal updateReloadFailed()
     // The channel cannot work here (NixOS, a source checkout, a system copy,
     // a missing helper). Polling stops for this session.
     signal unavailable(string code)
@@ -36,6 +37,7 @@ Singleton {
     // means the per-user release tree the in-app updater may swap; any other
     // non-empty value is the permanent code naming who manages updates.
     property string installState: ""
+    property string releaseChannel: ""
     readonly property bool installUnavailable: installState !== "" && installState !== "user"
     readonly property bool packageManaged: installState === "system_install"
     readonly property bool canCheck: !optedOut && !installUnavailable && _infoSettled
@@ -126,7 +128,20 @@ Singleton {
         id: reloadTimer
         interval: 1500
         repeat: false
-        onTriggered: Quickshell.reload(true)
+        property bool requested: false
+        onTriggered: {
+            requested = true;
+            Quickshell.reload(true);
+        }
+    }
+    Connections {
+        target: Quickshell
+        function onReloadFailed() {
+            // Ignore unrelated file changes and repeated errors from the same attempt.
+            if (!reloadTimer.requested) return;
+            reloadTimer.requested = false;
+            updater.updateReloadFailed();
+        }
     }
 
     property int _checkConsumed: 0
@@ -288,6 +303,7 @@ Singleton {
                 return;
             }
             updater.installState = result.install;
+            updater.releaseChannel = result.channel || "";
             updater._finishInfo();
             return;
         }

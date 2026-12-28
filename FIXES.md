@@ -12,6 +12,33 @@ Each ID is used once in a one-line code comment at the line that carries the
 fix. The full story stays here. Line numbers are deliberately not used because
 lines move; file and function names stay useful.
 
+## OB-044 - A completed update restarted Ryofiles twice
+
+Live Wayland tests on 2026-12-28 showed two reloads and an interrupted
+clipboard request. [Quickshell's file watcher](https://github.com/quickshell-mirror/quickshell/blob/v0.3.2/src/core/rootwrapper.cpp#L152-L189)
+could already have loaded the target by the time the completion arrived.
+`MainWindow.onSettled` now skips the restart for an empty or already
+running target. An older window requests one delayed reload. Only a
+[failed reload](https://quickshell.org/docs/v0.3.2/types/Quickshell/Quickshell/#reloadFailed)
+can trigger a separate helper restart, once and only when idle.
+
+Stable and unstable each reloaded once with the panel open. With the
+watcher disabled, a valid reload started one new backend. A broken test
+configuration left the previous window able to browse a new folder.
+Clipboard ownership can still end when the original backend exits.
+
+## OB-045 - Closing the update panel produced thousands of warnings
+
+The same live upgrades produced 6,859 undefined binding warnings per run.
+Hiding the panel did not fix teardown. Like [Dolphin](https://github.com/KDE/dolphin/blob/master/src/dolphinmainwindow.cpp#L1378-L1390)
+and [Nautilus](https://github.com/GNOME/nautilus/blob/main/src/nautilus-preferences-dialog.c#L186-L209),
+Ryofiles creates one reusable window on demand. `MainWindow.settingsLoader`
+now uses [Qt Loader](https://github.com/qt/qtdeclarative/blob/v6.12.0/src/quick/items/qquickloader.cpp#L51-L90)
+to clear the loaded context before deferred destruction. It remembers a
+tab requested during compilation. Both upgrades produced zero undefined
+binding warnings. `tests/update-install-type.sh` checks the shutdown log
+and observes completion past the delayed reload timer.
+
 ## OB-038 - Copies and moves to MTP phone storage failed during permission handling
 
 Source: live transfer testing on the installed package, 2026-12-27.

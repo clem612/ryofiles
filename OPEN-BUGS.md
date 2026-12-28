@@ -72,4 +72,3 @@ and port runs passed. This was not seen in normal window sessions or the
 live test. Logs are `real-license/port-material-dark.log` and
 `licensing-rest/licensing-material-dark.log` under
 `/tmp/opencode/rebase-76a9e0a.4h7eat/`.
-

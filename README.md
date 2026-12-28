@@ -119,9 +119,10 @@ manager.
 
 After the tarball install, use **Settings → Updates** to check for newer
 [releases](https://github.com/clem612/ryofiles/releases) and choose **Update now**
-when one is available. The updater includes GitHub pre-releases. To install
-the new desktop icon after an in-app upgrade, run the new tarball installer
-once. See [Ryoku Ink folder icon](#ryoku-ink-folder-icon) for live switching.
+when one is available. Published version 0.36.1 includes prereleases.
+New tarballs follow their own [release channel](docs/release-channels.md).
+To install the new desktop icon after an in-app upgrade, run the new
+tarball installer once. See [Ryoku Ink folder icon](#ryoku-ink-folder-icon) for live switching.
 
 ### From a source checkout
 
@@ -199,6 +200,11 @@ the in-app updater stays out of the package manager's way.
   future stable release. There is no stable build yet.
 - **`vX.Y.Z`** identifies the exact commit used to build a release. Every
   release from `unstable` is a GitHub pre-release.
+
+For future stable builds, `./scripts/release.sh X.Y.Z --stable` prepares a
+separate review branch. A manual run on `main` creates a draft for review.
+See [release channels](docs/release-channels.md) for migration of older
+installs, branch protection, verification and publication.
 
 For maintainers, `./scripts/release.sh 0.36.2` is an example of preparing the
 next version locally. It updates `VERSION` and `Config.qml` together. With
@@ -411,12 +417,12 @@ visible columns, order and widths. **Reset columns** restores the defaults.
 
 ## Auto-update
 
-A release tarball install checks GitHub about every half hour. The check
-follows the newest published release, including the pre-alpha pre-releases
-used for every 0.x version, so every tarball install is offered the same
-version. When a newer release exists, the window says so, and Settings →
-Updates shows the version with an **Update now** button. Installing is one
-click because the swap reloads the app.
+A release tarball install checks GitHub about every half hour. New
+tarballs show their channel beside the version in **Settings → Updates**.
+Stable copies follow GitHub's latest full release. Unstable copies look
+for newer numeric prereleases. Drafts and numbered snapshots are excluded.
+When a newer release is available, choose **Update now** to install it and
+reload the app.
 
 Updating waits for running copies and moves to finish, downloads the release
 tarball, checks its size and SHA-256 against the published `.sha256`, unpacks
@@ -433,8 +439,9 @@ updater helper does, and the Go backend keeps its no-network rule.
   package under `/usr` belongs to the package manager, and the app says so
   instead of trying.
 - Release assets are `ryofiles-<version>-x86_64.tar.gz` and its `.sha256`.
-- The updater offers the highest published numeric version, including
-  pre-releases. All builds from `unstable` are for testing only.
+- Each update must match the installed channel. To change channels, install
+  a verified tarball of the desired channel. All builds from `unstable` are
+  for testing only. See [release channels](docs/release-channels.md).
 - A release is trusted through the GitHub account that publishes it. The
   checksum catches a damaged or partial download, not a compromised release,
   and there are no signed releases yet.
@@ -447,6 +454,7 @@ updater helper does, and the Go backend keeps its no-network rule.
 - `node --test quickshell/lib/*.test.mjs`
 - `./package.sh --tarball` builds the release archive and checksum under `dist/`
 - `tests/release.sh` tests version bumps against a disposable local Git remote
+- `tests/release-channels.sh` checks target branches, drafts and asset digests with a simulated GitHub CLI
 - `tests/experimental-release.sh` tests fork-style experimental snapshots against a disposable local remote and a stub `gh`
 - `tests/app-icon.sh` checks the four folder icons and launcher handling with `jq` in a disposable directory
 - `tests/file-gestures.sh` runs the app offscreen with QtTest and a disposable home

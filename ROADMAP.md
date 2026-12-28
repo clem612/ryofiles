@@ -71,8 +71,9 @@ where version bumps produce numeric tags and GitHub pre-releases.
 
 Ryofiles is pre-alpha and has not had an independent security review.
 Public builds are for experimental testing. `main` is frozen at `v0.36.0`
-until a stable promotion is ready. A stable release requires its own
-publishing process and an updater that excludes pre-releases.
+until a stable promotion is ready. The [release channel guide](docs/release-channels.md)
+describes separate updater feeds and a manual stable draft. The first
+public rollout, maintainer review and stable promotion remain open.
 Every feature through v0.34.0 is hand-tested and committed on `main`.
 The Material style tokens were refreshed on 2026-12-15 to match Ryoku's
 updated Material style (`667c7ea`), including sidebar icon colour choice,
@@ -971,7 +972,9 @@ Goal: install and update Ryofiles without a git checkout or a compiler.
   `v<VERSION>` as a pre-release once the tarball and checksum are attached
 - `scripts/release.sh` updates `VERSION` and `Config.qml` together and can
   push the bump to a topic branch for review
-- the updater selects the highest published numeric release and downloads
+- the original updater selects the highest published numeric release.
+  Channel-aware builds follow the latest full release or numeric prereleases
+  according to the installed channel. The updater downloads
   the tarball and `.sha256` through https GitHub hosts only, verifies the
   size and SHA-256, unpacks only regular files and directories, checks the
   staged layout and version, then swaps the whole install tree with two
