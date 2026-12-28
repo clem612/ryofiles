@@ -102,6 +102,34 @@ did not follow all of them.
   changelog entry, and verify it on a running system before proposing it.
 - Do not push until the maintainer says to.
 
+## Current state of the Ryoku fork, 2026-12-28 phone verify and cleanup
+
+On branch `fix/phone-copy-verifying` off `unstable` at `649d888`, two
+uncommitted phone-transfer fixes await maintainer hand testing. No commit or
+push was made.
+
+Phone verification now keeps one `Verifying` phase across an entire staged or
+published tree check through `progress.beginVerifying`, instead of toggling
+the phase around every file digest. `copyRecord.discard` continues past a
+failed entry and retries transient stat, unlink, chmod and rmdir errors while
+keeping identity checks and refusing replaced entries. New
+`backend/transfer_stage_test.go` covers a missing child, a transient unlink,
+a replaced entry and two steady verifying spans for a multi-file phone copy.
+
+Focused Go tests and focused race tests passed, as did `go vet` and all 44
+Node test files. The full plain Go suite only failed the two known host setup
+checks (`/mnt/data` path ambiguity and missing pinned sandbox tools). The Nix
+package check passed with pinned tools and produced
+`/nix/store/zw8fxsbdg62mfqs6wd2yvmksipmszfym-ryofiles-0.36.1`. The installed
+package and links were not changed. Live on the connected realme RMX3636,
+that packaged backend copied a disposable 4-file folder with phase runs
+`"" -> verifying -> "" -> verifying -> ""`, matching SHA-256 values and no
+hidden stage. A throwaway backend with injected transient cleanup errors
+cancelled a disposable 12-file copy, retried every failed unlink and rmdir,
+kept the source intact and left no stage or destination. Both test folders
+were deleted, the phone matched its pre-test listing, temporary probe files
+from this investigation were removed, and nothing was committed or pushed.
+
 ## Current state of the Ryoku fork, 2026-12-28 release channels
 
 The local branch `feature/release-channels` starts at the merged `unstable`
