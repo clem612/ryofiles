@@ -24,7 +24,7 @@ ShellRoot {
             onExited: (exitCode, exitStatus) => switcher.code = exitCode
         }
 
-        TestCase {
+        Case {
             when: main.usingBackend && main.files.length === 6
             readonly property string dir: Quickshell.env("RF022_DIR")
             property var pane

@@ -24,7 +24,7 @@ ShellRoot {
             printErrors: false
         }
 
-        TestCase {
+        Case {
             when: main.usingBackend && main.devices.length === 3
 
             function names() {

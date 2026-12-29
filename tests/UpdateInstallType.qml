@@ -22,7 +22,7 @@ ShellRoot {
             signalName: "readyChanged"
         }
 
-        TestCase {
+        Case {
             when: main.usingBackend
             property string phase: Quickshell.env("UPDATE_PHASE")
 

@@ -16,7 +16,7 @@ ShellRoot {
             anchors.fill: parent
         }
 
-        TestCase {
+        Case {
             when: main.usingBackend
                 && (Quickshell.env("SESSION_PHASE") !== "cold" || main.files.length >= 2)
 

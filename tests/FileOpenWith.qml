@@ -44,7 +44,7 @@ ShellRoot {
             }
         }
 
-        TestCase {
+        Case {
             when: main.usingBackend && main.files.length === 10
 
             property var menu

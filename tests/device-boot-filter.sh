@@ -5,7 +5,9 @@
 # Exercise RF-QA-024 in the real QML window and Go backend: hide /boot, /efi,
 # and dedicated boot partition types in the sidebar while keeping full
 # partition safety checks for mount, unmount, and eject.
-set -euo pipefail
+set -Eeuo pipefail
+# a failing line says which one it was; 124 means the time ran out
+trap 'code=$?; echo "FAILED at $0:$LINENO, exit $code: $BASH_COMMAND" >&2' ERR
 cd "$(dirname "$0")/.."
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
@@ -67,6 +69,7 @@ chmod 755 "$scratch/tools/lsblk" "$scratch/tools/udisksctl"
 
 cp -R quickshell "$scratch/"
 { grep '^//@ pragma' quickshell/shell.qml; cat tests/DeviceBootFilter.qml; } > "$scratch/quickshell/shell.qml"
+cp tests/Case.qml "$scratch/quickshell/"
 (cd backend && go build \
     -ldflags "${RYOFILES_LDFLAGS:-} -X main.lsblkBin=$scratch/tools/lsblk -X main.udisksctlBin=$scratch/tools/udisksctl" \
     -o "$scratch/backend/ryofiles-backend" .)

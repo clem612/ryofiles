@@ -30,7 +30,7 @@ ShellRoot {
             }
         }
 
-        TestCase {
+        Case {
             when: main.usingBackend && main.files.length === 2
 
             property var pane

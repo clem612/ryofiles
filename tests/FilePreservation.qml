@@ -15,7 +15,7 @@ ShellRoot {
             anchors.fill: parent
         }
 
-        TestCase {
+        Case {
             when: main.usingBackend
 
             function verifyPath(list, index, displayed) {

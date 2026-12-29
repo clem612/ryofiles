@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Close the path and drop menus with Escape.** The folded folder list on
+  the path strip and the menu that asks Copy Here, Move Here, Link Here or
+  Cancel now close when you press Escape.
+
 - **Keep Verifying steady and clean up failed phone copies.** Phone transfers
   now hold one **Verifying** status for a whole check instead of toggling it
   for every file. If one created entry cannot be removed, cleanup keeps going
