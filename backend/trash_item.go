@@ -92,7 +92,12 @@ func deleteTrashItem(ctx context.Context, path string) *APIError {
 // Nested entries keep their top-level folder's metadata. The boolean reports
 // whether the entry itself was removed, even if its metadata cleanup failed.
 func removeTrashEntry(root *os.Root, relative string, infoDir *os.File) (bool, *APIError) {
-	if err := root.RemoveAll(relative); err != nil {
+	dir, err := root.Open(".")
+	if err != nil {
+		return false, classifyOpError(err)
+	}
+	defer dir.Close()
+	if err := removeAllAt(int(dir.Fd()), relative); err != nil {
 		return false, classifyOpError(err)
 	}
 	if infoDir != nil && filepath.Base(relative) == relative {

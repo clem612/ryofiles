@@ -280,6 +280,57 @@ the format stays familiar and auditable.
 
 ## Change log
 
+### 2026-12-28 Parallel permanent Trash deletion
+
+`backend/remove.go` ports the fork's parallel Trash remover from `1b89333`
+and `877cf96`, replacing `os.Root.RemoveAll` in `removeTrashEntry`. The
+opened Trash root is held as a descriptor and every folder below it is opened
+through `openChild`, which uses `openat2` with
+`RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS | RESOLVE_NO_XDEV`. Links are removed
+as links and never followed, and a mount point or a symlink swapped into a
+listed folder's name stops that branch instead of crossing out of the
+directory. Each folder descriptor stays open until an atomic child count
+reaches zero, so closing a parent can never race a worker through a reused
+descriptor number. Directory entries come from the existing `getdents`
+helper with one buffer per worker, and the listed directory type avoids a
+failed file unlink for every folder. Up to eight workers clear fast local
+directories; spinning disks, unidentified network or FUSE mounts and btrfs
+use one worker through the existing `spindles.oneReader` rules.
+
+`trashBatch`'s root and item preflight, identity checks between removals,
+invalid top-level name refusal, mount checks and metadata cleanup behavior
+are unchanged. Raw nested names still pass through as bytes, and a failure
+on one entry does not stop the rest of the tree from being attempted.
+Cross-device move cleanup stays sequential: its `copyRecord.removeCopied`
+keeps per-record source and destination stamps, a published check before
+each unlink, hard-link count and ctime rechecks, phone read-backs and staged
+name recovery, which the fork's `copiedStamp` remover does not provide.
+
+Verification with pinned tools (`/tmp/opencode/wave2-env.sh`) and `umask 022`:
+
+- `gofmt`, `go vet ./...`, `git diff --check` and focused deletion tests
+  under `-race` passed. The focused deletion and Empty Trash tests passed
+  20 consecutive runs.
+- `go test -ldflags "$RYOFILES_TEST_LDFLAGS" -count=1 ./...` passed except
+  the known host-only `TestStandardFolderBehindALink` (`/mnt/data`
+  ambiguity). All 44 Node test files passed.
+- New `backend/remove_test.go` covers closed folders, worker-descriptor
+  lifetimes, concurrent swaps and removals, nested paths, raw nested names
+  and a 300-level tree under a 256-descriptor limit in both one-worker and
+  eight-worker modes; existing Trash item and Empty Trash tests run in both
+  modes where applicable.
+- On the real Wayland display in isolated Material dark HOME/config/cache/
+  runtime with the workspace backend and QML, the visible window listed a
+  disposable home Trash with a 900-file tree (including a raw nested name
+  and an outside symlink), a 120-level chain, a top-level symlink and a
+  plain file. Delete on the tree opened and confirmed Delete permanently;
+  Delete with nothing selected opened and confirmed Empty Trash. All items
+  and `.trashinfo` records were gone, the outside symlink target remained,
+  no error notices or QML diagnostics appeared, no process remained, and
+  real `~/.config/ryofiles` and `~/.cache/ryofiles` matched before and after.
+  A private mount namespace with a tmpfs over `/mnt/data` kept the host's
+  mounted Trash out of the test. Evidence: `/tmp/opencode/wave5-live/log/run.log`.
+
 ### 2026-12-28 Search stays inside its folder and reads within bounds
 
 `searchFiles` now walks through `walkFolders` (`walk.go`). The searched

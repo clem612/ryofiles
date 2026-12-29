@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Permanent deletion and Empty Trash finish sooner.** Where the drive can
+  take it, several folders are cleared at once. Links are removed as links
+  and nested mounts are left untouched.
 - **Very large folders arrive sooner.** The backend reads a folder's names in
   one pass and writes the reply without reading the whole list again. The list
   is the same as before.

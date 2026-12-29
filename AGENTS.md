@@ -102,6 +102,51 @@ did not follow all of them.
   changelog entry, and verify it on a running system before proposing it.
 - Do not push until the maintainer says to.
 
+## Current state, 2026-12-28 Wave 5 parallel Trash deletion
+
+On branch `port/wave5-trash-delete` off the committed Wave 4 `860c745`, the
+Wave 5 parallel Trash deletion port is committed locally after automated,
+offscreen and isolated real-display checks passed. Nothing was pushed.
+
+It ports fork commit `1b89333`'s Trash deletion change and `877cf96`.
+`backend/remove.go` adds a descriptor-confined parallel remover with up to
+eight workers on fast local non-btrfs filesystems, one worker on spinning
+disks, unidentified network/FUSE mounts and btrfs, one `walkBuffer` per
+worker, the listed directory type rather than trying folders as files first,
+raw nested names preserved, and directory descriptors closed only by the
+last child release. Child folders open through `openChild`, so symlinks are
+never followed and mount crossings are refused. `backend/trash_item.go`
+routes `removeTrashEntry` through `removeAllAt` while keeping metadata
+cleanup, its `(bool, *APIError)` contract and `trashBatch` preflight and
+identity checks. Cross-device move cleanup stays sequential because
+`copyRecord.removeCopied` has stricter per-record source and destination
+stamps, `published()` checks, hard-link count and ctime rechecks, phone
+read-backs and staged name recovery that the fork's old `copiedStamp` remover
+did not have. `backend/remove_test.go` and `backend/trash_item_test.go` cover
+one- and eight-worker deletion, closed folders, descriptor lifetimes under
+concurrent use, concurrent swaps and removals, nested paths, raw nested names
+and a 300-level tree under a 256-descriptor cap. `CHANGELOG.md` and
+`SECURITY.md` are updated.
+
+Verification with pinned tools (`/tmp/opencode/wave2-env.sh`) and `umask 022`:
+focused deletion and Empty Trash tests passed under `-race`, passed 20
+consecutive runs, `go vet ./...` and `git diff --check` passed, and all 44
+Node test files passed. Full
+`go test -ldflags "$RYOFILES_TEST_LDFLAGS" -count=1 ./...` failed only the
+known host-only `TestStandardFolderBehindALink` (`/mnt/data` ambiguity), the
+same as baseline. On the real Wayland display in isolated Material dark
+HOME/config/cache/runtime with the workspace backend and QML, a disposable
+home Trash was listed in the visible window; Delete on a 900-file tree
+containing a raw nested name and an outside symlink opened and confirmed
+Delete permanently, then Delete with nothing selected opened and confirmed
+Empty Trash. A 120-level chain, a top-level symlink and a plain file were
+removed with their metadata, the symlink target stayed intact, no QML errors
+or error notices appeared, no process remained, and the real
+`~/.config/ryofiles` and `~/.cache/ryofiles` matched before and after. The
+test ran in a private mount namespace with a tmpfs over `/mnt/data`, so the
+host's mounted Trash was never visible or touched. Evidence is in
+`/tmp/opencode/wave5-live/log/run.log`. No move cleanup code changed.
+
 ## Current state, 2026-12-28 Wave 4 backend listing speed
 
 On branch `port/wave4-backend-speed` off the committed Wave 3 `f8ab9a4`, the
