@@ -280,10 +280,10 @@ the format stays familiar and auditable.
 
 ## Change log
 
-### 2026-12-29 Wave 7 find bar, slow disk and watch races
+### 2026-12-29 Port 7 find bar, slow disk and watch races
 
-The 24 Wave 7 fork commits (from `ac374e8` through `6075de8`) are ported onto
-branch `port/wave7-find-bar` on top of Wave 6 `961e31b`; the work is
+The 24 fork commits in Port 7 (from `ac374e8` through `6075de8`) are ported onto
+branch `port/7-find-bar` on top of Port 6 `76f0123`; the work is
 uncommitted for maintainer hand testing. No new network access, command, path
 reach or decoder is added. The backend gains a decoration lane and per-device
 spindle limits in `backend/spindle.go` and `backend/decor.go`, an optional
@@ -360,11 +360,11 @@ Verification with pinned tools (`/tmp/opencode/wave2-env.sh`) and `umask 022`:
   `~/.cache/ryofiles` matched before and after, and no process or fixture was
   left behind (`/tmp/opencode/wave7-live.log`).
 
-### 2026-12-29 Wave 6 copy engine keeps descriptors pinned and metadata whole
+### 2026-12-29 Port 6 copy engine keeps descriptors pinned and metadata whole
 
-The 18 Wave 6 fork commits (from the pause seat fix `dab2ae1` through
-`2df991c`) are ported onto branch `port/wave6-copy` on top of Wave 5
-`c206515`; the work is uncommitted for maintainer hand testing. Local copies
+The 18 fork commits in Port 6 (from the pause seat fix `dab2ae1` through
+`2df991c`) are ported onto branch `port/6-copy` on top of Port 5
+`a6dce39`; the work is uncommitted for maintainer hand testing. Local copies
 use the new parallel engine in `backend/copy_worker.go`, `copy_io.go` and
 `copy_file.go`; phone and symlink copies keep the sequential record flow, so
 the standalone staged publish, verification, phone read-back, hard-link count
@@ -550,13 +550,13 @@ Verification:
   `live-refresh` and `tabs` fail identically on untouched base `85df655`.
 - On the real Wayland display in material dark, `tests/Search.qml` passed
   in 19 s with isolated HOME/config/cache/runtime, disposable fixtures and
-  the Wave 2 worktree backend and QML over the packaged Quickshell wrapper.
+  the Port 2 worktree backend and QML over the packaged Quickshell wrapper.
   Real `~/.config/ryofiles` and `~/.cache/ryofiles` stayed unchanged and no
   process remained. A wire probe against the built backend over 70,000
   disposable files returned a `found` line for request 1 at 57.9 ms with 24
   entries and the final answer at 73.8 ms with 35 entries after it.
 
-Committed locally on `port/wave2-search`; nothing was pushed.
+Committed locally on `port/2-search`; nothing was pushed.
 
 ### 2026-12-28 Phone verification phase and staging cleanup
 
