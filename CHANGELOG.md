@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Very large folders arrive sooner.** The backend reads a folder's names in
+  one pass and writes the reply without reading the whole list again. The list
+  is the same as before.
 - **A folder with many files is listed sooner.** The order and the signs of
   the files are worked out once, and a big folder is drawn in pieces: the
   files near the screen come first, then the rest over the next frames, so

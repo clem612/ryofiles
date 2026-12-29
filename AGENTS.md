@@ -102,6 +102,65 @@ did not follow all of them.
   changelog entry, and verify it on a running system before proposing it.
 - Do not push until the maintainer says to.
 
+## Current state, 2026-12-28 Wave 4 backend listing speed
+
+On branch `port/wave4-backend-speed` off the committed Wave 3 `f8ab9a4`, the
+Wave 4 backend listing-speed port is committed locally on
+`port/wave4-backend-speed` after the maintainer waived the hand test.
+Nothing was pushed.
+
+It ports fork commits `009124f`, `d1a85d3`, `eba3ad5` and `14553bb`;
+`877cf96` (deleting asks less of each folder) was deferred to Wave 5 because
+it depends on the unported parallel-delete rewrite `1b89333`
+(`backend/remove.go`), while the standalone still uses `os.Root.RemoveAll` in
+`trash_item.go` and `trash_empty.go`. `backend/protocol.go` adds
+`appendResponse` to write a reply's envelope and result in one pass without
+reading the whole list again, with a `listDir` fast path; `backend/serve.go`
+writes replies with `out.Write(append(raw, '\n'))` instead of `fmt.Fprintln`;
+`backend/list.go` reads names in bulk through `getdents`, keeps UTF-8
+filtering and `UnsupportedNames` counting, adds date workers
+(`dateWorkers`/`dateEntries`, up to 8 only on large fast folders while slow
+disks and network/FUSE mounts stay single-reader), and writes `ListResult`
+directly with `MarshalJSON`, `appendJSON` and `appendQuoted`; `backend/walk.go`
+adds `askEntry`/`lookAt` to retry interrupted `fstatat` calls for `direntKind`
+and listing. The hand-written listing encoder is byte-for-byte identical to
+`json.Marshal` and the unported `Stamp` field was not added.
+`backend/list_wire_test.go` is new and covers byte-for-byte listing and
+envelope formats, date workers, read-only access, single-write replies and an
+interrupted drive; `CHANGELOG.md` records the speed-up under `## Unreleased`.
+
+Verification with pinned tools (`/tmp/opencode/wave2-env.sh`) and the packaged
+QML wrapper: focused wire/listing/date/read-only/retry tests, focused `-race`
+tests, `go vet`, all 44 Node test files and `git diff --check` passed. The
+full backend suite failed only the known host-only
+`TestStandardFolderBehindALink` (`/mnt/data` ambiguity), the same as baseline.
+Offscreen `tests/big-folder.sh`, `bash tests/names.sh`,
+`tests/navigation.sh`, `tests/scroll.sh` and `tests/keyboard.sh` passed. On
+the real Wayland display in isolated Material dark HOME/config/cache/runtime
+with disposable fixtures and the workspace backend and QML, `BigFolder`
+passed (27 s), `FilePreservation` passed (4 s, including raw and literal
+escape names and preserving untouched and unsupported Trash files), and the
+focused `Wave4Live` check passed in 3 s: a 300-file folder sorted by modified
+showed the correct dates and newest-first order, a 6,000-file folder listed
+in 328 ms, and an invalid UTF-8 name was skipped and counted with the warning
+visible. Normal isolated windows captured in
+`/tmp/opencode/wave4-live-shots/shots/` show the date-sorted Details view,
+the 6,000-file tiles and the skipped-name warning. Live `Keyboard` and
+`Scroll` passed on the same real display once the isolated test window was
+focused through `ryoku wm act window.focus`: `Keyboard` in 8 s and `Scroll`
+in 23 s. The earlier stops were test-harness effects, not app regressions:
+the scratch test waited for `main.Window.window.active`, and around QtTest's
+synthetic wheel it temporarily disabled the TouchPad-only `PadScroll`
+handler because Wayland stamps the synthetic wheel with the laptop touchpad
+device; a real mouse wheel bypasses that handler. Offscreen
+`tests/scroll.sh` still passed untouched. Logs are under
+`/tmp/opencode/wave4-live-focus/keyboard/keyboard/run.log` and
+`/tmp/opencode/wave4-live-focus/scroll/scroll/run.log`, with earlier
+evidence under `/tmp/opencode/wave4-live-tests/`,
+`/tmp/opencode/wave4-live-check/` and `/tmp/opencode/wave4-live-shots/`.
+Real `~/.config/ryofiles` and `~/.cache/ryofiles` matched before and after
+snapshots. No security behavior changed, so `SECURITY.md` was not updated.
+
 ## Current state, 2026-12-28 Wave 3 big-folder port
 
 On branch `port/wave3-big-folders` off the committed Wave 2 `73e036d`, the

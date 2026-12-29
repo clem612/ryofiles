@@ -6,6 +6,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"strconv"
 )
 
 // One request must fit in one line. A larger one is rejected instead of being
@@ -171,11 +172,15 @@ func okResponse(id int, result any) ([]byte, error) {
 		phoneMetadataChanged = transferred.phoneMetadataChanged
 		phoneDestination = transferred.phoneDestination
 	}
-	raw, err := json.Marshal(payload)
-	if err != nil {
+	var raw []byte
+	var err error
+	// Marshal would read a listing a second time to check it
+	if list, ok := payload.(ListResult); ok {
+		raw = list.appendJSON(nil)
+	} else if raw, err = json.Marshal(payload); err != nil {
 		return nil, fmt.Errorf("marshal result: %w", err)
 	}
-	return encodeResponse(Response{
+	return appendResponse(make([]byte, 0, len(raw)+128), Response{
 		HistoryID:            historyID,
 		HistorySourceID:      historySourceID,
 		HistoryIDs:           historyIDs,
@@ -186,7 +191,60 @@ func okResponse(id int, result any) ([]byte, error) {
 		PhoneMetadataChanged: phoneMetadataChanged,
 		PhoneDestination:     phoneDestination,
 		Result:               raw,
-	})
+	}), nil
+}
+
+// by hand so a big result, already the encoder's own output, is not read a second time
+func appendResponse(line []byte, r Response) []byte {
+	line = append(line, '{')
+	first := true
+	text := func(name, value string) {
+		if value == "" {
+			return
+		}
+		if !first {
+			line = append(line, ',')
+		}
+		first = false
+		line = append(line, '"')
+		line = append(line, name...)
+		line = append(line, `":`...)
+		quoted, _ := json.Marshal(value)
+		line = append(line, quoted...)
+	}
+	text("historyId", r.HistoryID)
+	text("historySourceId", r.HistorySourceID)
+	if len(r.HistoryIDs) > 0 {
+		if !first {
+			line = append(line, ',')
+		}
+		first = false
+		line = append(line, `"historyIds":`...)
+		ids, _ := json.Marshal(r.HistoryIDs)
+		line = append(line, ids...)
+	}
+	if !first {
+		line = append(line, ',')
+	}
+	line = strconv.AppendInt(append(line, `"id":`...), int64(r.ID), 10)
+	first = false
+	line = strconv.AppendBool(append(line, `,"ok":`...), r.OK)
+	text("error", r.Error)
+	text("code", r.Code)
+	text("source", r.Source)
+	if r.CrossDevice {
+		line = append(line, `,"crossDevice":true`...)
+	}
+	if r.PhoneMetadataChanged {
+		line = append(line, `,"phoneMetadataChanged":true`...)
+	}
+	if r.PhoneDestination {
+		line = append(line, `,"phoneDestination":true`...)
+	}
+	if len(r.Result) > 0 {
+		line = append(append(line, `,"result":`...), r.Result...)
+	}
+	return append(line, '}')
 }
 
 func errorResponse(id int, err *APIError) ([]byte, error) {
