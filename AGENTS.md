@@ -102,6 +102,45 @@ did not follow all of them.
   changelog entry, and verify it on a running system before proposing it.
 - Do not push until the maintainer says to.
 
+## Current state, 2026-12-28 Wave 2 search port
+
+On branch `port/wave2-search` off `unstable` at `85df655`, the Wave 2 search
+port is committed locally and awaits maintainer hand testing. Nothing was
+pushed.
+
+It ports fork commits `a933d48`, `eac218e`, `040d8d1`, `9389893`, `9dbdafd`,
+`562c0c6`, `e7ca837` and `5f267a1`, with the `1893c83` walker base and the
+`2d2e770` guarded reread, and raises protocol 13 to 14 on both sides.
+`backend/search.go`, `walk.go`, `contents.go`, `found.go` and `spindle.go`
+read folders in parallel with one reader on slow disks, scan contents with
+bounded workers and a 50/250 ms `found` stream, and confine the walk with
+`openat2(RESOLVE_BENEATH|RESOLVE_NO_SYMLINKS)` and folder-relative
+`O_NOFOLLOW` content opens. The standalone 200,000-entry visited ceiling,
+invalid UTF-8 counting, `MaxSizeSet` zero-max semantics, content caps and
+exact-limit truncation behavior are preserved. `trash_roots.go` carries mount
+kind and source for spindle detection. `MainWindow.qml`, `Backend.qml`,
+`protocol.js` and `details.js` show live results, ignore stale notices, wait
+for drag or box selection to end before updating, and keep the folder's order
+and avoid needless rereads when the find bar closes. `tests/Search.qml` covers
+the stable order and live answer, and new tests are in
+`backend/{walk,contents,found,spindle}_test.go` plus `search_test.go`.
+
+Verification with pinned tools (`/tmp/opencode/wave2-env.sh`): `gofmt -l`,
+`go vet`, focused `-race` search/walk/contents/found/spindle tests and all 44
+Node test files passed. Full `go test -count=1 ./...` under `umask 022`
+passed except the host-only `TestStandardFolderBehindALink` (`/mnt/data`
+ambiguity); the isolation and sandbox cap tests passed. Offscreen
+`tests/search.sh` passed in lithic, material and fluent light and dark;
+Adwaita dark and light fail at the pre-existing line 129 style warning.
+`navigation`, `session` and `file-gestures` passed; `live-refresh` and `tabs`
+fail identically on untouched base `85df655`. On the real Wayland desktop in
+material dark, `tests/Search.qml` passed in 19 s with isolated
+HOME/config/cache/runtime and the workspace Wave 2 backend and QML
+(`/tmp/opencode/wave2-live-search/run-material-dark.log`), leaving real
+Ryofiles config and cache untouched. A direct wire probe over 70,000
+disposable files emitted `found` for request 1 at 57.9 ms (24 entries) and the
+final answer at 73.8 ms (35 entries) after it.
+
 ## Current state, 2026-12-28 Wave 1 test diagnostics
 
 On branch `port/wave1-test-diagnostics` off `unstable` at `3902a7d`, the

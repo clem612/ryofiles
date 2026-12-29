@@ -147,7 +147,7 @@ type MediaInfoResult struct {
 // apiVersion goes up with every command that is added or changes its shape,
 // together with the one in quickshell/lib/protocol.js. A window that meets an
 // older backend can then say so instead of failing piece by piece.
-const apiVersion = 13
+const apiVersion = 14
 
 // PingResult is the reply to ping.
 type PingResult struct {
@@ -197,6 +197,18 @@ func kindOf(entry fs.DirEntry) Kind {
 		return KindDir
 	}
 	return kindOfName(entry.Name())
+}
+
+// kindOfModeName is kindOf for a directory record whose mode is already known,
+// so the hot search walk needs no fs.DirEntry.
+func kindOfModeName(mode fs.FileMode, name string) Kind {
+	if mode&fs.ModeSymlink != 0 {
+		return KindLink
+	}
+	if mode.IsDir() {
+		return KindDir
+	}
+	return kindOfName(name)
 }
 
 func kindOfName(name string) Kind {

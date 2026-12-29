@@ -280,6 +280,70 @@ the format stays familiar and auditable.
 
 ## Change log
 
+### 2026-12-28 Search stays inside its folder and reads within bounds
+
+`searchFiles` now walks through `walkFolders` (`walk.go`). The searched
+folder is opened once with `O_NOFOLLOW` and held; every folder below it is
+opened against that descriptor with `openat2` and
+`RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS`, so a folder swapped for a link
+while the walk runs leads nowhere. Directory entries are cut from `getdents`
+records with every length checked before use, and `DT_UNKNOWN` falls back to
+`fstatat` with `AT_SYMLINK_NOFOLLOW`. Symlinks are neither followed nor
+entered. Files are opened through their folder's descriptor with
+`O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC`; only regular files are read. Shared
+file lists hold a count on the folder descriptor, and the last list given
+back closes it, including on cancel.
+
+Up to sixteen workers read folders at once, with one reader at a time on a
+disk that turns or whose backing cannot be identified (a network share or a
+FUSE mount), wherever that disk lies below the start. The walk reads names
+with no allocation beyond the folders it enters, checks cancel at every
+name and file, and returns the same names in the same order as the old
+single-threaded walk. The standalone visited ceiling of 200,000 entries
+still stops a broad search and marks the answer truncated, and invalid UTF-8
+names are skipped and counted in the content path too. The text matcher
+counts comparisons while scanning, so a needle that appears too often ends
+that probe and cannot hold a worker. Content reads keep the 8 MiB per-file
+cap, the binary probe and `contentSkipped` counts; a buffer grown past 1 MiB
+takes one of four shared places, keeping all workers together under 60 MiB.
+
+Protocol 14 adds the unsolicited `found` event (id 0, `request` the search
+id, validated `SearchResult`). `found.go` sends the answer so far after a
+50 ms first delay and at most every 250 ms, only while it grows, and waits
+for an in-flight notice before the final answer is written, so no notice
+can arrive after the answer. The window ignores stale notices, defers
+updates while files are dragged or box-selected, and treats the answer as
+final. A kept folder order and a guarded reread keep closing the find bar
+from re-sorting or re-reading unless the listing may be out of date.
+
+Verification:
+
+- `gofmt -l`, `go vet -ldflags "$RYOFILES_TEST_LDFLAGS" ./...` and focused
+  `go test -count=1` and `-race` runs over Search, Walk, Contents, Found and
+  Spindle passed with pinned tools under `umask 022`. Full
+  `go test -count=1 ./...` passed except the known host-only
+  `TestStandardFolderBehindALink`, whose `/mnt/data/Documents` ambiguity
+  exists on this machine; the isolation and sandbox cap tests passed.
+- `TestSearchAnswersAsBefore` compares 40 random trees and 12 queries per
+  tree against the old walk; `TestSearchStaysInsideWhenAFolderBecomesALink`,
+  `TestSearchSkipsUnsupportedNamesInContent`, `TestSearchStopsAtVisitedCeiling`,
+  `TestTextSearchIsNotHeldByANearlyFullNeedle`, `TestTextReaderCrossesItsBuffers`,
+  the `FuzzTextSearch` seeds and `TestServeSearchWritesFoundLines` passed.
+- All 44 Node test files passed. Offscreen `tests/search.sh` passed for
+  lithic, material and fluent in light and dark; its Adwaita dark and light
+  runs fail at the pre-existing style warning also seen on untouched base
+  `85df655`. Offscreen `navigation`, `session` and `file-gestures` passed;
+  `live-refresh` and `tabs` fail identically on untouched base `85df655`.
+- On the real Wayland display in material dark, `tests/Search.qml` passed
+  in 19 s with isolated HOME/config/cache/runtime, disposable fixtures and
+  the Wave 2 worktree backend and QML over the packaged Quickshell wrapper.
+  Real `~/.config/ryofiles` and `~/.cache/ryofiles` stayed unchanged and no
+  process remained. A wire probe against the built backend over 70,000
+  disposable files returned a `found` line for request 1 at 57.9 ms with 24
+  entries and the final answer at 73.8 ms with 35 entries after it.
+
+Committed locally on `port/wave2-search`; nothing was pushed.
+
 ### 2026-12-28 Phone verification phase and staging cleanup
 
 Phone tree verification now holds one `Verifying` progress phase across an

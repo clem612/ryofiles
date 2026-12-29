@@ -324,10 +324,10 @@ Singleton {
 
     // Recursive search in one folder. The backend walks the tree, filters and
     // caps the reply; the callback receives the validated result object.
-    function search(path, fields, callback, onFailure) {
+    function search(path, fields, callback, onFailure, onFound) {
         const request = Object.assign({ path: path }, fields);
         return backend._send(Protocol.kinds.search, request,
-            { callback: callback, onFailure: onFailure });
+            { callback: callback, onFailure: onFailure, onFound: onFound });
     }
 
     // Watch the folder on screen for changes. The backend keeps one watch and
@@ -908,6 +908,11 @@ Singleton {
             if (reply.event === "progress") {
                 const running = backend._pending[reply.request];
                 if (running && running.onPart) running.onPart(reply.part, reply.done, reply.total, reply.phase);
+                return;
+            }
+            if (reply.event === "found") {
+                const asked = backend._pending[reply.request];
+                if (asked && asked.kind === Protocol.kinds.search && asked.onFound) asked.onFound(reply.result);
                 return;
             }
             if (reply.event === "devicesChanged") {

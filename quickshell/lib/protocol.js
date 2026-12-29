@@ -56,6 +56,11 @@ function parseLine(line) {
                 ? { id: 0, ok: true, event: "progress", request: value.request, part: Math.min(1, value.done / value.total), done: Math.min(value.done, value.total), total: value.total,
                     phase: value.phase === "verifying" ? "verifying" : "" } : null;
         }
+        if (value.event === "found") {
+            const asked = Number.isSafeInteger(value.request) && value.request > 0;
+            const result = asked ? validateSearchResult(value.result) : null;
+            return result ? { id: 0, ok: true, event: "found", request: value.request, result: result } : null;
+        }
         if (value.ok !== false || value.code !== codes.requestTooLarge) return null;
     }
     if (value.ok !== true
@@ -685,7 +690,7 @@ function validateOpenWithAppsResult(result) {
 // 4 MiB byte limit without needing a Web API like TextEncoder in QML.
 var maxRequestCodeUnits = 1000000;
 // The same number as apiVersion in backend/model.go: raise both together.
-var apiVersion = 13;
+var apiVersion = 14;
 // Metadata is asked for in small batches, so visible rows never wait for all.
 var statBatchCodeUnits = 16000;
 var codes = { requestTooLarge: "request_too_large", unknownCommand: "unknown_command", changed: "changed", password: "password", noFolder: "no_folder", phoneCopyMetadata: "phone_copy_metadata" };

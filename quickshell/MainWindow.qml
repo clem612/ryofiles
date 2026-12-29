@@ -200,6 +200,12 @@ DesignScope {
     property var _listingRequests: ({})
     property var _tabListingPending: ({})
     property var _tabListingErrors: ({})
+    // the search was run again in place of the listing under it
+    property bool _behind: false
+    // The folder is read again after the find bar has closed only when its listing
+    // may be old, and late: the walk through a big one holds up frames.
+    function _readIfBehind() { if (window._behind || window.watchedPath !== window.currentPath) reread.restart(); }
+    Timer { id: reread; interval: 500; onTriggered: window.refreshListing() }
     property bool _noticeFromListing: false
     // A listing lost to a backend exit is not a folder error: remember the
     // request so recovery can reissue only that current read.
@@ -606,7 +612,7 @@ DesignScope {
                 window.searchContentSkipped = 0;
                 window.searchPending = false;
                 window._syncActiveTab();
-                window.refreshListing();
+                window._readIfBehind();
             }
             return;
         }
@@ -629,6 +635,7 @@ DesignScope {
         }
         const owner = window.activeTabId;
         const hadResults = window.searchActive && keepSelection;
+        const waiting = window.searchPending;
         window._cancelSearchForTab(owner);
         if (!window.asking) {
             if (!keepSelection) window.clearSelection();
@@ -642,7 +649,7 @@ DesignScope {
         window.searchActive = true;
         window.searchBarOpen = true;
         // what is shown stays while it is asked again: no flicker, no lost choice
-        window.searchPending = !(hadResults && window.searchResults.length > 0);
+        window.searchPending = waiting || !(hadResults && window.searchResults.length > 0);
         if (!hadResults) {
             window.searchResults = [];
             window.searchTruncated = false;
@@ -659,7 +666,9 @@ DesignScope {
                     return;
                 }
                 window._failSearch(owner, requestId, message, code);
-            });
+            },
+            // a part of the list must not stand in for the whole one it replaces
+            hadResults && window.searchResults.length ? undefined : result => window._showFound(owner, requestId, result));
         if (syncFailure !== "" || syncCode !== "") {
             window.searchPending = false;
             window.searchActive = false;
@@ -699,7 +708,7 @@ DesignScope {
         }
         window.asking = false;
         fileListPane.forceActiveFocus();
-        if (window.searchPending) window._pickFirst = true;
+        if (window.searchPending && !window.searchResults.length) window._pickFirst = true;
         else if (window.searchActive) window.moveCursor("home", false);
         else window.searchBarOpen = false;
     }
@@ -1091,7 +1100,33 @@ DesignScope {
         onFinished: report => window._recipeEnded(report)
     }
 
+    // What the backend has found so far stands on the screen while the search
+    // still runs. Only the active tab draws it, and searchPending stays: the
+    // answer comes after and is the last word, so the kept lists are not touched.
+    function _showFound(ownerId, id, result) {
+        if (window._tabSearchPending[ownerId] !== id || ownerId !== window.activeTabId) return;
+        if (window.handBusy) return void (window._whenFree = () => window._showFound(ownerId, id, result));
+        window.searchResults = Files.decorate(result.entries || []);
+        // chosen now: at the end of the search the reader may have chosen another
+        if (window._pickFirst && !window.asking && window.searchResults.length) {
+            window._pickFirst = false;
+            window.moveCursor("home", false);
+        }
+    }
+
+    // A frame that is drawn and files that are carried end when the list changes,
+    // so what a search brings waits for the hand. The newest is all it needs.
+    readonly property bool handBusy: selectionBox.tracking || fileDrag.active
+    property var _whenFree: null
+    onHandBusyChanged: {
+        if (window.handBusy || !window._whenFree) return;
+        Qt.callLater(window._whenFree);
+        window._whenFree = null;
+    }
+
     function _applySearch(ownerId, id, result) {
+        if (window.handBusy && ownerId === window.activeTabId && window._tabSearchPending[ownerId] === id)
+            return void (window._whenFree = () => window._applySearch(ownerId, id, result));
         delete window._searchOwners[id];
         if (window._tabSearchPending[ownerId] !== id) return;
         delete window._tabSearchPending[ownerId];
@@ -1159,6 +1194,7 @@ DesignScope {
         const asked = window.asking;
         window.asking = false;
         window.askedNames = [];
+        window._pickFirst = window._openFirst = false;
         window._stopSearchDebounce();
         window._cancelSearchForTab(window.activeTabId);
         window.searchActive = false;
@@ -1175,12 +1211,13 @@ DesignScope {
         if (findBar.searchField.activeFocus) fileListPane.forceActiveFocus();
         if (!asked) window.clearSelection();
         window._syncActiveTab();
-        window.refreshListing();
+        window._readIfBehind();
     }
 
     function _resetSearchState() {
         window.asking = false;
         window.askedNames = [];
+        window._pickFirst = window._openFirst = false;
         window._stopSearchDebounce();
         window._cancelSearchForTab(window.activeTabId);
         window.searchActive = false;
@@ -1202,6 +1239,7 @@ DesignScope {
     function refreshCurrentView(keepSelection = false) {
         repository.refresh();
         if (window.searchActive) {
+            window._behind = true;
             window.runSearch(window.searchText, window.searchFilters, keepSelection || window.searchPlace !== null);
             return -1;
         }
@@ -1268,6 +1306,9 @@ DesignScope {
     // A refresh of the displayed folder waits for that tab's navigation.
     // If navigation fails, a refresh can still update the folder left open.
     function _requestListing(path, tabId = window.activeTabId, navigation = null, keepNotice = false) {
+        // any read makes the one owed to the closed find bar needless
+        reread.stop();
+        window._behind = false;
         const target = path || window.currentPath;
         const owner = tabId || window.activeTabId;
         const previous = window._tabListingPending[owner];
@@ -4203,7 +4244,7 @@ DesignScope {
                 stop();
                 return;
             }
-            if (selectionBox.tracking || fileDrag.active || dropMenu.visible || recipeRunner.running
+            if (window.handBusy || dropMenu.visible || recipeRunner.running
                 || window.job && window.planView.state === "running" && Job.kindOf(window.planView) !== "make")
                 restart();
             else
@@ -4467,8 +4508,10 @@ DesignScope {
         window.previewRefresh++;
         besidePane.load(true);
         window.syncWatch(true);
-        if (window.searchActive) window.runSearch(window.searchText, window.searchFilters, true);
-        else window.refreshListing();
+        if (window.searchActive) {
+            window._behind = true;
+            window.runSearch(window.searchText, window.searchFilters, true);
+        } else window.refreshListing();
     }
 
     // A single-file preview refresh or a cache clear also reloads the open
@@ -4897,7 +4940,12 @@ DesignScope {
     // confirmation dialogs always describe only what is visible.
     readonly property var filteredFiles: window.showsResults
         ? window.searchResults
-        : FileSearch.matches(window.files, "", window.showHidden)
+        : window.folderFiles
+    // the folder's own list and order outlive a search, so the way back is the
+    // very array that stood here before, not one sorted anew
+    readonly property var folderFiles: FileSearch.matches(window.files, "", window.showHidden)
+    readonly property var folderOrdered: Details.nameOrder(window.folderFiles, window.files,
+        window.showHidden, window.sortAscending)
     onFilteredFilesChanged: {
         const selected = Selection.toArray(window.selectedPaths);
         const kept = Selection.visibleOnly(selected, window.filteredFiles.map(entry => entry.path));
@@ -4917,7 +4965,8 @@ DesignScope {
     readonly property var _orderedFiles: window.daysView ? fileDetails.ordered : !window.detailsView && Config.sortKey === "name"
             && window.recentDate && window.recentDate !== "any" ? window.filteredFiles
         : window.detailsView || Config.sortKey !== "name" ? fileDetails.ordered
-        : Details.sort(window.filteredFiles, "name", window.sortAscending, null)
+        : window.showsResults ? Details.sort(window.filteredFiles, "name", window.sortAscending, null)
+        : window.folderOrdered
 
     implicitWidth: 820
     implicitHeight: 560
@@ -5928,7 +5977,7 @@ DesignScope {
                 window.searchText = text;
                 if (!text) window.askedNames = [];
                 if (searchField.activeFocus && !window.atTrash && !window.activeTabUnavailable) window.searchBarOpen = window.asking = true;
-                window._pickFirst = false;
+                window._pickFirst = window._openFirst = false;
                 searchDebounce.restart();
             }
             keepable: answer.keepable
@@ -5941,7 +5990,7 @@ DesignScope {
                     searchDebounce.stop();
                     window.commitSearch();
                 }
-                if (window.searchPending) window._openFirst = true;
+                if (window.searchPending && !window.searchResults.length) window._openFirst = true;
                 else if (window.searchActive) window.openHit(window.searchResults[0]);
             }
             onCloseRequested: window.clearSearch()

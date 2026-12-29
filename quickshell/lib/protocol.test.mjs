@@ -29,7 +29,7 @@ check("a new command raises the number", () => {
         if (kind !== "operation") assert.ok(code.includes('"' + kind + '"'), kind + " is known to the backend");
     const handled = go("handler.go").match(/case ("\w+"(?:, "\w+")*|commandThumbnail)/g).join();
     // Changed on purpose? Raise apiVersion on both sides, then write the new pair here.
-    assert.equal(apiVersion + " " + createHash("sha256").update(handled).digest("hex").slice(0, 12), "13 602d58acf0ad");
+    assert.equal(apiVersion + " " + createHash("sha256").update(handled).digest("hex").slice(0, 12), "14 602d58acf0ad");
 });
 
 check("validates the ask button's answers and a plan to draw", () => {
@@ -311,6 +311,21 @@ check("a progress line carries its bytes", () => {
     const line = parseLine('{"id":0,"event":"progress","request":4,"done":300,"total":1000}');
     assert.deepEqual([line.request, line.part, line.done, line.total], [4, 0.3, 300, 1000]);
     assert.equal(parseLine('{"id":0,"event":"progress","request":4,"done":1,"total":0}'), null);
+});
+
+check("a found line carries the list so far", () => {
+    const found = parseLine('{"id":0,"event":"found","request":17,"result":{"path":"/home/x","entries":[{"name":"a.txt","path":"/home/x/a.txt","kind":"file"}],"truncated":true,"contentSkipped":2}}');
+    assert.deepEqual(found, { id: 0, ok: true, event: "found", request: 17,
+        result: { path: "/home/x", entries: [{ name: "a.txt", path: "/home/x/a.txt", kind: "file", linkKind: "", relative: "" }],
+            unsupportedNames: 0, truncated: true, contentSkipped: 2 } });
+    for (const bad of ['{"id":0,"event":"found","request":0,"result":{"path":"/x","entries":[]}}',
+                      '{"id":0,"event":"found","result":{"path":"/x","entries":[]}}',
+                      '{"id":0,"event":"found","request":1.5,"result":{"path":"/x","entries":[]}}',
+                      '{"id":0,"event":"found","request":-3,"result":{"path":"/x","entries":[]}}',
+                      '{"id":0,"event":"found","request":17}',
+                      '{"id":0,"event":"found","request":17,"result":{"path":"/x","entries":[{"name":"a"}]}}',
+                      '{"id":0,"event":"found","request":17,"result":{"entries":[]}}'])
+        assert.equal(parseLine(bad), null);
 });
 
 check("validates thumbnail results", () => {
