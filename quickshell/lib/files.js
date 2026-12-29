@@ -177,6 +177,17 @@ function decorate(entries) {
     return rows;
 }
 
+// Two decorated listings that would draw the same rows in the same order.
+function same(before, after) {
+    if (before.length !== after.length) return false;
+    for (var i = 0; i < after.length; i++) {
+        var a = before[i], b = after[i];
+        if (Object.keys(a).length !== Object.keys(b).length) return false;
+        for (var key in b) if (a[key] !== b[key]) return false;
+    }
+    return true;
+}
+
 // Hidden rows are visibly quieter while still selectable and hoverable.
 function contentOpacity(hidden) {
     return hidden ? 0.55 : 1;
@@ -254,6 +265,7 @@ if (typeof module !== "undefined" && module.exports) {
         fileType: fileType,
         iconName: iconName,
         decorate: decorate,
+        same: same,
         fileFolder: fileFolder,
         rowName: rowName,
         contentOpacity: contentOpacity,

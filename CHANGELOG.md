@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- **A folder with many files is listed sooner.** The order and the signs of
+  the files are worked out once, and a big folder is drawn in pieces: the
+  files near the screen come first, then the rest over the next frames, so
+  the scroll bar and the wheel work from the first frame. A row that is not
+  drawn yet can be pressed already. The list is the same as before.
+- **Choosing many files, dragging a box with Ctrl and comparing big folders
+  keep up.** These paths used Qt's slowly searched maps and sets; they now
+  use plain tables, with the same empty, chosen and compared results.
+- **Changing tabs stops the window for less time.** A tab lands like a
+  folder now. A listing that matches what the tab already shows keeps its
+  files, order and pictures instead of being laid out again, the last few
+  tabs' name orders are remembered and forgotten when a list is replaced,
+  and the preview pane is told about the new folder once. The arrow keys go
+  on from the file chosen in this tab, not the tab you left. In the details
+  list, rows are drawn in turns and the last rows in sight can arrive a
+  frame or two later than before.
+
 - **Find reads many folders at once.** Searching used to open one folder,
   wait, then the next, so a search of a whole home was a long silent wait.
   Several folders are read together now, and the same names in the same order

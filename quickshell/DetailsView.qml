@@ -15,6 +15,8 @@ Item {
     required property FileDrag transfer
     required property Item scrollTrack
     required property var entries
+    // the entries come in their order by name
+    property bool named: false
     property var ahead: ({})
     required property var highlighted
     required property var cutPaths
@@ -27,6 +29,45 @@ Item {
     property int factsCount: 0
     readonly property int newFacts: metadata.revision
     function lookup(path) { return metadata.stats[path]; }
+    // Another folder: what fits in 7 ms is drawn with it, the other rows a few in each
+    // frame after. All of them are there at once for the pointer and the keys.
+    property int room: 7
+    property bool filling: false
+    property var _waiting: []
+    property real _began: 0
+    // how long the rows of one turn may take, in ms
+    property int _turn: 4
+    function land(turn = 4) {
+        details._turn = turn;
+        details._waiting = [];
+        details._began = 0;
+        details.filling = true;
+        filler.restart();
+    }
+    function enter(row) {
+        const now = Date.now();
+        if (!details._began) details._began = now;
+        // a very big folder stands far longer than that for itself, so more rows come with it
+        if (details.filling && now - details._began >= details.room * (details.entries.length > 5000 ? 3 : 1)) details._waiting.push(row);
+        else row.drawn = true;
+    }
+    function leave(row) { if (details._waiting.length) details._waiting = details._waiting.filter(one => one !== row); }
+    Timer {
+        id: filler
+        objectName: "rowFiller"
+        interval: 6
+        repeat: true
+        onTriggered: {
+            const began = Date.now();
+            while (details._waiting.length) {
+                if (Date.now() - began > details._turn) return;
+                details._waiting.shift().drawn = true;
+            }
+            details.filling = false;
+            filler.stop();
+        }
+    }
+
     function dateOf(entry) { return metadata.dateOf(entry); }
     property real footRoom: 0
     property bool sizeWheelEnabled: false
@@ -92,6 +133,7 @@ Item {
     DetailsModel {
         id: metadata
         entries: details.entries
+        named: details.named
         ahead: details.ahead
         sortKey: details.order
         firstRow: details.factsWanted ? details.factsFrom : details.firstRow

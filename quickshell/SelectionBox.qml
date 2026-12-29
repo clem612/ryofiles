@@ -27,13 +27,13 @@ MouseArea {
     readonly property real startY: start.y - view.contentY
     property point tip
     property var areas: new Map()
-    property var preview: new Set()
+    property var preview: Selection.among([])
 
     function cancel() {
         tracking = false;
         dragging = false;
         areas.clear();
-        preview = new Set();
+        preview = Selection.among([]);
     }
 
     // Store content coordinates, never delegates. A scrolled-out tile may
