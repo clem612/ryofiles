@@ -280,6 +280,138 @@ the format stays familiar and auditable.
 
 ## Change log
 
+### 2026-12-29 Port 9 device identity, scoped Trash and held presses
+
+The 12 fork commits in Port 9 (from `bd180c8` through `27c5a63`, with folded
+`db0021f` and `a7b072c`) are ported onto branch `port/9-drives` on top of Port 8
+`b104f16`; the work is uncommitted for maintainer hand testing. No new network
+access, command, path reach or decoder is added. Protocol stays at 14. The
+standalone `deviceExpected` `DeviceIdentity` model is kept instead of the fork's
+separate `device.id` and `deviceId` fields.
+
+- `mountDevice`, `unmountDevice` and `ejectDevice` continue to accept the
+  optional `deviceExpected` identity snapshot (`kind`, `label`, `size`, `model`,
+  `fsType`, `uuid`, `partUuid`, `serial`, `removable` and `mounted`). The backend
+  compares it through `matchesExpectedDevice` against the same `lsblk` reading
+  used to decide the action and answers `device_changed` when another drive has
+  taken the `/dev` name. An eject now looks again through `stillExpected` after
+  every unmount, which can take seconds, and before powering the drive off. If
+  the drive changed, it returns `errDeviceEject` with the new pinned
+  `msgDeviceEjectHalf` ("It was unmounted but not switched off") instead of
+  switching off another drive.
+- When a drive was shown before its identity was known, `Backend.qml` looks it
+  up again, requires the visible fields to match, and sends the refreshed
+  snapshot. Open mount and eject confirmations are revalidated through
+  `Devices.revalidateAction` and `_syncOpenDeviceConfirmations` before acting;
+  a changed or missing drive closes the confirmation with a plain notice.
+- Trash inventory for delete, replacement rollback, restore, stat and job
+  planning is limited to the home Trash and the mounts the affected paths are on
+  (`trashRootsOf`). Unrelated mounted drives are no longer asked, so a sleeping
+  or busy stick cannot stall a delete or Undo, and the set of Trash roots
+  examined for an action is narrowed. The existing safe-root and
+  `openTrashInfoDir` confinement checks are unchanged.
+- Undo recovery after delete now resolves a link's real parent and uses a
+  scoped fallback lookup so a delete whose new Trash entry was not in the first
+  inventory can still be offered for Undo; ambiguous matches are refused
+  (`onlyAmong`). `Store.qml` queues writes so an older state write cannot
+  overwrite a newer kept or Undo state.
+- Restoring a Trash item from history now verifies a requested destination
+  against the recorded original path with `sameRestoreDestination`: the base
+  names must match and both parent directories must exist and be the same
+  directory (`os.SameFile`). This accepts the link path the user deleted
+  through while still refusing a different folder or a retargeted link. The
+  restore itself still opens the recorded destination folder, and the verified
+  requested path is returned so Undo and Redo history match the shown folder.
+  `TestHistoryRestoreThroughLinkUsesVerifiedDestination` covers refusal and the
+  link round trip.
+- Held presses in work rows, the path line, the shelf and the open-drive button
+  compare the item that went down with the item under the pointer at release
+  (`Side.driveRow`, `Side.sameDrive` and the corresponding row/text checks), so
+  a row or drive replaced while the button is held cannot receive the action.
+  Side bar drive rows keep keyboard focus across number-only updates and move
+  it to a neighbor when a drive is removed; key presses from a gone drive no
+  longer reach the file list.
+- What stays open: `udisksctl` itself goes by the `/dev` name, so a drive
+  swapped in the moment between the last look and that call is not noticed. A
+  drive with no known identity, or an action from a window that sends no
+  `deviceExpected`, is treated as before.
+
+Verification with pinned Go 1.26.10, the packaged Quickshell wrapper
+`/nix/store/kjkr0psd1gq20n4n0b24q52d96x2wbap-ryofiles-qs/bin/ryofiles-qs` and
+`umask 022`:
+
+- `gofmt -l .`, `go vet ./...`, `git diff --check` and `bash -n` on the new and
+  changed shell scripts were clean; all 54 Node tests across 45 test files passed, including
+  new `side.test.mjs` and `devices.test.mjs` cases.
+- Full `go test -ldflags "$RYOFILES_TEST_LDFLAGS" -count=1 ./...` passed
+  completely (221.9 s), including `TestStandardFolderBehindALink` after that
+  test now sets its own empty drive root and `TestViewKeepsThePixelsItIsAskedFor`;
+  focused `-race` backend tests for device actions, Trash scoping, restore,
+  replacement and job trash passed. Without the pinned test flags the plain
+  suite still lacks the thumbnail sandbox and fails only that test.
+- Offscreen `tests/sidebar.sh`, `tests/device-mount.sh`, `tests/held.sh` and
+  `tests/disk.sh` passed in all eight style/mode combinations. Related
+  offscreen suites `device-eject`, `device-polling-overlap`,
+  `device-boot-filter`, `device-gvfs`, `devices-state`, `shelf`, `recipe`,
+  `kept`, `undo-redo`, `conflict`, `double-click-open`,
+  `drag-selection-actions`, `keyboard`, `live-refresh`, `tabs` and `home`
+  passed in the default style. `tests/pause.sh` passed (44 s) with a
+  10,000-empty-file fixture that stays visible long enough to pause on the
+  parallel copy engine. `tests/undo-redo.sh` passed 10 consecutive times
+  after its final Empty Trash redo assertion waits with `tryVerify`, and 20
+  consecutive times in the dev shell after the symlink fix.
+- `tests/style-gate.sh` passed all eight combinations on its own after
+  creating the isolated home's `langs.json` with the English and Arabic (RTL)
+  fixture, so it needs no external language index.
+- On the real Wayland display in isolated Material dark
+  HOME/config/cache/runtime with the workspace backend and QML and fake drive
+  tools, `tests/DeviceMount.qml` (unknown identity lookup, revalidation and
+  eject), all seven `tests/Sidebar.qml` phases (`first`, `kept`, `closed`,
+  `before`, `damaged`, `unknown`, `stay`) and `tests/Held.qml` (including drag
+  identity) passed with no QML diagnostics, no leftover process and the real
+  `~/.config/ryofiles` and `~/.cache/ryofiles` unchanged. Logs are under
+  `/tmp/opencode/port9-live/log/` and the harness is
+  `/tmp/opencode/run-port9-live.sh`.
+- The live real-USB check on `/dev/sdc` (`Ventoy` mounted, `VTOYEFI`
+  unmounted) passed in isolated Material dark state: mounting and unmounting
+  `VTOYEFI` through the app and real `udisksctl`, browsing `Ventoy`, drive-row
+  keyboard focus staying across device polls, canceling mount and eject
+  prompts without powering the stick off, external mount revalidation and
+  external unmount returning Home with "Device disconnected", home-versus-drive
+  Trash scoping, and cross-drive Delete, Restore and normal Undo. No QML
+  errors or leftover process occurred, the real profile matched before and
+  after, and the USB stick stayed in its original mount state. Evidence is
+  under `/tmp/opencode/port9-handtest/`.
+- The follow-up live hand test on the real display found that Undo after
+  deleting through a symlinked folder failed with `history_changed` because
+  the Trash record held the real path while history held the link path; the
+  `sameRestoreDestination` check above fixes it and returns the verified link
+  path. Retested live in the isolated Material dark profile: Delete, Undo,
+  Redo (Ctrl+Shift+Z) and Undo again through `DataLink` restored the original
+  file contents, moved it back to Trash, and restored it with no failed task
+  row or error notice. The disposable fixture was removed, the isolated app
+  closed, the log had no QML errors, and the real profile and USB mount state
+  were unchanged. Evidence is `/tmp/opencode/port9-handtest2/` (`shots/symlink-1-confirm.png` through
+  `symlink-5-final-restored.png`, `log/app-symlinkverify.log`,
+  `real-now-before.txt`/`real-now-after.txt`). Failed work rows staying red
+  until closed or cleared is existing `Progress.prune` behavior and was not
+  changed.
+- The final live hardware check on 2026-12-29 exercised the physical eject,
+  unplug and replug paths on the real display with the workspace Port 9
+  backend and QML and real pinned `lsblk`/`udisksctl` in isolated Material
+  dark state (`/tmp/opencode/port9-usb-live/`). Eject through the real
+  confirmation unmounted and powered off the drive, removed it from Devices
+  and returned Home with the non-error `Ejected Ventoy` notice. After each of
+  two physical replugs the stick returned as `/dev/sdb1` with the same serial;
+  the mount prompt remounted `Ventoy` (`rawda` listed) and `VTOYEFI` ended
+  unmounted. A surprise unplug while browsing returned Home after two scans
+  with the non-error `Device disconnected` notice and kept internal drives
+  listed. No QML diagnostics, no leftover app or backend process, real
+  profile files byte-identical (4,220 lines each), no stick writes, and
+  `UsbLive passed`. Two transient `ryofiles request failed` console warnings
+  (`listDir read_failed` during eject, `listDir no_folder` during surprise
+  unplug) were the expected listing race and ended in the correct Home notice.
+
 ### 2026-12-29 Port 7 find bar, slow disk and watch races
 
 The 24 fork commits in Port 7 (from `ac374e8` through `6075de8`) are ported onto

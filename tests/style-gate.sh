@@ -16,6 +16,15 @@ scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 mkdir -p "$scratch"/{backend,config,cache,runtime,home/Documents/folder}
 chmod 700 "$scratch/runtime"
+# The isolated home has no installed language index; supply the layout metadata
+# so the Arabic mirroring check can run without it.
+mkdir -p "$scratch/home/.local/share/ryoku/i18n"
+cat > "$scratch/home/.local/share/ryoku/i18n/langs.json" <<'EOF'
+{"languages":[
+    {"code":"en","name":"English","locale":"en_US.UTF-8","dir":"ltr"},
+    {"code":"ar","name":"Arabic","locale":"ar_EG.UTF-8","dir":"rtl"}
+]}
+EOF
 printf alpha > "$scratch/home/Documents/a"
 deep=clients/northwind/archive/2026/december/reports/quarterly/final-figures-for-review
 mkdir -p "$scratch/home/Documents/folder/$deep"

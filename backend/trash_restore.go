@@ -30,8 +30,7 @@ func restoreTrashItemWithHistory(ctx context.Context, path string, h *historyGua
 	if pathErr != nil {
 		return "", pathErr
 	}
-	roots := trashRoots()
-	rootPath := matchingTrashRootIn(roots, clean)
+	rootPath := matchingTrashRoot(clean)
 	if rootPath == "" {
 		return "", apiError(errBadTarget, msgNotInTrash)
 	}
@@ -52,12 +51,19 @@ func restoreTrashItemWithHistory(ctx context.Context, path string, h *historyGua
 	}
 	defer infoDir.Close()
 	info, ok := readTrashInfoAt(infoDir, relative, rootPath)
-	if !ok || inTrashStorageAmong(roots, info.OriginalPath) {
+	if !ok || inTrashStorage(info.OriginalPath) {
 		return "", apiError(errTrashInfo, msgTrashInfo)
 	}
 	original := info.OriginalPath
-	if h != nil && h.destination != "" && original != h.destination {
-		return "", historyChanged()
+	restored := original
+	if h != nil && h.destination != "" {
+		requested, pathErr := expandTargetPath(h.destination)
+		if pathErr != nil || !sameRestoreDestination(original, requested) {
+			return "", historyChanged()
+		}
+		// The restore itself uses the record's real path, but history and the
+		// window know the verified link path the item was deleted through.
+		restored = requested
 	}
 	originalName := filepath.Base(original)
 
@@ -113,7 +119,6 @@ func restoreTrashItemWithHistory(ctx context.Context, path string, h *historyGua
 		return "", apiError(errCancelled, msgCancelled)
 	}
 
-	restored := original
 	if apiErr := beginPublication(ctx); apiErr != nil {
 		return "", apiErr
 	}
@@ -145,4 +150,26 @@ func restoreTrashItemWithHistory(ctx context.Context, path string, h *historyGua
 	// error the UI would show as a failure.
 	_ = unix.Unlinkat(int(infoDir.Fd()), relative+".trashinfo", 0)
 	return restored, nil
+}
+
+// sameRestoreDestination checks that a history destination still names the
+// same folder as the Trash record, also when the user deleted through a link.
+// Both parent directories must exist and be the same real directory, and the
+// restored name must match.
+func sameRestoreDestination(recorded, requested string) bool {
+	if recorded == requested {
+		return true
+	}
+	if filepath.Base(recorded) != filepath.Base(requested) {
+		return false
+	}
+	recordedDir, err := os.Stat(filepath.Dir(recorded))
+	if err != nil || !recordedDir.IsDir() {
+		return false
+	}
+	requestedDir, err := os.Stat(filepath.Dir(requested))
+	if err != nil || !requestedDir.IsDir() {
+		return false
+	}
+	return os.SameFile(recordedDir, requestedDir)
 }

@@ -133,9 +133,12 @@ Item {
     ).concat([{ label: I18n.tr("Network"), glyph: "lan", path: "/mnt" }])
     // The rows of the drives are made for these and look the rest up: what is free changes all
     // through a copy, and a row made anew loses the keys. A text, so the same drives are no change.
-    readonly property string driveIds: JSON.stringify(sidebar.drives.map(sidebar.idOf))
+    // Another stick under the same name, or one that was mounted or let go, is a new row: a press
+    // that is held on the old one ends in nothing.
+    readonly property string driveIds: JSON.stringify(sidebar.drives.map(sidebar.rowOf))
+    function rowOf(place) { return place.device ? Side.driveRow(place.device) : place.path; }
     // a row that is about to go finds nothing
-    function driveOf(id) { return sidebar.drives.find(place => sidebar.idOf(place) === id) || { label: "", glyph: "lan", path: "" }; }
+    function driveOf(id) { return sidebar.drives.find(place => sidebar.rowOf(place) === id) || { label: "", glyph: "lan", path: "" }; }
     readonly property var today: [{ label: I18n.tr("Modified Today"), glyph: "today", hue: 3, path: "", recent: "today" }]
     readonly property var groups: [sidebar.places, sidebar.pins, sidebar.drives].filter(group => group.length > 0)
 
@@ -438,7 +441,7 @@ Item {
     component RailItem: RailButton {
         id: item
         required property var modelData
-        // a drive is known by its id
+        // a drive is known by its text
         readonly property var spot: typeof modelData === "string" ? sidebar.driveOf(modelData) : modelData
         readonly property var device: spot.device || null
         readonly property bool isStatusRow: !!spot.statusKind
@@ -669,6 +672,24 @@ Item {
             width: sidebar.width
             height: sidebar.mix(sidebar.bare.height, sidebar.listed.height)
 
+            // The keys of a drive that is gone stay here and do nothing, until an arrow or Tab goes on
+            // from where it stood.
+            property real gap: 0
+            function back(drive, reason) {
+                const row = icons.activeFocus && Array.from(icons.children).find(item => typeof item.modelData === "string" && item.visible && Side.sameDrive(item.modelData, drive));
+                if (row) row.forceActiveFocus(reason);
+            }
+            function leave(by) {
+                const all = sidebar.stops(), next = all.findIndex(item => item.parent !== icons || item.y >= icons.gap);
+                all[Math.max(0, by > 0 ? next : next - 1)].forceActiveFocus(by > 0 ? Qt.TabFocusReason : Qt.BacktabFocusReason);
+            }
+            Keys.onPressed: event => {
+                const by = { [Qt.Key_Down]: 1, [Qt.Key_Tab]: 1, [Qt.Key_Up]: -1, [Qt.Key_Backtab]: -1 }[event.key];
+                // no key may go on to the files: Return would open the one that is chosen there
+                event.accepted = icons.activeFocus;
+                if (event.accepted && by) icons.leave(by);
+            }
+
             // the open place, on the one wash that travels
             CutRect {
                 id: wash
@@ -708,7 +729,17 @@ Item {
             Repeater { model: sidebar.places; RailItem {} }
             Repeater { model: sidebar.today; RailItem {} }
             Repeater { model: sidebar.pins; RailItem {} }
-            Repeater { model: JSON.parse(sidebar.driveIds); RailItem {} }
+            Repeater {
+                model: JSON.parse(sidebar.driveIds)
+                RailItem {}
+                // the rows are new when a drive comes, goes or is mounted: the keys go along with theirs
+                onItemRemoved: (index, item) => {
+                    if (!item.activeFocus) return;
+                    icons.gap = item.y;
+                    icons.forceActiveFocus(item.focusReason);
+                    Qt.callLater(icons.back, item.modelData, item.focusReason);
+                }
+            }
             Repeater { model: sidebar.headings; GroupHead {} }
         }
     }

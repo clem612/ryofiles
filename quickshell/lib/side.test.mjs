@@ -71,3 +71,37 @@ test("a kept state this Ryofiles does not know folds nothing", () => {
     assert.equal(Side.toggled('["recent","places"]', "recent", false), '["places"]');
     assert.equal(Side.toggled("{", "devices", true), '["devices"]');
 });
+
+test("a stick is the same one mounted or not, and another one under its name is not", () => {
+    const stick = { device: "/dev/sdb1", uuid: "A-1", partUuid: "P-1", serial: "S-1", name: "USB", label: "USB", size: "8G", path: "/run/media/x/USB", mounted: true };
+    const same = (a, b) => Side.sameDrive(Side.driveRow({ ...stick, ...a }), Side.driveRow({ ...stick, ...b }));
+    assert.ok(same({}, { path: "", mounted: false, name: "8G" }));
+    assert.ok(!same({}, { uuid: "B-2" }));
+    assert.ok(!same({}, { serial: "S-2" }));
+    assert.ok(!same({}, { partUuid: "P-2" }));
+    assert.ok(!same({}, { device: "/dev/sdc1" }));
+    assert.ok(!same({}, { uuid: "", partUuid: "", serial: "" }));
+    assert.ok(same({ uuid: "", partUuid: "", serial: "" }, { uuid: "", partUuid: "", serial: "", mounted: false, path: "" }));
+    assert.ok(!same({ uuid: "", partUuid: "", serial: "" }, { uuid: "", partUuid: "", serial: "", size: "16G" }));
+    assert.ok(Side.sameDrive("/mnt", "/mnt") && !Side.sameDrive("/mnt", Side.driveRow(stick)));
+});
+
+test("a row changes when a drive's identity or look changes", () => {
+    const stick = { device: "/dev/sdb1", uuid: "A-1", partUuid: "P-1", serial: "S-1", name: "USB", label: "USB", size: "8G", path: "", mounted: false };
+    assert.notEqual(Side.driveRow(stick), Side.driveRow({ ...stick, uuid: "B-2" }));
+    assert.equal(Side.driveRow(stick, true), Side.driveRow({ ...stick, uuid: "B-2", serial: "S-2" }, true), "looks leave identity out");
+    assert.equal(Side.driveKey({ ...stick, uuid: "", partUuid: "", serial: "" }), "");
+});
+
+test("a snapshot from before the identity was known finds the same-looking device", () => {
+    const stick = { device: "/dev/sdb1", kind: "partition", label: "USB", size: "8G", model: "", fsType: "vfat", uuid: "", partUuid: "", serial: "", removable: true, mounted: false, name: "USB", path: "" };
+    const expected = { kind: "partition", label: "USB", size: "8G", model: "", fsType: "vfat", uuid: "", partUuid: "", serial: "", removable: true, mounted: false };
+    assert.equal(Side.driveKey(stick), "");
+    assert.equal(Side.sameLook(stick.device, expected, { ...stick, serial: "S-1" }), true);
+    assert.equal(Side.sameLook(stick.device, expected, { ...stick, size: "16G" }), false);
+    assert.equal(Side.sameLook(stick.device, expected, { ...stick, mounted: true }), false);
+    assert.equal(Side.sameLook(stick.device, { ...expected, mounted: undefined }, { ...stick, mounted: true }), true);
+    assert.equal(Side.sameLook(stick.device, expected, { ...stick, device: "/dev/sdc1" }), false);
+    assert.equal(Side.sameLook(stick.device, { ...expected, removable: false }, { ...stick, removable: false }), true);
+    assert.notEqual(Side.driveKey({ ...stick, uuid: "A-1" }), "");
+});

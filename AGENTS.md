@@ -102,6 +102,148 @@ did not follow all of them.
   changelog entry, and verify it on a running system before proposing it.
 - Do not push until the maintainer says to.
 
+## Current state, 2026-12-29 Port 9 device identity, scoped Trash and held presses
+
+On branch `port/9-drives` off committed Port 8 `b104f16`, the Port 9 work is
+committed locally after fixes found during live hand testing and maintainer
+acceptance. Nothing was pushed.
+
+It ports all 12 Port 9 fork commits (`bd180c8`, `ce55c02`, `d2ff4a3`, `83bbaac`,
+`d26ba61`, `11a6643`, `ebaafcf`, `6b0ec8d`, `db0021f`, `a7b072c`, `6a96b93`,
+`27c5a63`). The standalone `deviceExpected` `DeviceIdentity` model is kept
+instead of the fork's `device.id`/`deviceId` fields. `backend/device_actions.go`
+adds the `stillExpected` mid-eject check before power-off and keeps
+`matchesExpectedDevice` in the same `lsblk` reading used to decide actions;
+`backend/errors.go` adds pinned `msgDeviceEjectHalf` ("It was unmounted but not
+switched off"). `backend/trash_roots.go` scopes Trash lookup with `trashRootsOf`
+and a test-only `askDrive` probe seam, and `operations.go`, `job_run.go`,
+`trash_info.go`, `trash_restore.go`, `stat.go` and `transfer_publish.go` use it
+while preserving safe-root confinement, link-real-path fallback undo lookup and
+the existing recorded-entry guards. `backend/trash_restore.go` adds
+`sameRestoreDestination`, which accepts a history restore destination only when
+its base name matches the Trash record and both parent directories exist and
+are the same directory (`os.SameFile`); mismatches still return
+`history_changed`, and a verified link path is returned so Undo and Redo
+history match the folder the user sees. `quickshell/lib/side.js` adds `driveRow`,
+`driveKey`, `sameDrive` and `sameLook`; `lib/devices.js` relaxes unknown to
+known identity matching for revalidation. `Sidebar.qml`, `Backend.qml`,
+`MainWindow.qml`, `FilePointer.qml`, `PathStrip.qml`, `ShelfPane.qml`,
+`WorkRow.qml` and `Store.qml` handle drive focus retention and handoff, gone-drive
+keys, open confirmation revalidation, held-press identity and queued writes.
+`CHANGELOG.md`, `SECURITY.md`, `README.md` and `docs/hand-test-v1.0.0.md` are
+updated, and `tests/Held.qml` and `tests/held.sh` are new.
+
+New `tests/Held.qml` and `tests/held.sh` cover held presses on work rows, path
+strip, shelf, recipe and open-drive button including drag identity.
+`tests/Sidebar.qml` gains drive press identity, keyboard focus retention and
+gone-drive key phases; `tests/DeviceMount.qml` and `tests/device-mount.sh` cover
+unknown identity lookup, revalidation and eject; `tests/Disk.qml` and
+`tests/disk.sh` cover write ordering. `backend/history_test.go` adds
+`TestHistoryRestoreThroughLinkUsesVerifiedDestination`.
+`backend/trash_roots_test.go`, `device_actions_test.go`, `errors_test.go`,
+`side.test.mjs` and `devices.test.mjs` cover the backend and JS changes.
+
+Verification with pinned Go 1.26.10, the packaged Quickshell wrapper
+`/nix/store/kjkr0psd1gq20n4n0b24q52d96x2wbap-ryofiles-qs/bin/ryofiles-qs` and
+`umask 022`: `gofmt -l .`, `go vet ./...`, `git diff --check` and `bash -n` on
+the new and changed shell scripts were clean; all 54 Node tests across 45 test
+files passed. Full `go test -ldflags "$RYOFILES_TEST_LDFLAGS" -count=1 ./...`
+passed completely (221.9 s), including `TestStandardFolderBehindALink` after
+that test now sets its own empty `drivesAt` root instead of seeing host
+`/mnt/data`; focused `-race` backend tests for device actions, Trash scoping,
+restore, replacement and job trash passed. Without pinned flags the only extra
+failure is the known `TestViewKeepsThePixelsItIsAskedFor` (thumbnail sandbox
+not installed). Offscreen `tests/sidebar.sh`, `tests/device-mount.sh`,
+`tests/held.sh` and `tests/disk.sh` passed all eight style/mode combinations;
+related offscreen suites `device-eject`, `device-polling-overlap`,
+`device-boot-filter`, `device-gvfs`, `devices-state`, `shelf`, `recipe`,
+`kept`, `undo-redo`, `conflict`, `double-click-open`,
+`drag-selection-actions`, `keyboard`, `live-refresh`, `tabs` and `home`
+passed in the default style. `tests/pause.sh` now passes (44 s) with a
+10,000-empty-file workload that stays visible long enough to pause on the
+parallel copy engine. `tests/style-gate.sh` passes all eight combinations on
+its own after creating the isolated home's `langs.json` with the Arabic
+fixture. `tests/undo-redo.sh` passed 10 consecutive times after its final
+Empty Trash redo check waits with `tryVerify` instead of racing the operation.
+On the real
+Wayland display in isolated Material dark HOME/config/cache/runtime with the
+workspace backend and QML and fake drive tools, `tests/DeviceMount.qml`, all
+seven `tests/Sidebar.qml` phases and `tests/Held.qml` passed with no QML
+diagnostics, no leftover process and the real `~/.config/ryofiles` and
+`~/.cache/ryofiles` unchanged. Logs are under `/tmp/opencode/port9-live/log/`
+and the harness is `/tmp/opencode/run-port9-live.sh`. The installed Nix package
+still points at the committed Port 8 build
+`/nix/store/qfp8yyp4lqwdy2gb4r797xjbxx2mz07g-ryofiles-0.36.1`; it was not
+rebuilt.
+
+A live real-USB check on the real Wayland display on 2026-12-29 passed. With
+isolated Material dark HOME/config/cache/runtime on `ws-14`, workspace Port 9
+QML and backend (the earlier Port 9 build with its `lsblk`/`udisksctl` path
+constants redirected to the real pinned tools), the sidebar listed the plugged-in
+`/dev/sdc` SanDisk stick: `Ventoy` (`/dev/sdc1`, exfat) mounted with 71.7G free
+and `VTOYEFI` (`/dev/sdc2`, 32M vfat) not mounted. Mounting `VTOYEFI` through
+the app's prompt and real `udisksctl` moved it to `/run/media/ryoku/VTOYEFI` and
+opened it; Unmount from the drive menu returned it to `32M · not mounted` with
+the notice. Clicking `Ventoy` browsed its contents read-only. Tab and arrows
+focused the drive rows in visual order, focus stayed on `VTOYEFI` across several
+device polls, and Enter opened its mount prompt. Escape canceled that prompt and
+the Eject Ventoy confirmation without mounting or powering off the stick. No
+QML errors occurred (only one unrelated Quickshell `fileview` warning), no
+process or window remained, real `~/.config/ryofiles` and `~/.cache/ryofiles`
+matched before and after, and `Ventoy` stayed mounted with `VTOYEFI` unmounted
+as found. Physical eject confirmation and drive removal were exercised in the
+later live hardware check below. Evidence is in `/tmp/opencode/port9-handtest/`
+(`shots/`, `log/app.log`, `real-before.txt`/`real-after.txt`). Nothing was
+committed or pushed.
+
+The later live hand test on the real desktop covered external mount and
+unmount revalidation, home-versus-drive Trash scoping, cross-drive Delete,
+Restore and normal Undo, and found a real bug: deleting a file through a
+symlinked folder and pressing Undo failed with `history_changed` because the
+Trash record had the resolved path while history held the link path. The
+`sameRestoreDestination` fix above verifies the link's parent is the recorded
+directory and returns the verified link path. Retested live in isolated
+Material dark state (`/tmp/opencode/port9-handtest2/`): Delete through the
+`DataLink` symlink, Undo restored the file with matching content, Redo
+(Ctrl+Shift+Z) moved it back to Trash, and Undo restored it again, all with no
+failed task row, no QML diagnostics and no leftover process. The failed
+"Restoring" row seen during the hand test was investigated: failed work rows
+stay red until closed or **Clear completed** by existing `Progress.prune`
+design, so no change was made. The disposable fixture was removed, the real
+`~/.config/ryofiles` and `~/.cache/ryofiles` matched before and after, and
+`Ventoy` stayed mounted with `VTOYEFI` unmounted. Evidence is
+`/tmp/opencode/port9-handtest2/shots/symlink-1-confirm.png` through
+`symlink-5-final-restored.png`, `log/app-symlinkverify.log`,
+`real-now-before.txt`/`real-now-after.txt`. `tests/undo-redo.sh` passed 20
+consecutive times in the dev shell after the fix. Nothing was committed or
+pushed.
+
+A final live hardware check on 2026-12-29 exercised the physical eject, unplug
+and replug paths on the real Wayland display with the workspace Port 9 backend
+and QML against the real pinned `lsblk` and `udisksctl`, in isolated Material
+dark HOME/config/cache/runtime on `ws-14` (`/tmp/opencode/port9-usb-live/`).
+The SanDisk stick, `/dev/sdc1` `Ventoy` mounted and `/dev/sdc2` `VTOYEFI`
+unmounted, was ejected through the drive menu and real confirmation:
+`udisksctl` unmounted and powered off the drive, the stick left Devices, and
+the window moved Home with the non-error `Ejected Ventoy` notice. After the
+first physical replug the stick returned as `/dev/sdb1` with the same serial;
+the mount prompt mounted `Ventoy` and browsing with `rawda` listed succeeded.
+A surprise physical unplug while browsing `Ventoy` returned the active folder
+Home after two scans with the non-error `Device disconnected` notice, kept
+internal drives listed and left no error or unavailable state. After the
+second replug the same serial returned, the mount prompt remounted `Ventoy`,
+`VTOYEFI` stayed unmounted, and the final listing was readable. Assertions
+finished with `UsbLive passed`; no QML diagnostics, no leftover app or backend
+process, real `~/.config/ryofiles` and `~/.cache/ryofiles` byte-identical
+(4,220 lines each), no writes to the stick, and the final stick state `Ventoy`
+mounted at `/run/media/ryoku/Ventoy` exfat with `VTOYEFI` unmounted vfat. Two
+transient `ryofiles request failed` console warnings (`listDir read_failed`
+during eject and `listDir no_folder` during the surprise unplug) came from the
+expected unmount/unplug listing race and were followed by the correct Home
+notice; the UI never showed an error notice. Evidence is in
+`/tmp/opencode/port9-usb-live/` (`result.txt`, `final-check.txt`,
+`log/run.log`, `shots/`). Nothing was committed or pushed.
+
 ## Current state, 2026-12-29 Port 8 named side bar
 
 On branch `port/8-sidebar` off Port 7 `2a8b699`, Port 8 is

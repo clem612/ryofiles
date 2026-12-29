@@ -704,7 +704,7 @@ ShellRoot {
                 tryCompare(opDialog, "opened", true);
                 opDialog.submit();
                 tryVerify(() => !opDialog.visible && (main.lastListingId > listing || main.notice.length > 0));
-                verify(!main.canRedo);
+                tryVerify(() => !main.canRedo, 5000, "Redo Restore is gone after Empty Trash");
 
                 console.log("UndoRedo passed");
                 Qt.quit();

@@ -469,7 +469,8 @@ updater helper does, and the Go backend keeps its no-network rule.
 - `tests/file-gestures.sh` runs the app offscreen with QtTest and a disposable home
 - `tests/home.sh` covers Home, the way into a folder and back, and the double click
 - `tests/tabs.sh`, `tests/search.sh` and `tests/live-refresh.sh` cover folder tabs, recursive search and live refresh
-- `tests/sidebar.sh` covers the named side bar, its folding groups, drive rows and scrolling
+- `tests/sidebar.sh` covers the named side bar, its folding groups, drive rows, focus handoff and scrolling
+- `tests/held.sh` checks held presses on work rows, the path line, the shelf, recipe steps and the open-drive button keep their original target
 - `tests/thumbnail-replacement.sh` covers previews of replaced images with matching size and timestamp
 - `tests/icon-fallback.sh` checks shortcut badges, drag icons and thumbnail pixels as the icon theme changes
 - `tests/session.sh` covers cold boot on the home folder and tabs restoring across launches
@@ -479,7 +480,7 @@ updater helper does, and the Go backend keeps its no-network rule.
 - `tests/tile-drop.sh` presses files while the tiles of such a disk still load, and checks that the words opened come first and every tile gets its picture
 - `tests/find-lag.sh` notes the frames while the find bar closes, and says when its rows left before its frame did
 - `tests/reread.sh` checks that closing the find bar rereads a folder only when it may have changed
-- `tests/device-mount.sh` checks device mounting and safe eject with fake pinned helpers
+- `tests/device-mount.sh` checks device mounting, identity revalidation and safe eject with fake pinned helpers
 - `reuse lint` checks the repository's copyright and license metadata with the [REUSE tool](https://reuse.software/)
 - `tests/licensing.sh` checks the packaged notices and the offline About dialog in a disposable home
 - launch the app and confirm there are no QML errors

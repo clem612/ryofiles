@@ -385,7 +385,21 @@ func trashEntryWithHistory(ctx context.Context, path string, h *historyGuard) (s
 	} else if rootPath != "" {
 		return "", apiError(errTrashUnsupported, msgTrashUnsupported)
 	}
-	before := trashEntryPaths(trashRoots())
+	// the record may name the place a link on the way leads to
+	real := clean
+	if dir, err := filepath.EvalSymlinks(filepath.Dir(clean)); err == nil {
+		real = filepath.Join(dir, filepath.Base(clean))
+	}
+	want := map[string]bool{clean: true, real: true}
+	itemsOf := func(skip map[string]bool) []string {
+		found := lookInTrash(want, skip)
+		if real == clean {
+			return found[clean]
+		}
+		return append(found[clean], found[real]...)
+	}
+	was, mode, statErr := stampAt(clean)
+	before := trashEntryPaths(trashRootsOf(clean))
 	// OB-010: a stuck gio call must release its worker on cancel or timeout.
 	timed, cancel := gioContext(ctx)
 	defer cancel()
@@ -398,7 +412,17 @@ func trashEntryWithHistory(ctx context.Context, path string, h *historyGuard) (s
 		}
 		return "", gioError(timed, err)
 	}
-	trashed := findNewTrashEntry(clean, before)
+	// Without one it is in the Trash all the same, only no Undo is offered.
+	trashed := ""
+	if found := itemsOf(before); len(found) > 0 {
+		trashed = found[0]
+	} else if statErr == nil {
+		kind := KindFile
+		if mode == unix.S_IFDIR {
+			kind = KindDir
+		}
+		trashed = onlyAmong(itemsOf(nil), was, kind)
+	}
 	if h != nil && (trashed == "" || historyIDAt(unix.AT_FDCWD, trashed) != h.id) {
 		h.id = ""
 	}

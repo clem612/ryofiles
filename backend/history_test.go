@@ -306,6 +306,57 @@ func TestHistoryRestoreChecksItemAndMetadata(t *testing.T) {
 	}
 }
 
+func TestHistoryRestoreThroughLinkUsesVerifiedDestination(t *testing.T) {
+	home, files := trashTestHome(t)
+	realDir := filepath.Join(home, "Documents")
+	otherDir := filepath.Join(home, "Other")
+	if err := os.MkdirAll(realDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(otherDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(home, "Link")
+	if err := os.Symlink(otherDir, link); err != nil {
+		t.Fatal(err)
+	}
+	original := filepath.Join(realDir, "a.txt")
+	item := makeTrashedItem(t, files, "a.txt", original)
+	id := historyIDAt(unix.AT_FDCWD, item)
+	if id == "" {
+		t.Fatal("missing Trash identity")
+	}
+	req := map[string]any{
+		"cmd": "history", "historyCmd": "restoreTrashItem", "path": item,
+		"historyId": id, "historyDestination": filepath.Join(link, "a.txt"),
+	}
+	// The link does not lead to the recorded folder, so the item stays put.
+	historyRequest(t, req, "history_changed")
+	if _, err := os.Lstat(item); err != nil {
+		t.Fatal("refused restore moved the Trash item")
+	}
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(realDir, link); err != nil {
+		t.Fatal(err)
+	}
+	restored := historyRequest(t, req, "")
+	var landed string
+	if err := json.Unmarshal(restored.Result, &landed); err != nil {
+		t.Fatal(err)
+	}
+	if landed != filepath.Join(link, "a.txt") {
+		t.Fatalf("history restore landed at %q, want the verified link path", landed)
+	}
+	if data, err := os.ReadFile(filepath.Join(link, "a.txt")); err != nil || string(data) != "payload" {
+		t.Fatalf("restored file = %q, %v", data, err)
+	}
+	if _, err := os.Lstat(item); !os.IsNotExist(err) {
+		t.Fatalf("Trash item still present: %v", err)
+	}
+}
+
 func TestHistoryRenameAllChecksEachItemIdentity(t *testing.T) {
 	dir := t.TempDir()
 	idA := historyFile(t, dir, "a")

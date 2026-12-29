@@ -9,6 +9,8 @@ import Ryoku.Ui.Singletons
 import "../lib/prefetch.js" as Prefetch
 import "../lib/protocol.js" as Protocol
 import "../lib/history.js" as History
+import "../lib/side.js" as Side
+import "../lib/devices.js" as Devices
 
 // The one process bridge to the Go backend. Requests go out as one JSON line
 // each; replies come back on stdout and are matched by id.
@@ -263,15 +265,40 @@ Singleton {
         backend._send(Protocol.kinds.devices, {}, { callback: callback, onFailure: onFailure });
     }
 
+    function _deviceActionName(kind) {
+        return kind === Protocol.kinds.mountDevice ? "mount"
+            : kind === Protocol.kinds.unmountDevice ? "unmount" : "eject";
+    }
+
+    // The /dev name can go to the next stick, so the backend is told which one
+    // was meant. One shown before its identity was known is looked up again,
+    // has to look the same, and its refreshed snapshot is sent.
     function _sendDeviceAction(kind, device, expected, callback, onFailure) {
         if (typeof expected === "function") {
             onFailure = callback;
             callback = expected;
             expected = null;
         }
-        const fields = { device: device };
-        if (expected) fields.deviceExpected = expected;
-        backend._send(kind, fields, { callback: callback, onFailure: onFailure });
+        const known = !expected
+            || ["uuid", "partUuid", "serial"].some(key => typeof expected[key] === "string" && expected[key] !== "");
+        if (known) {
+            const fields = { device: device };
+            if (expected) fields.deviceExpected = expected;
+            backend._send(kind, fields, { callback: callback, onFailure: onFailure });
+            return;
+        }
+        backend.devices(reply => {
+            const list = reply && Array.isArray(reply.devices) ? reply.devices : [];
+            const now = list.find(other => other.device === device && Side.sameLook(device, expected, other));
+            if (!now) {
+                if (onFailure) onFailure("", "");
+                return;
+            }
+            const fields = { device: device };
+            const snapshot = Devices.identitySnapshot(now, backend._deviceActionName(kind));
+            if (snapshot) fields.deviceExpected = snapshot;
+            backend._send(kind, fields, { callback: callback, onFailure: onFailure });
+        }, onFailure);
     }
 
     function mountDevice(device, expected, callback, onFailure) {

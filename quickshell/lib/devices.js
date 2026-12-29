@@ -257,18 +257,37 @@ function identitySnapshot(device, action) {
     return out;
 }
 
+function identityKnown(device) {
+    var keys = ["uuid", "partUuid", "serial"];
+    for (var i = 0; i < keys.length; i++) {
+        if (typeof device[keys[i]] === "string" && device[keys[i]] !== "") return true;
+    }
+    return false;
+}
+
 function sameIdentity(expected, current) {
     if (!expected || !current || !expected.device || expected.device !== current.device) {
         return false;
     }
-    var fields = ["kind", "label", "size", "model", "fsType", "uuid", "partUuid", "serial"];
-    for (var i = 0; i < fields.length; i++) {
-        var key = fields[i];
-        var a = typeof expected[key] === "string" ? expected[key] : "";
-        var b = typeof current[key] === "string" ? current[key] : "";
-        if (a !== b) return false;
+    var lookFields = ["kind", "label", "size", "model", "fsType"];
+    for (var i = 0; i < lookFields.length; i++) {
+        var lookKey = lookFields[i];
+        var lookA = typeof expected[lookKey] === "string" ? expected[lookKey] : "";
+        var lookB = typeof current[lookKey] === "string" ? current[lookKey] : "";
+        if (lookA !== lookB) return false;
     }
     if (!!expected.removable !== !!current.removable) return false;
+    // A drive shown before any identity was read is matched again by its
+    // visible attributes; once one is known, the identity must stay the same.
+    if (identityKnown(expected)) {
+        var fields = ["uuid", "partUuid", "serial"];
+        for (var j = 0; j < fields.length; j++) {
+            var key = fields[j];
+            var a = typeof expected[key] === "string" ? expected[key] : "";
+            var b = typeof current[key] === "string" ? current[key] : "";
+            if (a !== b) return false;
+        }
+    }
     if ((expected.mounted !== false) === (current.mounted !== false)) {
         var expectedName = typeof expected.name === "string" ? expected.name : "";
         var currentName = typeof current.name === "string" ? current.name : "";

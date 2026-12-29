@@ -254,6 +254,17 @@ const labels = {
     assert.equal(Devices.sameIdentity(usb1, usb2Swapped), false);
     assert.equal(Devices.sameIdentity(usb1, { ...usb1, name: "Renamed" }), false);
 
+    // Shown before its identity was known, then the same visible drive gains one.
+    const usbUnknown = { ...usb1, uuid: "", partUuid: "", serial: "" };
+    assert.equal(Devices.sameIdentity(usbUnknown, usb1), true);
+    assert.equal(Devices.sameIdentity(usbUnknown, { ...usb1, size: "16G" }), false);
+    assert.equal(Devices.sameIdentity(usbUnknown, { ...usb1, label: "Other" }), false);
+    assert.equal(Devices.sameIdentity(usbUnknown, { ...usb1, removable: false }), false);
+    assert.equal(Devices.sameIdentity(usbUnknown, { ...usb1, name: "Renamed" }), false);
+    assert.equal(Devices.sameIdentity(usb1, usbUnknown), false);
+    assert.equal(Devices.sameIdentity({ ...usb1, serial: "" }, usb1), false, "partial identity stays strict");
+    assert.equal(Devices.sameIdentity({ ...usb1, serial: "SER-2" }, usb1), false);
+
     const mountOk = Devices.revalidateAction("mount", usb1, [rootDev, usb1], labels);
     assert.equal(mountOk.ok, true);
     assert.equal(mountOk.device.device, "/dev/sdb1");
