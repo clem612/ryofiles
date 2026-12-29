@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **Copying a folder is quicker and keeps more of each file.** A folder
+  copies through its files together, up to eight at once on a fast local
+  disk, with one worker on a spinning disk, network folder or btrfs volume.
+  Files stay private while written and keep their access lists, tags and
+  notes, and their dates to the nanosecond. Hollow files stay hollow, and a
+  file whose reported size is wrong or missing arrives whole. Pausing and
+  cancelling reach a copy promptly, FAT drives finish files without piling
+  up, and a move keeps every original if the copy comes out short or changed.
+  A successful move reports when tags or notes could not be copied.
+- **A smaller picture or film keeps its access list.** Shrinking a file
+  through a job keeps the original's access list and keeps the new copy
+  private until it is complete.
 - **Permanent deletion and Empty Trash finish sooner.** Where the drive can
   take it, several folders are cleared at once. Links are removed as links
   and nested mounts are left untouched.

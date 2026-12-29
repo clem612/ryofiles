@@ -59,7 +59,7 @@ func sameAsEncoder(t *testing.T, r Response) {
 }
 
 func TestReplyLinesAreTheEncoders(t *testing.T) {
-	old := func(id int, result any, source string, crossDevice, phoneMetadataChanged, phoneDestination bool) string {
+	old := func(id int, result any, source string, crossDevice, phoneMetadataChanged, phoneDestination, notesLost bool) string {
 		raw, err := json.Marshal(result)
 		if err != nil {
 			t.Fatal(err)
@@ -71,6 +71,7 @@ func TestReplyLinesAreTheEncoders(t *testing.T) {
 			CrossDevice:          crossDevice,
 			PhoneMetadataChanged: phoneMetadataChanged,
 			PhoneDestination:     phoneDestination,
+			NotesLost:            notesLost,
 			Result:               raw,
 		})
 		if err != nil {
@@ -83,12 +84,13 @@ func TestReplyLinesAreTheEncoders(t *testing.T) {
 		result any
 		want   string
 	}{
-		"transfer": {transferResult{path: odd, source: odd, crossDevice: true, phoneMetadataChanged: true, phoneDestination: true}, old(3, odd, odd, true, true, true)},
-		"rename":   {transferResult{path: "/a", source: "/b"}, old(3, "/a", "/b", false, false, false)},
-		"skip":     {transferResult{}, old(3, "", "", false, false, false)},
-		"nil":      {nil, old(3, nil, "", false, false, false)},
-		"text":     {odd, old(3, odd, "", false, false, false)},
-		"struct":   {struct{}{}, old(3, struct{}{}, "", false, false, false)},
+		"transfer": {transferResult{path: odd, source: odd, crossDevice: true, phoneMetadataChanged: true, phoneDestination: true, notesLost: true}, old(3, odd, odd, true, true, true, true)},
+		"notes":    {transferResult{path: odd, source: odd, notesLost: true}, old(3, odd, odd, false, false, false, true)},
+		"rename":   {transferResult{path: "/a", source: "/b"}, old(3, "/a", "/b", false, false, false, false)},
+		"skip":     {transferResult{}, old(3, "", "", false, false, false, false)},
+		"nil":      {nil, old(3, nil, "", false, false, false, false)},
+		"text":     {odd, old(3, odd, "", false, false, false, false)},
+		"struct":   {struct{}{}, old(3, struct{}{}, "", false, false, false, false)},
 	} {
 		line, err := replyLine(3, one.result, nil)
 		if err != nil || string(line) != one.want {

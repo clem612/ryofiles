@@ -7,7 +7,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"image"
 	"image/color/palette"
 	"image/gif"
@@ -84,9 +83,17 @@ func smaller(t *testing.T, path string, most int64) (string, *JobMaking) {
 		t.Fatal(err)
 	}
 	old := time.Date(2020, 1, 2, 3, 4, 5, 0, time.UTC)
-	if err := errors.Join(os.Chmod(path, 0o640), os.Chtimes(path, old, old)); err != nil {
+	// its list names somebody and denies the group, which the bits do not show
+	list := rightsACL(rightsFixed(0x01, 6), rightsEnt(0x02, 4, rightsNamed), rightsFixed(0x04, 0), rightsFixed(0x10, 4), rightsFixed(0x20, 0))
+	aclSet := rightsTrySet(t, path, aclXattrAccess, list)
+	if err := os.Chtimes(path, old, old); err != nil {
 		t.Fatal(err)
 	}
+	sourceInfo, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantMode := sourceInfo.Mode().Perm() &^ os.FileMode(processUmask)
 	how, ending, why, apiErr := planSmaller(context.Background(), path, most)
 	if apiErr != nil || how == nil {
 		t.Fatalf("plan: %q %v", why, apiErr)
@@ -107,8 +114,13 @@ func smaller(t *testing.T, path string, most int64) (string, *JobMaking) {
 	if err != nil || landed != to || info.Size() > most || info.Size() == 0 {
 		t.Fatalf("landed %s: %v %v, limit %d", landed, info, err, most)
 	}
-	if !info.ModTime().Equal(old) || info.Mode().Perm() != 0o640 {
+	if !info.ModTime().Equal(old) || info.Mode().Perm() != wantMode {
 		t.Errorf("date or access not kept: %v %v", info.ModTime(), info.Mode())
+	}
+	if aclSet {
+		if got := rightsGet(t, landed, aclXattrAccess); !bytes.Equal(got, list) {
+			t.Errorf("access list not kept: %v", got)
+		}
 	}
 	if after, _ := os.ReadFile(path); !bytes.Equal(before, after) {
 		t.Error("the old file changed")

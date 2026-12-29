@@ -100,6 +100,7 @@ type Response struct {
 	CrossDevice          bool            `json:"crossDevice,omitempty"`
 	PhoneMetadataChanged bool            `json:"phoneMetadataChanged,omitempty"`
 	PhoneDestination     bool            `json:"phoneDestination,omitempty"`
+	NotesLost            bool            `json:"notesLost,omitempty"`
 	Result               json.RawMessage `json:"result,omitempty"`
 }
 
@@ -109,6 +110,7 @@ type transferResult struct {
 	crossDevice          bool
 	phoneMetadataChanged bool
 	phoneDestination     bool
+	notesLost            bool
 }
 
 // A failed phone transfer can still have published a copy or left a
@@ -159,7 +161,7 @@ func encodeResponse(resp Response) ([]byte, error) {
 func okResponse(id int, result any) ([]byte, error) {
 	payload := result
 	var source string
-	var crossDevice, phoneMetadataChanged, phoneDestination bool
+	var crossDevice, phoneMetadataChanged, phoneDestination, notesLost bool
 	var historyID, historySourceID string
 	var historyIDs []string
 	if recorded, ok := result.(historyResult); ok {
@@ -171,6 +173,7 @@ func okResponse(id int, result any) ([]byte, error) {
 		crossDevice = transferred.crossDevice
 		phoneMetadataChanged = transferred.phoneMetadataChanged
 		phoneDestination = transferred.phoneDestination
+		notesLost = transferred.notesLost
 	}
 	var raw []byte
 	var err error
@@ -190,6 +193,7 @@ func okResponse(id int, result any) ([]byte, error) {
 		CrossDevice:          crossDevice,
 		PhoneMetadataChanged: phoneMetadataChanged,
 		PhoneDestination:     phoneDestination,
+		NotesLost:            notesLost,
 		Result:               raw,
 	}), nil
 }
@@ -240,6 +244,9 @@ func appendResponse(line []byte, r Response) []byte {
 	}
 	if r.PhoneDestination {
 		line = append(line, `,"phoneDestination":true`...)
+	}
+	if r.NotesLost {
+		line = append(line, `,"notesLost":true`...)
 	}
 	if len(r.Result) > 0 {
 		line = append(append(line, `,"result":`...), r.Result...)

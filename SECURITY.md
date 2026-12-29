@@ -280,6 +280,89 @@ the format stays familiar and auditable.
 
 ## Change log
 
+### 2026-12-29 Wave 6 copy engine keeps descriptors pinned and metadata whole
+
+The 18 Wave 6 fork commits (from the pause seat fix `dab2ae1` through
+`2df991c`) are ported onto branch `port/wave6-copy` on top of Wave 5
+`c206515`; the work is uncommitted for maintainer hand testing. Local copies
+use the new parallel engine in `backend/copy_worker.go`, `copy_io.go` and
+`copy_file.go`; phone and symlink copies keep the sequential record flow, so
+the standalone staged publish, verification, phone read-back, hard-link count
+and ctime rechecks, move retirement and recorded cleanup remain in charge.
+
+`copytree.go`'s engine is split across `copy_worker.go`, `copy_io.go` and
+`copy_file.go`. One node holds the pinned source and destination descriptors
+of a folder; children are reached with `openat2(RESOLVE_BENEATH |
+RESOLVE_NO_SYMLINKS)` or `openat` below the parent already held, never by
+resolving a path again. Source entries are opened with `O_NOFOLLOW`, new
+destination entries with `O_EXCL | O_NOFOLLOW` and mode `0600`, so a name that
+appears during the copy is an error and a swapped source entry cannot be
+followed. The source root descriptor keeps `RESOLVE_NO_SYMLINKS`. Workers
+follow the disk: eight on fast local folders, four on btrfs, one on a
+spinning disk or unidentified network/FUSE mount. Files use
+`copy_file_range` in chunks of at most four megabytes with pause and cancel
+between chunks and progress counted per chunk. FAT and exFAT bound delayed
+close and date work to 32 helpers and a stop no longer waits forever; folders
+are opened only while a worker holds them, keeping descriptor use bounded on
+wide or deep trees. The pause test waits for its pause to be answered rather
+than racing a quick copy, and the pause seat holds its lock across the claim
+so two woken loops cannot lose a pool place.
+
+A file is read to its real end rather than the stat size: a sizeless `/proc`
+file, a file that grows or shrinks during the copy, and a filesystem claim
+larger than the data all finish at the bytes read. Sparse files are laid out
+by `SEEK_DATA`/`SEEK_HOLE` with `ftruncate`, and a hole reported before data
+falls back to reading the rest; holes are preserved only on filesystems known
+to keep them (FAT and exFAT are written out piece by piece so a stop or pause
+is felt). A reflink is still tried first on btrfs. A local move compares the
+length the copy actually wrote with the landing file and keeps every original
+when it is short or changed, and the source is rechecked before retirement.
+Dates are set through the open descriptor, with nanosecond precision, and a
+symlink's date is set with `AT_SYMLINK_NOFOLLOW`; user `user.*` attributes
+are copied best-effort and a successful move reports `notesLost` when they
+could not follow. Download-origin attributes are not counted as lost.
+
+`backend/rights.go` keeps copy permissions narrow: a new file or folder is
+private while written, copies apply umask and drop special bits, and POSIX
+access lists are read from the source and destination and combined with the
+target's inherited list before the entry is published. Moves preserve the
+source mode, sticky and setgid bits and check ownership and inherited-ACL
+loss; setuid/setgid files are refused, with pinned refusal messages. A file
+with an access list cannot become group-readable through lost bits, and an
+unreadable list keeps the copy private to its owner. Shrinking a picture or
+a film through a job uses the same rights path in `shrink.go` and
+`job_smaller.go`, staging at `0600` and applying the original's list before
+sync and rename.
+
+Parallel hard-link origins share one record; followers wait on a ready
+channel and serialized link stamps under a mutex. The origin validates its
+first name before releasing followers, because each follower updates the shared
+destination stamp as the link count rises. This ordering was added after
+`go test -race` caught a real data race in `TestTransferHardLinkedSymlinks`;
+repeating that test 10 times under `-race` and the full focused race suite
+then passed.
+
+Verification with pinned tools (`/tmp/opencode/wave2-env.sh`) and `umask 022`:
+
+- `gofmt -l .`, `go vet ./...` and `git diff --check` were clean.
+- Full `go test -count=1 ./...` passed except the two known host-only checks:
+  `TestStandardFolderBehindALink` (`/mnt/data/Documents` ambiguity) and
+  `TestViewKeepsThePixelsItIsAskedFor` (thumbnail sandbox not installed).
+- Focused `-race` copy, transfer, hard-link, rights, notes, move, discard,
+  replacement, cross-device, phone, shrink, smaller and pause tests passed
+  (`/tmp/opencode/wave6-race2.log`); the hard-link test passed 10 repeated
+  `-race` runs after the fix. Focused tests cover the ported fork cases:
+  hollow regions and no-hole drives, sizeless/over-claiming/grown/short-cut
+  files, FAT delayed ends and immediate stop, low descriptor caps, worker
+  choice and fan-out, private copy rights, ACL lists and moves, user notes,
+  link date, swapped-source move, short-copy move, and the pause seat.
+- All 44 Node test files passed.
+- The new tests are adapted to this branch's staging layout and seams:
+  mid-copy rights checks inspect `.ryofiles-copy-*` entries without calling
+  `t.Fatal` from worker goroutines, hole block counts sync the source
+  fixture first (ext4 delayed allocation), and the fork's copy-log hooks use
+  `copyTreeRecord`/`copyTreeCtx` and friends.
+
 ### 2026-12-28 Parallel permanent Trash deletion
 
 `backend/remove.go` ports the fork's parallel Trash remover from `1b89333`

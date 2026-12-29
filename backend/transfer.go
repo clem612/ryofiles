@@ -6,6 +6,7 @@ package main
 import (
 	"context"
 	"path/filepath"
+	"sync/atomic"
 	"unicode/utf8"
 
 	"golang.org/x/sys/unix"
@@ -13,6 +14,10 @@ import (
 
 func handleTransfer(ctx context.Context, req Request, h *historyGuard) (any, *APIError) {
 	move := req.Cmd == "move"
+	lost := new(atomic.Bool)
+	if move {
+		ctx = context.WithValue(ctx, lostNotesKey{}, lost)
+	}
 	phone := phoneTransfer{contentsOnly: req.PhoneContentsOnly}
 	path, source, cross, err := transferEntry(ctx, req.Path, req.Target, move, req.NoCrossDevice, req.Conflict, req.Name, h, &phone)
 	if err != nil {
@@ -25,10 +30,14 @@ func handleTransfer(ctx context.Context, req Request, h *historyGuard) (any, *AP
 		if !move {
 			source = ""
 		}
-		return transferResult{
+		result := transferResult{
 			path: path, source: source, crossDevice: cross,
 			phoneDestination: phone.toPhone, phoneMetadataChanged: phone.metadataChanged,
-		}, nil
+		}
+		if move {
+			result.notesLost = lost.Load()
+		}
+		return result, nil
 	}
 	return path, nil
 }
