@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- **The side bar with names opens when you want it.** The icons at the left
+  stay as they are. Press the button above "+", or F9, and they become the
+  side bar: places with their names in groups that fold, Modified Today, the
+  free space of each drive and buttons to mount, unmount and eject it.
+  Ryofiles remembers whether you left it open and which groups you folded.
+  In a narrow window it lies over the files until you pick something.
+- **A drive shows its free space under its name.** In the side bar a long
+  drive name keeps its words, and where the name and the amount do not both
+  fit, the amount shows when you point at it. A drive that is not mounted
+  says its size and that. The rows of drives are a little higher for it, so a
+  short window no longer shows them all: the side bar now has the same bar at
+  its edge as the other lists, which says that the list goes on below.
+- **A drive keeps its place while it fills.** During a copy the free space of
+  a drive changes again and again, and each change built every drive row
+  anew. The keyboard focus on a drive was lost with it. The rows stay now
+  until a drive comes or goes.
 - **The find bar keeps its cards.** Every letter you typed made the answer
   draw its cards again, all of them in one frame, so the window stood still
   for it. The cards stay now: a new answer only says what each card stands

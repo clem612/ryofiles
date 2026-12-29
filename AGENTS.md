@@ -102,6 +102,53 @@ did not follow all of them.
   changelog entry, and verify it on a running system before proposing it.
 - Do not push until the maintainer says to.
 
+## Current state, 2026-12-29 Wave 10 named side bar
+
+On branch `port/wave10-sidebar` off Wave 7 `c5a774b`, the Wave 10 port is
+committed locally after automated, offscreen and real-display checks and
+maintainer hand testing passed. Nothing was pushed.
+
+It ports all nine Wave 10 fork commits (`754fa08`, `1db8ce7`, `ad3eeb6`,
+`09d0b04`, `056e982`, `056243a`, `4b27699`, `572598e`, `fec4cd3`).
+`quickshell/lib/side.js` and `quickshell/lib/side.test.mjs` add the named side
+bar groups, folding and bare/list row model. `quickshell/Sidebar.qml` rewrites
+the rail with the closed-by-default icon bar, named groups that fold from
+their rows and keyboard, row travel, a scroll rail in the margin, hover plates
+that stop at the rail, stable drive rows, drive free space and status lines
+under the drive name, long-name shortening and measured text, while keeping
+the standalone honest device states, pause guards, style tokens, RTL mirroring
+and accessible names. `MainWindow.qml`, `SettingsWindow.qml`,
+`Singletons/Config.qml`, `Singletons/FrameMetrics.qml`, `ViewMenu.qml` and
+`lib/strokes.js` wire F9, Escape and the menu item, the compact overlay and
+the persisted `sideOpen` and `sideShut` state. `CHANGELOG.md`, `README.md` and
+`docs/hand-test-v1.0.0.md` are updated. New `tests/Sidebar.qml` and
+`tests/sidebar.sh` cover seven phases across all four styles and both modes.
+No backend protocol or security behavior changed.
+
+Verification with pinned Go 1.26.10, the packaged Quickshell wrapper
+`/nix/store/kjkr0psd1gq20n4n0b24q52d96x2wbap-ryofiles-qs/bin/ryofiles-qs`
+and `umask 022`: `go vet ./...`, `git diff --check`, `bash -n tests/sidebar.sh`
+and all 51 Node test files passed. Offscreen `tests/sidebar.sh` passed all
+seven phases in all eight style/mode combinations (`lithic`, `material`,
+`adwaita`, `fluent`; dark and light). Related offscreen suites `devices-state`,
+`device-mount`, `device-eject`, `device-boot-filter`, `device-gvfs`,
+`device-polling-overlap`, `tabs`, `keyboard`, `beside`, `home`, `search` and
+`conflict` passed, and `desktop-clipboard` passed twice when run alone after a
+parallel-load flake. `navigation`, `file-gestures`, `preview-pane`, `layout`
+and `file-creation` fail the same way on untouched base `c5a774b`. On the real
+Wayland display in isolated Material dark HOME/config/cache/runtime with the
+workspace backend and QML and fake drive tools, all seven phases (`first`,
+`kept`, `closed`, `before`, `damaged`, `unknown`, `stay`) passed with no app
+diagnostics, no leftover process or window, and the real
+`~/.config/ryofiles` and `~/.cache/ryofiles` unchanged. The scratch test copy
+carried a scratch-only `Ryoku Settings` window title so Umbriel's shipped
+window rule floats the 1280x800 test window instead of tiling it to 944 px.
+Logs are under `/tmp/opencode/wave10-live/log/` and the harness is
+`/tmp/opencode/run-wave10-live.sh`. The local Nix package at
+`/nix/store/qfp8yyp4lqwdy2gb4r797xjbxx2mz07g-ryofiles-0.36.1` is linked from
+`.nix-ryofiles` and `~/.local/bin/ryofiles`, and its packaged QML matches
+`quickshell/`.
+
 ## Current state, 2026-12-29 Wave 7 find bar, slow disk and watch races
 
 On branch `port/wave7-find-bar` off Wave 6 `961e31b`, the Wave 7 port is
