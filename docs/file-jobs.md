@@ -64,12 +64,14 @@ does it. One press puts everything back.
 
 `files_look` and `files_find` (`backend/job_find.go`) only read. `files_find`
 matches words against names and folder names, without regard to capitals or
-accents, and by kind, date and size. With `"inside": true` it also looks for the
-words in documents, if the person has allowed that: it reads PDFs (first 20 pages, `pdftotext` in the
-sandbox), office files and plain text for 6 seconds, newest first, and says how
-many it could not look into. With that yes the documents of the open folder are looked
-into for a second and a half also when it was not asked for: a scan says nothing by its
-name. What is not in the folder is then looked for in all of Home by name, and once more
+accents, and by kind, date and size. With permission, `"inside": true`
+also looks for whole words in office files, plain text and the first 20 pages
+of PDFs using sandboxed `pdftotext`. It starts with the newest documents
+and stops assigning more after six seconds. Without an explicit `inside`
+choice, a permitted search outside Home has a shorter budget of 1.5 seconds.
+Checks already running can finish later, including checks for sensitive
+text. The answer says how many documents could not be read.
+What is not in the folder is then looked for in all of Home by name, and once more
 without the days when nothing is from then, which the answer says. A size in MB counts
 1024 x 1024, as the list does. Hidden folders, folders programs fill, links and
 other disks mounted below are left out.
@@ -119,6 +121,9 @@ knowingly. Without a folder in the call `Photos/a.jpg` can also start on the dri
 Photos, but not while the open folder has a Photos of its own (`cutShort`). A name that
 nobody told and that fits two places, such as `STICK/a.jpg`, is refused with both named
 (`onePlace`).
+
+`.`, `./` and an empty name are the folder itself and no file (`jobFile`): taken as one
+they would put all of it in the Trash. `..` in a name is never followed.
 
 Only `*` makes a pattern (`namePattern`). `Report [1].pdf` and `Who?.mp4` are names of
 files: when one is gone, `Report 1.pdf` is not taken in its place.
@@ -214,6 +219,9 @@ jobUndo  {name} -> {ok, code, said, undone}   undone: how many files are back
 jobAgain {name} -> {ok, code, said, id}       a new plan, applied at once
 event    {"id":0,"event":"job","job":<id>,"state":"planned|running|done|back|gone"}
 ```
+
+`missing` with nothing in `said`: Ryoku Settings opened at Oni Helper. Where Ryoni has
+no package (Fedora, Void Linux) and is not there, `said` says so and nothing opens.
 
 `do` is rename, move, trash or make; at most 5000 marks, none outside `folder`.
 `jobAgain` works on a plan that was put back and only for the same files (inode,

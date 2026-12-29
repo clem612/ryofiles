@@ -221,7 +221,11 @@ ShellRoot {
                 findChild(main, "fileListPane").forceActiveFocus();
                 // a click beside the files keeps the selection
                 chosen("Documents");
-                mouseClick(findChild(main, "ryofilesSidebar"), 2, findChild(main, "trashPlace").parent.y - 30);
+                // The gap above the fixed controls stays clear of drive rows.
+                const sidebar = findChild(main, "ryofilesSidebar");
+                const top = findChild(sidebar, "sideToggle").mapToItem(sidebar, 0, 0).y;
+                mouseClick(sidebar, 2, top - 4);
+                verify(!main.mountTarget && !main.ejectTarget, "the margin opened a drive prompt");
                 chosen("Documents");
                 // a folder that does not open leaves no entry behind
                 const before = main.history.join();

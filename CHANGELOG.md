@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **Home, the sidebar and search follow your system's folder names.** Downloads
+  can point to a folder called Descargas or to another disk. Folder names
+  can include quotes and backslashes. Home no longer describes a missing
+  Downloads folder as tidy. An invalid folder name falls back to English.
+- **Times follow your desktop clock.** Switch between 12 and 24 hours and
+  Ryofiles updates while the window is open.
+- **Ask moves only the files you name when sorting.** If you name
+  `IMG_1.jpg`, the plan leaves `IMG_1.xmp` where it is. Sorting by kind,
+  date or pattern still groups related files and tells you which ones go along.
+- **Ask remembers your last choice about searching inside documents.** If
+  you change your mind while a choice is being saved, Ryofiles saves your
+  latest choice next.
 - **The side bar with names opens when you want it.** The icons at the left
   stay as they are. Press the button above "+", or F9, and they become the
   side bar: places with their names in groups that fold, Modified Today, the
@@ -362,7 +374,13 @@
   matches.** The search backend now checks for one more match before marking
   a result as truncated, so exactly 500 matches shows a normal count while
   501 or more still says results are incomplete.
-- **Ask for something in your own words.** Press the button beside the views and say what you want: find a file you can only describe, give files new names, sort a folder, make a film small enough to send, throw away what is there twice. Nothing happens yet. The plan is drawn on your files, with the new names over the old ones or the files under the folders they would go to. Say yes and they go there; one Undo puts everything back. What you have chosen is what is meant, also after it got new names. It needs Oni Helper. It looks inside documents only after you allowed it, which is asked once and can be changed under Ask in the settings. `docs/file-jobs.md` has the rules.
+- **Ask for something in your own words.** Ask can find a file from a description,
+  rename files, sort a folder, shrink a video or find duplicates. You see the
+  plan on your files before you decide. Undo puts the changes back. Ask keeps
+  track of your selection through renames and needs your permission to look
+  inside documents. You can change that choice under Ask in Ryofiles Settings.
+  Ask needs Oni Helper, which comes with Ryoni. On Fedora and Void Linux, Ask
+  explains when Ryoni is unavailable. See `docs/file-jobs.md` for details.
 - **`ryofiles --help` answers in the terminal.** It opened a window before, and so did every option it does not know.
 - **The Trash of a USB stick shows up.** What you throw away on a FAT or exFAT stick, or on a drive with one Trash folder for everybody, is listed in the Trash and Undo brings it back. Before, it lay there unseen. A stick can no longer have Restore put a file anywhere but back on that stick.
 - **A place that is slow to open says so.** The bar tells what is being opened after a third of a second. The folder you are in stays, and every other one still opens. A Trash with thousands of files on a slow stick opens in 3 seconds instead of 24.

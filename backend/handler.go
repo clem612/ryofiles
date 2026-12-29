@@ -46,7 +46,10 @@ func handleCommand(ctx context.Context, req Request, h *historyGuard) (any, *API
 		return listTrash()
 	case "startPath":
 		path, apiErr := startPath()
-		return StartPathResult{Path: path}, apiErr
+		if apiErr != nil {
+			return nil, apiErr
+		}
+		return StartPathResult{Path: path, Folders: startFolders(path)}, nil
 	case "rename":
 		return renameEntryWithHistory(req.Path, req.Name, h)
 	case "renameAll":

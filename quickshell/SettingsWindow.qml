@@ -36,8 +36,21 @@ FloatingWindow {
     // may a question look inside documents; the backend keeps the answer
     property bool documentsInside: false
     property string documentsTrouble: ""
+    // One at a time, or the backend could write two presses in the other order. What is asked
+    // meanwhile waits, and of that the last press counts.
+    property bool _documentsBusy: false
+    property var _documentsNext: null
     function askDocuments(mode) {
+        if (settingsWin._documentsBusy) {
+            if (mode || settingsWin._documentsNext === null) settingsWin._documentsNext = mode;
+            return;
+        }
+        settingsWin._documentsBusy = true;
         Backend.operation("documents", { mode: mode }, (ok, code, message, result) => {
+            settingsWin._documentsBusy = false;
+            const next = settingsWin._documentsNext;
+            settingsWin._documentsNext = null;
+            if (next !== null) return settingsWin.askDocuments(next);
             settingsWin.documentsTrouble = ok ? "" : I18n.tr("This could not be read or changed");
             if (ok) settingsWin.documentsInside = result.inside === true;
         });

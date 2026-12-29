@@ -55,30 +55,6 @@ func taking(path string) int64 {
 	return min(st.Size, st.Blocks*512)
 }
 
-// userFolder is where Downloads or the Desktop are under this person's names.
-func userFolder(key, usual string) string {
-	home := realHome()
-	config := os.Getenv("XDG_CONFIG_HOME")
-	if !filepath.IsAbs(config) {
-		config = filepath.Join(home, ".config")
-	}
-	data, _ := os.ReadFile(filepath.Join(config, "user-dirs.dirs"))
-	for _, line := range strings.Split(string(data), "\n") {
-		value, ok := strings.CutPrefix(strings.TrimSpace(line), "XDG_"+key+"_DIR=")
-		if !ok {
-			continue
-		}
-		value = strings.Trim(value, `"`)
-		if rest, found := strings.CutPrefix(value, "$HOME/"); found {
-			value = filepath.Join(home, rest)
-		}
-		if filepath.IsAbs(value) && filepath.Clean(value) != home {
-			return filepath.Clean(value)
-		}
-	}
-	return filepath.Join(home, usual)
-}
-
 // looseBelow lists the plain files below dir, outside hidden folders, projects,
 // folders that programs fill and other disks.
 func looseBelow(ctx context.Context, dir string) map[string]fs.FileInfo {
@@ -148,6 +124,12 @@ func findTrash(ctx context.Context, here jobHere, dir string, what []string, gon
 		info := files[path]
 		return info != nil && time.Since(info.ModTime()) > age
 	}
+	// Use one set of places for the whole plan, even if the desktop changes
+	// its folder names while copies are being compared.
+	var folders map[string]string
+	if slices.Contains(what, "installers") || slices.Contains(what, "copies") {
+		folders = startFolders(realHome())
+	}
 	for _, kind := range trashWhat {
 		if !slices.Contains(what, kind) {
 			continue
@@ -177,7 +159,7 @@ func findTrash(ctx context.Context, here jobHere, dir string, what []string, gon
 				}
 			}
 		case "installers":
-			downloads := userFolder("DOWNLOAD", "Downloads")
+			downloads := folders["Downloads"]
 			for _, path := range paths {
 				// only those lying loose there: elsewhere it may be a program in use
 				if filepath.Dir(path) == downloads && installerName.MatchString(path) && older(path, installerAge) {
@@ -206,7 +188,7 @@ func findTrash(ctx context.Context, here jobHere, dir string, what []string, gon
 			if apiErr != nil {
 				return nil, errors.New(apiErr.Message)
 			}
-			places := []string{userFolder("DOWNLOAD", "Downloads"), userFolder("DESKTOP", "Desktop")}
+			places := []string{folders["Downloads"], folders["Desktop"]}
 			project := map[string]bool{}
 			for _, group := range copies.Groups {
 				var same []SpaceFile
@@ -335,6 +317,12 @@ func accountPart(part string) (tail string, ok bool) {
 	return "", false
 }
 
+// accountOwn tells of the account's name and tail, not "NAME@pc" or "~" with it.
+func accountOwn(path, tail string) bool {
+	at, ok := accountPart(filepath.Base(path))
+	return ok && at == tail
+}
+
 // cleanPart is accountPart for one with "~" in place of the name: "~ CV.pdf".
 func cleanPart(part string) (tail string, ok bool) {
 	tail, ok = strings.CutPrefix(part, "~")
@@ -378,6 +366,11 @@ func toldPlaces(name string) (places []string, told bool) {
 	return placesBelow("/", name, true), true
 }
 
+func isTold(name string) bool {
+	_, told := toldPlaces(strings.TrimSpace(name))
+	return told
+}
+
 // placesBelow are the places a way from root can mean. A part "~" is a folder
 // called so or any that stands for the account, looked up where it stands. With
 // turned a part with the account's name is too: Ryoni up to 0.6.22 puts it in for
@@ -403,12 +396,15 @@ func placesBelow(root, way string, turned bool) []string {
 			case !account:
 				next = append(next, filepath.Join(place, part))
 			case !exact:
-				next = append(next, accountFolders(place, tail)...)
+				found := accountFolders(place, tail)
+				// "~ CV.pdf" is "NAME CV.pdf". When that is gone, "NAME@pc CV.pdf" or one
+				// really called "~ CV.pdf" is not it. Office alone calls files "~$Report.docx"
+				if tail != "" && !strings.HasPrefix(tail, "$") && !slices.ContainsFunc(found, func(path string) bool { return accountOwn(path, tail) }) {
+					found = nil
+				}
+				next = append(next, found...)
 			default: // "~/." is the account's own: not one called so, and not "NAME@pc"
-				next = append(next, slices.DeleteFunc(accountFolders(place, tail), func(path string) bool {
-					at, ok := accountPart(filepath.Base(path))
-					return !ok || at != tail
-				})...)
+				next = append(next, slices.DeleteFunc(accountFolders(place, tail), func(path string) bool { return !accountOwn(path, tail) })...)
 			}
 		}
 		slices.Sort(next)
