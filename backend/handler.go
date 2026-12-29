@@ -31,7 +31,7 @@ func handleCommand(ctx context.Context, req Request, h *historyGuard) (any, *API
 	case "search":
 		return searchFiles(ctx, req)
 	case "stat":
-		return statPaths(req.Paths)
+		return statPaths(ctx, req.Paths)
 	case "folderSize":
 		return folderSizes(ctx, req.Paths)
 	case "devices":
@@ -132,25 +132,25 @@ func handleCommand(ctx context.Context, req Request, h *historyGuard) (any, *API
 		return thumbnailForContext(ctx, req.Path, req.Size)
 	case "mediaInfo":
 		return mediaInfoForContext(ctx, req.Path)
-	case "peekFolder":
-		return peekFolder(req.Path)
+	case commandPeek:
+		return peekFolder(ctx, req.Path)
 	case "copies":
 		return copiesIn(ctx, req.Path)
 	case "alike":
 		return alikeAmong(ctx, req.Paths)
 	case "space":
 		return spaceOf(ctx, req.Path)
-	case "shapes":
+	case commandShapes:
 		return pictureShapes(ctx, req.Paths)
-	case "overview":
-		return overview(req.Path, time.Now())
+	case commandOverview:
+		return overview(ctx, req.Path, time.Now())
 	case "editText":
 		return editText(req.Path, req.Mode == modeReveal)
 	case "saveText":
 		return saveText(req.Path, req.Text, req.Stamp, req.Mode == modeForce)
 	case "inkText":
 		return inkText(req.Path, req.Text, req.From, req.Size)
-	case "readText":
+	case commandReadText:
 		return readTextFor(ctx, req.Path, req.Size, req.Mode == modeReveal)
 	case "refreshThumbnail":
 		return struct{}{}, refreshThumbnail(req.Path)

@@ -102,6 +102,112 @@ did not follow all of them.
   changelog entry, and verify it on a running system before proposing it.
 - Do not push until the maintainer says to.
 
+## Current state, 2026-12-29 Wave 7 find bar, slow disk and watch races
+
+On branch `port/wave7-find-bar` off Wave 6 `961e31b`, the Wave 7 port is
+committed locally after automated, offscreen and live hand testing on the real
+display on 2026-12-29 passed. Nothing was pushed.
+
+It ports the 24 Wave 7 fork commits (`ac374e8`, `52b6318`, `06780a1`,
+`20dc4e9`, `9ac0155`, `4c4b7cb`, `5cb01f2`, `d111b25`, `0d4f3e3`, `1ce868f`,
+`fb5e2fd`, `c483bec`, `ff713f2`, `3bf9531`, `bbd8632`, `4e5122a`, `71a736c`,
+`6125d07`, `5dee567`, `1ef6157`, `89891e6`, `af92763`, `2d6c40c`, `6075de8`).
+`backend/spindle.go` and `backend/decor.go` add the decoration lane, slow
+device head limits and one-reader walks for rotating or unidentified
+network/FUSE mounts, reading `/sys/dev/block/MAJ:MIN/queue/rotational` and the
+mount table at most every two seconds (`RYOFILES_SLOW_MOUNT` is test-only).
+`protocol.go`, `serve.go`, `handler.go`, `peek.go`, `stat.go`, `overview.go`,
+`thumbnailqueue.go`, `thumbnails.go` and `watch.go` add the optional strict
+`tile` request field (decoration lane, bulk `decor` cancel, `stat` batches,
+`peekFolder` cancel), the optional directory `stamp` on listings and watches
+with an immediate listing `dirChanged` when the folder changed before the
+watch, FAT root epoch-0 handling, and `cancelled` replies the frontend now
+recognizes. `Backend.qml` sends the tile flag, tracks shapes/stills, retries a
+stilled preview at most 20 times, drops tile reads on leaving, accepts stamps,
+and handles stopped looks. `Answer.qml` keeps its cards across results and
+matches presses to the card that went down; `MainWindow.qml` keeps the find
+bar's close over the rows, rereads an unwatched folder only after the search
+closes and drops that read when another folder is asked for, clears the search
+error with the search, keeps a menu press during pending navigation, keeps a
+new watch-before-change read, short-circuits selection pruning with no
+selection, and stops a closing bar from disturbing the folder. `Board.qml`,
+`DetailsModel.qml`, `Home.qml`, `BesidePane.qml`, `FilePreview.qml`,
+`FolderArt.qml`, `SpacePane.qml`, `lib/files.js` and `lib/protocol.js` follow
+the new calls and `decorate` caching. `CHANGELOG.md`, `README.md` and
+`SECURITY.md` are updated.
+
+Existing tests were adapted with the Wave 7 hunks: `tests/DeviceMount.qml`,
+`tests/Home.qml`, `tests/LiveRefresh.qml`, `tests/Search.qml`, `tests/SlowTrash.qml`
+and `tests/search.sh` (real PNG fixture kept with its byte checks). New
+standalone tests are `tests/Reread.qml` and `tests/reread.sh`,
+`tests/FindLag.qml`, `tests/find-lag.sh` and `tests/find-frames.py`,
+`tests/TileDrop.qml` and `tests/tile-drop.sh`, and `tests/slow-drive.sh` with
+`tests/slowdrive.py` and `tests/slowdisk.c`. They follow the standalone `Case`
+convention, no `Qt.quit()`, ERR traps, copied `Case.qml` and RYOKU_QS-aware
+guards.
+
+Verification with pinned tools (`/tmp/opencode/wave2-env.sh`), `umask 022` and
+the packaged Quickshell wrapper
+`/nix/store/kjkr0psd1gq20n4n0b24q52d96x2wbap-ryofiles-qs/bin/ryofiles-qs`:
+`gofmt -l .`, `go vet ./...` and `git diff --check` were clean; full
+`go test -ldflags "$RYOFILES_TEST_LDFLAGS" -count=1 ./...` passed except the
+known host-only `TestStandardFolderBehindALink` (`/mnt/data` ambiguity);
+focused `-race` Decor/Spindle/Watch/Peek/Stat/Overview/Thumbnail/Shapes/
+DirChanged/Stamp/Cancel tests passed; all 44 Node test files passed; offscreen
+`tests/search.sh`, `tests/home.sh`, `tests/slow-trash.sh` (private tmpfs over
+`/mnt/data`), `tests/reread.sh`, `tests/device-mount.sh`,
+`tests/live-refresh.sh` and `tests/find-lag.sh` (`FILES=10`, all 11 shape/way
+cases) passed. `tests/tile-drop.sh` and `tests/slow-drive.sh` passed in a
+private user/mount namespace with the store `fusermount3` and temporary
+libfuse 3.18.2 headers fetched into `/tmp/opencode/fuse3`, linked against the
+store fuse library: `tile-drop.sh` logged `TILE ok` and `slow-drive.sh` met
+its bound (worst press 0.50 s against 1.50 s). On the real Wayland display in
+isolated Material dark HOME/config/cache/runtime with the workspace backend
+and QML, `tests/Search.qml` passed in 19 s and `tests/Reread.qml` passed in
+22 s, and the real `~/.config/ryofiles` and `~/.cache/ryofiles` matched before
+and after. Logs are under `/tmp/opencode/wave7-*.log` except the raw find-lag
+logs, which were disposable.
+
+Hand testing on 2026-12-29 drove the isolated app on the real Wayland display
+with the workspace backend and QML in Material dark
+(`/tmp/opencode/wave7-handtest`): live search refinement, card reuse and press
+identity for folders and files, scope and content-filter chips, X and Escape
+close, clean error clearing for a missing search place, watch updates while
+searching and the search-close reread dropped when navigating away, a file
+created right after navigation captured by watch-before-change, rapid external
+create/rename/delete changes, selection pruning when a chosen file vanished,
+a 1548-file folder with text decor and 48 PNG thumbnails, rapid mid-load folder
+switching, Home's stopped-look refresh retry with seven decorated place
+folders, and a file-card press. All passed with no QML errors, no leftover
+process, and the real `~/.config/ryofiles` and `~/.cache/ryofiles` identical
+across all 4154 entries including mtimes. Screenshots are in
+`/tmp/opencode/wave7-handtest/shots/` and the app log is
+`/tmp/opencode/wave7-handtest/log/app.log`.
+
+The two remaining Wave 7 subtleties were also hand-tested live the same day
+(`/tmp/opencode/wave7-slow-live`), each in a fresh private user/mount namespace
+with the real FUSE `slowdisk` helper (`/tmp/opencode/fuse3/slowdisk`), the
+packaged `ryofiles-qs`, the workspace backend and QML copied into
+`/tmp/opencode/wave7-slow-live/app`, and isolated Material dark
+HOME/config/cache/runtime. Home's stopped-look cancel used a pinned place on a
+2.5 s seek mount alongside six ordinary place folders: F5 pressed ~0.7 s after
+the window appeared emptied the shelf during the retry gap, then all seven
+cards came back including the slow `place` cover (`shots/home-0*.png`). A
+60-folder scene on a 400 ms seek mount with `RYOFILES_SLOW_MOUNT` set had all
+covers blank when `f02` was double-clicked; its 19 items opened while covers
+were still streaming, with only three of 60 drawn on the last grid capture
+(`shots/photos-*.png`). The 30-tile scene on a 150 ms seek mount showed all six
+text pages while all 12 folder cards and all 12 pictures were still blank;
+opening `t01.txt` showed the selection preview within 0.44 s and the full text
+drawer by 1.41 s after the click returned, and after Escape closed the drawer
+all 12 cards, 12 pictures and 6 texts recovered (all cards by 47 s, some still
+loading at 17 s) with no tile left plain (`shots/tiles-*.png`). All three runs
+closed cleanly with no leftover process or mount and no QML errors; the real
+`~/.config/ryofiles` and `~/.cache/ryofiles` showed no changes during the runs
+(the only timestamp delta was the pre-existing installed window closing at
+06:35:21, before the live runs began at 06:37:20). Logs are
+`/tmp/opencode/wave7-slow-live/log/{home,photos,tiles}.app.log`.
+
 ## Current state, 2026-12-29 Wave 6 copy engine port
 
 On branch `port/wave6-copy` off the committed Wave 5 `c206515`, the Wave 6

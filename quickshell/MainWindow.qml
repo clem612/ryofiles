@@ -202,11 +202,17 @@ DesignScope {
     property var _tabListingErrors: ({})
     // a listing asked of a folder that is shown already, after a search or a tab change
     property int _quiet: 0
+    // the open folder is read again while the next one is on its way
+    property int _reread: -1
     // the search was run again in place of the listing under it
     property bool _behind: false
     // The folder is read again after the find bar has closed only when its listing
     // may be old, and late: the walk through a big one holds up frames.
-    function _readIfBehind() { if (window._behind || window.watchedPath !== window.currentPath) reread.restart(); }
+    function _readIfBehind() {
+        if (window._behind || window.watchedPath !== window.currentPath) reread.restart();
+        // what went wrong in the search goes with it, as a read would have it
+        else if (window.noticeIsError && !window._holdError) window.setNotice("", false);
+    }
     Timer { id: reread; interval: 500; onTriggered: window._quiet = window.refreshListing() }
     property bool _noticeFromListing: false
     // A listing lost to a backend exit is not a folder error: remember the
@@ -261,6 +267,7 @@ DesignScope {
     // Live refresh: one inotify watch on the active folder. A change triggers
     // a debounced listing refresh and drops cached previews for touched files.
     property string watchedPath: ""
+    property string _stamp: "" // of the listing that is shown
     property bool watchUnsupported: false
     property double _watchedId: 0
     property double _lostWatchId: 0
@@ -672,7 +679,7 @@ DesignScope {
         window._cancelSearchForTab(owner);
         if (!window.asking) {
             if (!keepSelection) window.clearSelection();
-            Backend.cancelThumbnails();
+            Backend.cancelTileReads();
             Backend.resetThumbnails();
             window.previewRefresh++;
         }
@@ -1225,12 +1232,14 @@ DesignScope {
 
     function clearSearch() {
         const asked = window.asking;
+        // the search goes first: with the sheet down and a search still on, the
+        // view would lay all its results out for one step, over the folder
+        window.searchActive = false;
         window.asking = false;
         window.askedNames = [];
         window._pickFirst = window._openFirst = false;
         window._stopSearchDebounce();
         window._cancelSearchForTab(window.activeTabId);
-        window.searchActive = false;
         window.searchResults = [];
         window.searchRoot = "";
         window.searchTruncated = false;
@@ -1306,7 +1315,7 @@ DesignScope {
         window.watchedPath = path;
         window._watchPending = true;
         const seq = ++window._watchRequestSeq;
-        Backend.watchDir(path, result => {
+        Backend.watchDir(path, window._stamp, result => {
             if (seq !== window._watchRequestSeq || window.currentPath !== path) return;
             const watchId = result ? (result.watchId || 0) : 0;
             if (!result || !result.watching || (watchId > 0 && watchId <= window._lostWatchId)) {
@@ -1345,20 +1354,27 @@ DesignScope {
         const target = path || window.currentPath;
         const owner = tabId || window.activeTabId;
         const previous = window._tabListingPending[owner];
+        // The open folder is read again while the next one is on its way. That is
+        // no wish to stay, so the next one still opens.
+        const rereading = !navigation && !!previous && !!previous.navigation
+            && owner === window.activeTabId && target === window.currentPath;
         if (!navigation && previous && previous.navigation) {
             previous.refreshAfterFailure = true;
-            return 0;
+            if (!rereading) return 0;
         }
-        window._discardListing(owner);
-        window._backendReadPending = null;
-        if (owner === window.activeTabId && !navigation && (window.atTrash || target === Protocol.trashLocation))
-            window.trashListingReady = false;
+        if (!rereading) {
+            window._discardListing(owner);
+            window._backendReadPending = null;
+            if (owner === window.activeTabId && !navigation && (window.atTrash || target === Protocol.trashLocation))
+                window.trashListingReady = false;
+        }
         const id = target === Protocol.trashLocation ? Backend.listTrash()
             : Backend.listDir(target, null, (message, code) => {
                 if (code === "backend_exit") {
                     window._unlisted = null;
                     return;
                 }
+                if (rereading) return;
                 const cur = window._tabListingPending[owner];
                 window._unlisted = {
                     path: target, gone: code === Protocol.codes.noFolder,
@@ -1367,6 +1383,10 @@ DesignScope {
             }, window.daysView || Config.sortKey === "modified");
         window._listingOwners[id] = owner;
         window._listingRequests[id] = { tabId: owner, path: target };
+        if (rereading) {
+            window._reread = id;
+            return id;
+        }
         window._tabListingPending[owner] = {
             id: id, tabId: owner, path: target, navigation: navigation, keepNotice: keepNotice,
             refreshAfterFailure: !!(previous && (previous.refreshAfterFailure || !previous.navigation))
@@ -1517,7 +1537,7 @@ DesignScope {
         if (!window.searchBarOpen && findBar.searchField.activeFocus)
             fileListPane.forceActiveFocus();
         window._stopLiveRefresh();
-        Backend.cancelThumbnails();
+        Backend.cancelTileReads();
         Backend.resetThumbnails();
         window.previewRefresh++;
         const listingError = window._tabListingErrors[tab.id];
@@ -3927,6 +3947,14 @@ DesignScope {
     function stepHistory(direction) {
         const pending = window._tabListingPending[window.activeTabId];
         const navigation = pending && pending.navigation;
+        if (navigation && navigation.kind === "visit" && direction < 0) {
+            // the folder pressed has not opened yet: a step back calls it off
+            window._discardListing(window.activeTabId);
+            window._opens("");
+            if (window.searchActive || window.searchBarOpen) window.clearSearch();
+            else window.refreshListing();
+            return 0;
+        }
         const from = navigation && navigation.kind === "history" ? navigation.index : window.historyIndex;
         const index = from + direction;
         if (index < 0 || index >= window.history.length) return;
@@ -3977,16 +4005,35 @@ DesignScope {
         Details.forget(window.files);
         window.files = files;
     }
-    function _showListing(id, path, entries, unsupportedNames, prepared) {
-        window._heldLanding(window._listingOwners[id] === window.activeTabId && path !== window.currentPath
+    function _showListing(ownerId, id, path, entries, unsupportedNames, stamp, prepared) {
+        window._heldLanding(ownerId === window.activeTabId && path !== window.currentPath
                 && !!window._tabListingPending[window.activeTabId]
                 && window._tabListingPending[window.activeTabId].id === id,
-            () => window._listed(id, path, entries, unsupportedNames, prepared));
+            () => window._listed(ownerId, id, path, entries, unsupportedNames, stamp, prepared));
     }
-    function _listed(id, path, entries, unsupportedNames, prepared) {
+    function _listed(ownerId, id, path, entries, unsupportedNames, stamp, prepared) {
+        if (id === window._reread) {
+            delete window._listingOwners[id];
+            delete window._listingRequests[id];
+            if (window._reread === id) window._reread = -1;
+            if (ownerId === window.activeTabId && path === window.currentPath) {
+                const reread = Files.decorate(entries);
+                if (!(id === window._quiet && Files.same(window.files, reread))) window._replaceFiles(reread);
+                window.lastListingId = id;
+                window._stamp = stamp;
+                if (window.creationRefresh && window.creationRefresh.id === id) {
+                    window.showCreated(window.creationRefresh);
+                    window.creationRefresh = null;
+                }
+                return;
+            }
+        }
         const pending = window._takeListing(id);
-        if (!pending) return;
-        const ownerId = pending.tabId;
+        if (!pending) {
+            delete window._listingOwners[id];
+            delete window._listingRequests[id];
+            return;
+        }
         const tab = window.tabs.find(item => item.id === ownerId);
         if (!tab) return;
         const samePlace = tab.path === path;
@@ -4044,7 +4091,7 @@ DesignScope {
                 }
             }
             window._stopLiveRefresh();
-            Backend.cancelThumbnails();
+            Backend.cancelTileReads();
             Backend.resetThumbnails();
             window.clearSelection();
         }
@@ -4060,6 +4107,7 @@ DesignScope {
         window.history = visited.history;
         window.historyIndex = visited.historyIndex;
         window.usingBackend = true;
+        window._stamp = stamp;
         window._sessionReady = true;
         window._switchingTab = false;
         window.syncWatch();
@@ -4136,10 +4184,17 @@ DesignScope {
         function onDevicesChanged() {
             window.scheduleDeviceRefresh();
         }
-        function onListing(id, path, entries, unsupportedNames) {
+        function onListing(id, path, entries, unsupportedNames, stamp) {
             const ownerId = window._listingOwners[id];
-            if (ownerId === undefined || !window._tabListingPending[ownerId]
-                || window._tabListingPending[ownerId].id !== id) return;
+            const reread = id === window._reread && ownerId !== undefined;
+            if (!reread && (ownerId === undefined || !window._tabListingPending[ownerId]
+                || window._tabListingPending[ownerId].id !== id)) {
+                if (ownerId !== undefined) {
+                    delete window._listingOwners[id];
+                    delete window._listingRequests[id];
+                }
+                return;
+            }
             // The first pictures tell their shape before the folder opens, and an
             // order by date or size its facts, so no tile moves once it is there.
             // A slow disk is not waited for.
@@ -4162,18 +4217,18 @@ DesignScope {
                 shown = true;
                 if (window._listingOwners[id] === undefined) return;
                 if (here) fileDetails.ahead = facts;
-                window._showListing(id, path, entries, unsupportedNames, prepared);
+                window._showListing(ownerId, id, path, entries, unsupportedNames, stamp, prepared);
             };
             const come = () => { if (--left === 0) show(); };
             for (const paths of Details.batches(unknown, Backend.shapesBatch, Infinity)) {
                 left++;
-                Backend.pictureShapes(paths, come);
+                Backend.pictureShapes(paths, come, true);
             }
             const told = fileDetails.order === "modified" && entries.length > 0 && entries[0].modified !== undefined;
             if (here && !told && Details.needsStat(fileDetails.order))
                 for (const paths of Details.batches(entries.map(entry => entry.path), 1024, 16 * Protocol.statBatchCodeUnits - 128)) {
                     left++;
-                    Backend.stat(paths, rows => { for (const row of rows) if (row) facts[row.path] = row; come(); }, come);
+                    Backend.stat(paths, rows => { for (const row of rows) if (row) facts[row.path] = row; come(); }, come, true);
                 }
             if (prepared) {
                 left++;
@@ -4266,8 +4321,18 @@ DesignScope {
                 return;
             }
             if (kind === Protocol.kinds.listDir || kind === Protocol.kinds.listTrash) {
+                if (id === window._reread) {
+                    delete window._listingOwners[id];
+                    delete window._listingRequests[id];
+                    window._reread = -1;
+                    return;
+                }
                 const pending = window._takeListing(id);
-                if (!pending) return;
+                if (!pending) {
+                    delete window._listingOwners[id];
+                    delete window._listingRequests[id];
+                    return;
+                }
                 const tabId = pending.tabId;
                 const tab = window.tabs.find(item => item.id === tabId);
                 if (!tab) return;
@@ -4558,7 +4623,7 @@ DesignScope {
     }
     Component.onDestruction: {
         window._settle();
-        Backend.cancelThumbnails();
+        Backend.cancelTileReads();
     }
     Timer {
         id: deviceEventTimer
@@ -4591,7 +4656,7 @@ DesignScope {
     }
 
     function refreshFolder() {
-        Backend.cancelThumbnails();
+        Backend.cancelTileReads();
         Backend.resetThumbnails();
         Backend.changed(null);
         window.previewRefresh++;
@@ -5038,6 +5103,9 @@ DesignScope {
         ? null : Details.nameOrder(window.folderFiles, window.files, window.showHidden, window.sortAscending)
     onFilteredFilesChanged: {
         const selected = Selection.toArray(window.selectedPaths);
+        // hardly ever a chosen file or a live drag: the lists have nothing to prune
+        if (selected.length === 0
+            && !(fileDrag.active && fileDrag.origin === window.currentPath)) return;
         const kept = Selection.visibleOnly(selected, window.filteredFiles.map(entry => entry.path));
         // what is dragged must still be there
         if (fileDrag.active && fileDrag.origin === window.currentPath && Selection.visibleOnly(fileDrag.paths, kept).length !== fileDrag.paths.length) fileDrag.cancel();
@@ -5072,6 +5140,7 @@ DesignScope {
     // controls still receive it.
     MouseArea {
         id: outsideClickArea
+        objectName: "outsideClick"
         anchors.fill: parent
         z: 1000
         // This overlay only observes presses. Let the control below own the cursor.
@@ -6059,7 +6128,14 @@ DesignScope {
                 if (!text) window.askedNames = [];
                 if (searchField.activeFocus && !window.atTrash && !window.activeTabUnavailable) window.searchBarOpen = window.asking = true;
                 window._pickFirst = window._openFirst = false;
-                searchDebounce.restart();
+                if (String(text).trim() === "" && window.searchActive) {
+                    // the words went, so their answers go in the same frame: no rows
+                    // of a search nobody asked for are kept half a second longer
+                    searchDebounce.stop();
+                    window.commitSearch();
+                } else {
+                    searchDebounce.restart();
+                }
             }
             keepable: answer.keepable
             onKeepFocusWanted: answer.focusKeep()

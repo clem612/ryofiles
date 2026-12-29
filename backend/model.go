@@ -43,6 +43,7 @@ type ListResult struct {
 	Path             string  `json:"path"`
 	Entries          []Entry `json:"entries"`
 	Dated            bool    `json:"dated,omitempty"`
+	Stamp            string  `json:"stamp,omitempty"`
 	UnsupportedNames int     `json:"unsupportedNames,omitempty"`
 }
 

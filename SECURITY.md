@@ -280,6 +280,86 @@ the format stays familiar and auditable.
 
 ## Change log
 
+### 2026-12-29 Wave 7 find bar, slow disk and watch races
+
+The 24 Wave 7 fork commits (from `ac374e8` through `6075de8`) are ported onto
+branch `port/wave7-find-bar` on top of Wave 6 `961e31b`; the work is
+uncommitted for maintainer hand testing. No new network access, command, path
+reach or decoder is added. The backend gains a decoration lane and per-device
+spindle limits in `backend/spindle.go` and `backend/decor.go`, an optional
+`tile` field on tile-only requests, an optional directory `stamp` on listings
+and watches, folder cancellation for `peekFolder` and tile reads, and the
+frontend recognizes `cancelled` replies. `protocol.js` validates the new
+optional fields; protocol stays at 14 and older peers keep working when fields
+are absent.
+
+- A request now says itself whether it only decorates a tile. `peekFolder`,
+  `shapes`, `readText`, `overview` and `stat` take the optional `tile` field
+  (true or absent); `protocol.go` refuses any other value and `protocol.js`
+  mirrors it. Only requests marked that way enter the bounded decoration lane,
+  are stopped by the bulk `cancel` of kind `decor`, or yield the head of a slow
+  disk. A read the reader opened, such as `readText` for the pane or drawer, is
+  never in that lane and is never stopped by leaving tiles behind.
+- A rotating disk is recognized from
+  `/sys/dev/block/MAJ:MIN/queue/rotational` (a partition asks its parent disk).
+  A device that turns, a network mount and a mount without a block device are
+  read by one reader for folder walks, listings, copies and deletes, and a slow
+  disk keeps at most two decorating reads at once. The mount table and the
+  test-only `RYOFILES_SLOW_MOUNT` prefix list are read at most every two
+  seconds; a changed table forgets cached device answers. A read the reader
+  asked for counts itself in without waiting for a token and asks decorating
+  holders to stop at their next step; decoration stands back for it, bounded
+  to one second so walking a big folder cannot stop the previews of the folder
+  on screen. A preview reads nothing of its file before it has a token; cached
+  previews need none. A stopped tile read is kept as unknown and asked again,
+  and the window retries a stilled preview at most 20 times.
+- A list result now carries `stamp`, the folder's modification time, omitted
+  when the folder changed too recently or is the top of a FAT stick at epoch 0.
+  `watchDir` and `watchBeside` accept that `stamp`; if the folder differs when
+  the watch is attached, the backend emits a listing `dirChanged` at once so a
+  change between the listing and the watch is not missed. The field is
+  optional in both validators; search results do not carry it.
+- `peekFolder` is cancelable now and reports `cancelled` when stopped. `stat`
+  with `tile` stops between files when the folder is left. A stopped picture
+  shape batch or tile folder peek is kept unknown, not as a plain tile failure,
+  so it is asked again once the disk is free.
+
+Verification with pinned tools (`/tmp/opencode/wave2-env.sh`) and `umask 022`:
+
+- `gofmt -l .`, `go vet ./...` and `git diff --check` were clean.
+- Full `go test -ldflags "$RYOFILES_TEST_LDFLAGS" -count=1 ./...` passed except
+  the known host-only `TestStandardFolderBehindALink` (`/mnt/data` ambiguity).
+- Focused `-race` tests matching Decor, Spindle, Watch, Peek, Stat, Overview,
+  Thumbnail, Shapes, DirChanged, Stamp and Cancel passed
+  (`/tmp/opencode/wave7-race.log`). New backend tests are `decor_test.go`,
+  `decor_ask_test.go` and `spindle_test.go`, with additions to
+  `watch_test.go` and the existing queried command tests.
+- All 44 Node test files passed.
+- Offscreen QML suites passed using the packaged
+  `/nix/store/kjkr0psd1gq20n4n0b24q52d96x2wbap-ryofiles-qs/bin/ryofiles-qs`
+  wrapper with isolated HOME, config, cache and runtime:
+  `tests/search.sh`, `tests/home.sh`, `tests/slow-trash.sh` (in a private mount
+  namespace with tmpfs over `/mnt/data`), `tests/reread.sh`,
+  `tests/device-mount.sh`, `tests/live-refresh.sh`, and `tests/find-lag.sh`
+  with `FILES=10` across all 11 shape and way cases (`plain`, `asked`,
+  `listed`, `filters`; `escape`, `cross`, `beside`, `again`).
+- `bash -n` on the new scripts and `python3 -m py_compile` on `slowdrive.py`
+  and `find-frames.py` passed. `tests/tile-drop.sh` and `tests/slow-drive.sh`
+  passed in a private user/mount namespace with the store `fusermount3` and
+  temporary libfuse 3.18.2 headers fetched into `/tmp/opencode/fuse3` (linked
+  against the store fuse library; no repo or system files changed).
+  `tile-drop.sh` logged `TILE ok` with 12 cards, 12 shapes and 6 lines after
+  the presses and a 52 ms slowest pressed read. `slow-drive.sh` exited 0 with
+  worst press 0.50 s against the 1.50 s bound, and dropped looks and covers
+  on leaving (`/tmp/opencode/wave7-tile-drop.log`,
+  `/tmp/opencode/wave7-slow-drive.log`).
+- On the real Wayland display in Material dark with isolated HOME, config,
+  cache and runtime and the workspace backend and QML, `tests/Search.qml`
+  passed in 19 s and `tests/Reread.qml` passed in 22 s (the latter behind the
+  delayed-`held` proxy backend). Real `~/.config/ryofiles` and
+  `~/.cache/ryofiles` matched before and after, and no process or fixture was
+  left behind (`/tmp/opencode/wave7-live.log`).
+
 ### 2026-12-29 Wave 6 copy engine keeps descriptors pinned and metadata whole
 
 The 18 Wave 6 fork commits (from the pause seat fix `dab2ae1` through

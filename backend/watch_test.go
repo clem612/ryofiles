@@ -354,26 +354,35 @@ func TestServeSendsDirChangedEvents(t *testing.T) {
 	fmt.Fprintf(inW, "{\"id\":2,\"cmd\":\"watchDir\",\"path\":%q}\n", dir)
 	fmt.Fprintf(inW, "{\"id\":3,\"cmd\":\"watchBeside\",\"path\":%q}\n", dir)
 	for id := 1; id <= 3; id++ {
-		select {
-		case line, ok := <-lines:
-			if !ok {
-				t.Fatal("output closed before watchDir reply")
-			}
-			var reply Response
-			if err := json.Unmarshal([]byte(line), &reply); err != nil {
-				t.Fatal(err)
-			}
-			if reply.ID != id || !reply.OK {
-				t.Fatalf("watch reply out of order or failed: %+v, want id %d", reply, id)
-			}
-			if id > 1 {
-				var watch WatchResult
-				if err := json.Unmarshal(reply.Result, &watch); err != nil || !watch.Watching || watch.Path != dir || watch.WatchID <= 0 {
-					t.Fatalf("watch result = %s: %v", reply.Result, err)
+	replies:
+		for {
+			select {
+			case line, ok := <-lines:
+				if !ok {
+					t.Fatal("output closed before watchDir reply")
 				}
+				var reply Response
+				if err := json.Unmarshal([]byte(line), &reply); err != nil {
+					t.Fatal(err)
+				}
+				if reply.ID == 0 {
+					// A watch asked without a stamp tells at once when the
+					// folder may have changed since it was read.
+					continue
+				}
+				if reply.ID != id || !reply.OK {
+					t.Fatalf("watch reply out of order or failed: %+v, want id %d", reply, id)
+				}
+				if id > 1 {
+					var watch WatchResult
+					if err := json.Unmarshal(reply.Result, &watch); err != nil || !watch.Watching || watch.Path != dir || watch.WatchID <= 0 {
+						t.Fatalf("watch result = %s: %v", reply.Result, err)
+					}
+				}
+				break replies
+			case <-time.After(3 * time.Second):
+				t.Fatal("timed out waiting for watchDir reply")
 			}
-		case <-time.After(3 * time.Second):
-			t.Fatal("timed out waiting for watchDir reply")
 		}
 	}
 
@@ -408,4 +417,66 @@ func TestServeSendsDirChangedEvents(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("serve did not stop after input closed")
 	}
+}
+
+// What changes in a folder after it was read and before its watch is there is told
+// once the watch is.
+func TestWatchTellsWhatCameBeforeIt(t *testing.T) {
+	dir := t.TempDir()
+	events := make(chan dirEvent, 8)
+	w := newDirWatcher(func(ev dirEvent) { events <- ev })
+	defer w.close()
+	at := func(when time.Time) {
+		t.Helper()
+		w.unwatch() // it would tell of this too
+		for len(events) > 0 {
+			<-events
+		}
+		if err := os.Chtimes(dir, when, when); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func() string {
+		t.Helper()
+		result, apiErr := listDir(dir, false)
+		if apiErr != nil {
+			t.Fatal(apiErr)
+		}
+		return result.Stamp
+	}
+	watch := func(stamp string) {
+		t.Helper()
+		if result, apiErr := w.watchSince(dir, stamp); apiErr != nil || !result.Watching {
+			t.Fatal(result, apiErr)
+		}
+	}
+
+	at(time.Now().Add(-time.Hour))
+	watch(read())
+	expectNoDirEvent(t, events, 200*time.Millisecond)
+
+	stamp := read()
+	w.unwatch()
+	if err := os.WriteFile(filepath.Join(dir, "between.txt"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	watch(stamp)
+	waitDirEvent(t, events, func(ev dirEvent) bool { return ev.Path == dir && ev.Listing })
+
+	// A stick has times in whole steps of two seconds: the next change in this
+	// step would carry the same one, so the folder is read once more.
+	if left := 2*time.Second - time.Duration(time.Now().UnixNano())%(2*time.Second); left < 300*time.Millisecond {
+		time.Sleep(left)
+	}
+	at(time.Now().Truncate(2 * time.Second))
+	watch(read())
+	waitDirEvent(t, events, func(ev dirEvent) bool { return ev.Path == dir && ev.Listing })
+	// The top folder of a FAT stick has no time: it is 1970 whatever changes in it.
+	at(time.Unix(0, 0))
+	watch(read())
+	waitDirEvent(t, events, func(ev dirEvent) bool { return ev.Path == dir && ev.Listing })
+	// and once is enough
+	at(time.Now().Truncate(time.Second).Add(-time.Minute))
+	watch(read())
+	expectNoDirEvent(t, events, 200*time.Millisecond)
 }

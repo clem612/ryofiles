@@ -46,7 +46,7 @@ func TestFilenameIdentityTrash(t *testing.T) {
 	if err != nil || list.UnsupportedNames != 1 || len(list.Entries) != 1 || list.Entries[0].Path != valid {
 		t.Fatalf("listing %+v, %v", list, err)
 	}
-	stats, err := statPaths([]string{valid})
+	stats, err := statPaths(context.Background(), []string{valid})
 	if err != nil || len(stats.Stats) != 1 || stats.Stats[0].OriginalPath != "" {
 		t.Fatalf("stat %+v, %v", stats, err)
 	}
@@ -67,7 +67,7 @@ func TestFilenameIdentityStatAndClipboard(t *testing.T) {
 	if err := os.Symlink("target\xff", link); err != nil {
 		t.Fatal(err)
 	}
-	result, err := statPaths([]string{link})
+	result, err := statPaths(context.Background(), []string{link})
 	if err != nil || len(result.Stats) != 1 || result.Stats[0].Kind != "link" || result.Stats[0].Target != "" {
 		t.Fatalf("stat %+v, %v", result, err)
 	}

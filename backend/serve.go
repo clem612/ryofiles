@@ -23,12 +23,19 @@ const (
 	// Thumbnail jobs get their own workers so a burst of previews can never
 	// occupy the pool that serves listDir, stat and operations.
 	thumbWorkers = 8
+	// The reads that only fill a tile get their own pool too. Four is what they
+	// had when they shared the general one, so a fast disk is not slowed by the
+	// split; what changes is that they can no longer fill it.
+	decorWorkers = 4
 )
 
 type activeRequest struct {
 	cancel     context.CancelFunc
 	cancelable bool
 	kind       string
+	// tile marks a request the window said only decorates a tile, so the drop of the
+	// tiles can stop it by that answer and not by the command's name.
+	tile       bool
 	gate       *pauseGate // nil for work that cannot pause
 	phaseMu    sync.Mutex
 	committing bool
@@ -39,7 +46,8 @@ type activeRequest struct {
 // claim it stopped running work.
 func cancelableCommand(cmd string) bool {
 	switch cmd {
-	case commandThumbnail, "mediaInfo", "readText", "shapes", "search", "trash", "emptyTrash", "deleteTrashItem", "deletePhoneItem", "restoreTrashItem", "copy", "move", "open",
+	case commandThumbnail, "mediaInfo", commandReadText, commandShapes, commandPeek,
+		commandOverview, "search", "trash", "emptyTrash", "deleteTrashItem", "deletePhoneItem", "restoreTrashItem", "copy", "move", "open",
 		"listArchive", "lookInto", "space", "copies", "alike", "extract", "compress", "shrink", "jobUndo", "jobAgain", "gitStatus", "gitBranches", "gitDiff", "gitAdd", "gitDrop", "gitCommit":
 		return true
 	default:
@@ -64,6 +72,18 @@ type requestJob struct {
 	active   *activeRequest
 	priority int
 	seat     *seat // a place of the long pool, for the commands that run there
+	decor    bool  // the job only fills a tile, so a press of its disk goes first
+}
+
+// requestPath names the path a request works on, for the device it belongs to.
+func requestPath(req Request) string {
+	if req.Path != "" {
+		return req.Path
+	}
+	if len(req.Paths) > 0 {
+		return req.Paths[0]
+	}
+	return ""
 }
 
 // server is the state the reader goroutine and the workers share: the active
@@ -72,7 +92,8 @@ type requestJob struct {
 type server struct {
 	active sync.Map // request id -> *activeRequest
 	seats  chan struct{}
-	thumbs *thumbnailQueue
+	thumbs *laneQueue
+	decor  *laneQueue
 	handle func(context.Context, Request) (any, *APIError)
 	reply  func(id int, result any, apiErr *APIError)
 }
@@ -100,6 +121,29 @@ func (s *server) runJob(job requestJob) {
 	if ctx.Err() != nil {
 		s.dropCancelled(job)
 		return
+	}
+	// A spinning disk answers one read at a time. Nothing that only decorates a
+	// tile of that disk may hold the head when the reader is waiting for a
+	// folder of it, so both kinds of work pass through the same spindle. A press asks
+	// the decoration to let go and reads at once; decoration waits its turn.
+	// Big jobs keep their own seats and are not held, and a preview takes the head
+	// itself, only when it has to render.
+	var head *spindle
+	if job.seat == nil && req.Cmd != commandThumbnail {
+		head = spindleFor(requestPath(req))
+	}
+	if head != nil {
+		if job.decor {
+			got, give := head.decor(ctx.Done(), job.cancel)
+			if !got {
+				s.dropCancelled(job)
+				return
+			}
+			defer give()
+		} else {
+			give := head.press()
+			defer give()
+		}
 	}
 	result, apiErr := s.handle(ctx, req)
 	if job.active != nil {
@@ -190,13 +234,22 @@ func (s *server) dispatch(long <-chan requestJob, workers *sync.WaitGroup) {
 
 // handleCancel answers one cancel request. A bulk thumbnail cancel stops every
 // thumbnail at once, replacing one cancel line per tile when the user leaves a
-// folder. A single cancel reports whether work was actually stopped.
+// folder. The decoration cancel does the same for the reads that fill a tile, and
+// drops what is still queued there. A single cancel reports whether work was
+// actually stopped.
 func (s *server) handleCancel(req Request) {
-	if req.CancelKind == commandThumbnail {
+	if req.CancelKind == commandThumbnail || req.CancelKind == decorCancel {
+		queue, kind := s.thumbs, commandThumbnail
+		if req.CancelKind == decorCancel {
+			queue, kind = s.decor, ""
+		}
 		stopped := false
 		s.active.Range(func(_, value any) bool {
 			entry, ok := value.(*activeRequest)
-			if ok && entry.kind == commandThumbnail {
+			if !ok {
+				return true
+			}
+			if entry.kind == kind || (kind == "" && entry.tile) {
 				stopped = true
 				if entry.cancel != nil {
 					entry.cancel()
@@ -204,7 +257,7 @@ func (s *server) handleCancel(req Request) {
 			}
 			return true
 		})
-		for _, job := range s.thumbs.drain() {
+		for _, job := range queue.drain() {
 			s.dropCancelled(job)
 			stopped = true
 		}
@@ -226,9 +279,10 @@ func (s *server) handleCancel(req Request) {
 	s.reply(req.ID, CancelResult{Stopped: stopped}, nil)
 }
 
-// startWorkers starts both bounded pools. The general pool serves every
-// command except thumbnails; the thumbnail pool drains its own visible-first
-// queue.
+// startWorkers starts both bounded pools. The general pool serves what the
+// reader asked for; the thumbnail and decoration lanes drain their own queues,
+// so a folder full of previews cannot hold back the next folder. Watch changes
+// are ordered so an older unwatch cannot undo a new watch.
 func (s *server) startWorkers(jobs, long, watches <-chan requestJob, workers, thumbWorkersWG *sync.WaitGroup) {
 	pool := func(count int, queue <-chan requestJob) {
 		for i := 0; i < count; i++ {
@@ -242,23 +296,26 @@ func (s *server) startWorkers(jobs, long, watches <-chan requestJob, workers, th
 		}
 	}
 	pool(requestWorkers, jobs)
-	// Watch changes are ordered so an older unwatch cannot undo a new watch.
 	pool(1, watches)
 	workers.Add(1)
 	go s.dispatch(long, workers)
-	for i := 0; i < thumbWorkers; i++ {
-		thumbWorkersWG.Add(1)
-		go func() {
-			defer thumbWorkersWG.Done()
-			for {
-				job, ok := s.thumbs.pop()
-				if !ok {
-					return
+	lane := func(count int, queue *laneQueue, group *sync.WaitGroup) {
+		for i := 0; i < count; i++ {
+			group.Add(1)
+			go func() {
+				defer group.Done()
+				for {
+					job, ok := queue.pop()
+					if !ok {
+						return
+					}
+					s.runJob(job)
 				}
-				s.runJob(job)
-			}
-		}()
+			}()
+		}
 	}
+	lane(thumbWorkers, s.thumbs, thumbWorkersWG)
+	lane(decorWorkers, s.decor, workers)
 }
 
 // serve reads requests on one goroutine and handles them on two bounded pools.
@@ -347,14 +404,14 @@ func serve(in io.Reader, out io.Writer, handle func(context.Context, Request) (a
 			})
 			return handle(ctx, req)
 		case "watchDir":
-			return watcher.watch(req.Path)
+			return watcher.watchSince(req.Path, req.Stamp)
 		// no path ends it
 		case "watchBeside":
 			if req.Path == "" {
 				beside.unwatch()
 				return WatchResult{}, nil
 			}
-			return beside.watch(req.Path)
+			return beside.watchSince(req.Path, req.Stamp)
 		case "gitStatus":
 			result, apiErr := handle(ctx, req)
 			if status, ok := result.(GitStatusResult); ok && apiErr == nil {
@@ -370,7 +427,8 @@ func serve(in io.Reader, out io.Writer, handle func(context.Context, Request) (a
 	}
 	s := &server{
 		seats:  make(chan struct{}, longWorkers),
-		thumbs: newThumbnailQueue(thumbnailQueueLimit),
+		thumbs: newLaneQueue(thumbnailQueueLimit),
+		decor:  newLaneQueue(decorQueueLimit),
 		handle: wrapped,
 		reply: func(id int, result any, apiErr *APIError) {
 			line, err := replyLine(id, result, apiErr)
@@ -410,7 +468,7 @@ func serve(in io.Reader, out io.Writer, handle func(context.Context, Request) (a
 		var entry *activeRequest
 		if req.ID > 0 {
 			jobCtx, cancel = context.WithCancel(context.Background())
-			entry = &activeRequest{cancel: cancel, cancelable: cancelableCommand(req.operation()), kind: req.operation()}
+			entry = &activeRequest{cancel: cancel, cancelable: cancelableCommand(req.operation()), kind: req.operation(), tile: req.Tile}
 			if pausableCommand(req.operation()) {
 				jobCtx = withPause(jobCtx)
 				entry.gate = pauseOf(jobCtx)
@@ -427,7 +485,10 @@ func serve(in io.Reader, out io.Writer, handle func(context.Context, Request) (a
 				continue
 			}
 		}
-		job := requestJob{req: req, ctx: jobCtx, cancel: cancel, active: entry, priority: req.Priority}
+		// The ask says whether it decorates a tile. The command's name does not: the
+		// same reading serves a tile and the file the reader opened.
+		job := requestJob{req: req, ctx: jobCtx, cancel: cancel, active: entry, priority: req.Priority,
+			decor: req.Cmd == commandThumbnail || req.Tile}
 		if longCommand(req.Cmd) {
 			job.seat = &seat{sem: s.seats}
 			if entry != nil && entry.gate != nil {
@@ -441,6 +502,12 @@ func serve(in io.Reader, out io.Writer, handle func(context.Context, Request) (a
 				s.thumbs.promote(req.Path, req.Size)
 			}
 			if !s.thumbs.push(job) {
+				s.refuseBusy(req, entry, cancel)
+			}
+			continue
+		}
+		if job.decor && req.Cmd != commandThumbnail {
+			if !s.decor.push(job) {
 				s.refuseBusy(req, entry, cancel)
 			}
 			continue
@@ -471,6 +538,7 @@ func serve(in io.Reader, out io.Writer, handle func(context.Context, Request) (a
 	close(long)
 	close(watches)
 	s.thumbs.close()
+	s.decor.close()
 	workers.Wait()
 	thumbWorkersWG.Wait()
 }

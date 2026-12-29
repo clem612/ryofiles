@@ -15,7 +15,7 @@ import "../lib/history.js" as History
 Singleton {
     id: backend
 
-    signal listing(id: int, path: string, entries: var, unsupportedNames: double)
+    signal listing(id: int, path: string, entries: var, unsupportedNames: double, stamp: string)
     signal dirChanged(string path, var names, bool listing, bool content, bool lost, double watchId, bool beside)
     signal devicesChanged()
     signal failed(code: string, message: string, kind: string, id: int)
@@ -286,9 +286,11 @@ Singleton {
         backend._sendDeviceAction(Protocol.kinds.ejectDevice, device, expected, callback, onFailure);
     }
 
-    function stat(paths, callback, onFailure) {
-        backend._send(Protocol.kinds.stat, { paths: paths },
-            { callback: callback, onFailure: onFailure });
+    // tile: the sizes and dates are for the order or the columns of a folder, not
+    // for something the reader pressed, so they wait and are dropped with its tiles.
+    function stat(paths, callback, onFailure, tile) {
+        backend._send(Protocol.kinds.stat, tile ? { paths: paths, tile: true } : { paths: paths },
+            { callback: callback, onFailure: onFailure, tile: !!tile });
     }
 
     // The GIO handlers for one file, default first, and the installed app
@@ -332,14 +334,15 @@ Singleton {
 
     // Watch the folder on screen for changes. The backend keeps one watch and
     // replaces it on the next call; unsolicited dirChanged lines follow.
-    function watchDir(path, callback, onFailure) {
-        backend._send(Protocol.kinds.watchDir, { path: path },
+    // stamp is the one its listing came with, so what changed since is told.
+    function watchDir(path, stamp, callback, onFailure) {
+        backend._send(Protocol.kinds.watchDir, { path: path, stamp: stamp },
             { callback: callback, onFailure: onFailure });
     }
 
     // The second folder beside it. "" ends that.
-    function watchBeside(path) {
-        backend._send(Protocol.kinds.watchBeside, { path: path }, {});
+    function watchBeside(path, stamp) {
+        backend._send(Protocol.kinds.watchBeside, { path: path, stamp: stamp }, {});
     }
 
     function unwatchDir(callback, onFailure) {
@@ -380,8 +383,11 @@ Singleton {
     // with; 0 asks for all the backend is willing to read.
     // A file that keeps a key or a password answers as "secret", without its
     // words, unless the reader asked to see them.
-    function readText(path, lines, callback, onFailure, reveal = false) {
-        backend._send(Protocol.kinds.readText, Object.assign({ path: path, size: lines }, reveal ? { mode: "reveal" } : {}),
+    // tile: the words are for a tile that only decorates the folder, so the disk
+    // may stop them for a read the reader waits for.
+    function readText(path, lines, callback, onFailure, reveal = false, tile = false) {
+        backend._send(Protocol.kinds.readText, Object.assign({ path: path, size: lines },
+            reveal ? { mode: "reveal" } : {}, tile ? { tile: true } : {}),
             { callback: callback, onFailure: onFailure });
     }
 
@@ -450,38 +456,72 @@ Singleton {
     // keeps a plain one, so a failure is no news.
     function peekFolder(path, callback) {
         backend._glance("peek|" + path, callback, done => backend._send(Protocol.kinds.peekFolder,
-            { path: path }, { callback: done, onFailure: () => done(null) }));
+            { path: path, tile: true }, { callback: done, onFailure: (why, code) => done(backend._stilled(code) ? undefined : null) }));
     }
 
     // The first lines of a text file, for its tile.
     function firstLines(path, callback) {
-        backend._glance("text|" + path, callback, done => backend.readText(path, 24, done, () => done(null)));
+        backend._glance("text|" + path, callback, done => backend.readText(path, 24, done,
+            (why, code) => done(backend._stilled(code) ? undefined : null), false, true));
     }
 
     // The shapes of pictures, from their headers, kept for the session: a file
     // that changes only looks a little trimmed until the folder opens again.
     property var shapes: ({})
     readonly property int shapesBatch: 256
-    function pictureShapes(paths, callback) {
-        backend._send(Protocol.kinds.shapes, { paths: paths }, {
+    // batches whose headers have not come yet, so a drop can tell them at once
+    property var _shapeWaits: ([])
+    // batches of headers a press stopped, waited for by a tile still on screen
+    property var _shapeStall: ([])
+    function pictureShapes(paths, callback, tile) {
+        const batch = { tell: callback, paths: paths, tile: tile };
+        backend._shapeWaits.push(batch);
+        backend._send(Protocol.kinds.shapes, tile ? { paths: paths, tile: true } : { paths: paths }, {
             callback: result => {
                 for (const shape of result.shapes) backend.shapes[shape.path] = shape;
-                callback();
+                backend._heard(batch);
             },
-            onFailure: () => callback()
+            onFailure: (why, code) => backend._heard(batch, backend._stilled(code))
         });
+    }
+    function _heard(batch, stilled) {
+        const at = backend._shapeWaits.indexOf(batch);
+        if (at >= 0) backend._shapeWaits.splice(at, 1);
+        // headers a press stopped are asked for again, and a tile that keeps what it
+        // learned is not told to forget it
+        if (stilled && batch.tile) backend._shapeStall.push(batch);
+        batch.tell(!!stilled);
+    }
+    // whoever waits for the headers of pictures that are off screen hears the
+    // drop now and asks again when its folder is read next
+    function dropShapes() {
+        backend._shapeStall = [];
+        if (!backend._shapeWaits.length) return false;
+        const waiting = backend._shapeWaits;
+        backend._shapeWaits = [];
+        for (const batch of waiting) batch.tell();
+        return true;
     }
 
     // What Home says about a folder: its disk, and what lies there unused.
-    function overview(path, callback) {
-        backend._send(Protocol.kinds.overview, { path: path }, { callback: callback, onFailure: () => callback(null) });
+    function overview(path, callback, tile) {
+        backend._send(Protocol.kinds.overview, tile ? { path: path, tile: true } : { path: path },
+            { callback: callback, onFailure: (why, code) => callback(null, backend._stilled(code)) });
     }
 
     // One answer for every tile that asks, kept as long as the previews are.
     property var _glances: ({})
     function _glance(key, callback, ask) {
-        const known = backend._glances[key];
-        if (known && !known.waiting) return callback(known.answer);
+        let known = backend._glances[key];
+        if (known && !known.waiting) {
+            // A read the disk stopped for a press is asked again, but not on every
+            // frame: who shows a tile asks again and again while it stays on screen,
+            // and the wait lets the press finish first.
+            if (known.answer !== undefined || Date.now() < known.until) return callback(known.answer);
+            delete backend._glances[key];
+            // the entry has no waiting list any more, so the ask below makes a new one
+            known = null;
+        }
         if (known) return known.waiting.push(callback);
         const entry = { waiting: [callback], answer: null };
         backend._glances[key] = entry;
@@ -489,8 +529,27 @@ Singleton {
             const waiting = entry.waiting;
             entry.waiting = null;
             entry.answer = answer;
+            entry.until = Date.now() + backend.restallWait;
+            if (answer === undefined) restalled.restart();
             for (const tell of waiting) tell(answer);
         });
+    }
+
+    // A decoration the disk stopped for a read the reader waits for is not news and
+    // not a failure: the tile that shows it asks again once the press is through.
+    readonly property int restallWait: 1500
+    function _stilled(code) { return code === Protocol.codes.cancelled; }
+    readonly property int stallsMost: 20
+    Timer {
+        id: restalled
+        interval: backend.restallWait
+        onTriggered: {
+            for (const key of Object.keys(backend._glances)) if (backend._glances[key].answer === undefined) delete backend._glances[key];
+            const again = backend._shapeStall;
+            backend._shapeStall = [];
+            for (const batch of again) backend.pictureShapes(batch.paths, batch.tell, true);
+            backend.lookAgain();
+        }
     }
 
     // What looks out of a folder: { peek, prints: [{ path, kind, file }] }. A card
@@ -508,6 +567,8 @@ Singleton {
     }
     function cover(path, callback) {
         backend.peekFolder(path, peek => {
+            // the second word says the look itself was stopped: not known whether it is there
+            if (peek === undefined) return callback(undefined, true);
             if (!peek) return callback(null);
             const prints = peek.cards.map(card => ({ path: card.path, kind: card.kind, file: "" }));
             const drawn = prints.filter(print => Prefetch.eligible(print.kind, print.path));
@@ -651,9 +712,9 @@ Singleton {
         // the new owner can complete them or publish the image.
         const callbacks = existing ? existing.callbacks : [];
         if (callback) callbacks.push(callback);
-        const id = backend._send(Protocol.kinds.thumbnail,
-            { path: path, size: backend.pixels(size), priority: priority || 0 },
-            { path: key, callbacks: callbacks, priority: priority || 0 });
+        const fields = { path: path, size: backend.pixels(size), priority: priority || 0 };
+        const id = backend._send(Protocol.kinds.thumbnail, fields,
+            { path: key, fields: fields, callbacks: callbacks, priority: priority || 0 });
         if (backend._pending[id]) {
             if (existing) existing.callbacks = [];
             backend._thumbIds[key] = id;
@@ -743,7 +804,12 @@ Singleton {
     // undefined: not refused, only dropped. Who is still on screen asks again.
     function _dropped(waiting) { if (waiting) Qt.callLater(() => { for (const tell of waiting) tell(undefined); }); }
 
-    function _cancelAllThumbRequests() {
+    // Leaving a folder kills the reading that only fills its tiles: the decoders
+    // still running, the looks and first lines waited for, and the shapes asked
+    // for in batches. One bulk request per lane replaces one cancel line per tile,
+    // and the backend drains its queue as well as stopping the jobs. The two lanes
+    // are dropped by two lines so an older backend still loses the previews.
+    function cancelTileReads() {
         const waiting = [];
         let any = false;
         for (const key of Object.keys(backend._pending)) {
@@ -753,17 +819,31 @@ Singleton {
             delete backend._pending[key];
             any = true;
         }
+        for (const key of Object.keys(backend._glances)) {
+            const glance = backend._glances[key];
+            if (!glance.waiting) continue;
+            waiting.push(...glance.waiting);
+            // an empty list, so the late answer of the dropped request finds
+            // nobody to tell and the key is free for the next ask
+            glance.waiting = [];
+            delete backend._glances[key];
+            any = true;
+        }
+        const facts = [];
+        for (const key of Object.keys(backend._pending)) {
+            const pending = backend._pending[key];
+            if (pending.kind !== Protocol.kinds.stat || !pending.tile) continue;
+            if (pending.onFailure) facts.push(pending.onFailure);
+            delete backend._pending[key];
+            any = true;
+        }
+        const batches = backend.dropShapes();
         backend._thumbIds = ({});
-        if (!any) return;
+        if (!any && !batches) return;
         backend._send(Protocol.kinds.cancel, { cancelKind: "thumbnail" });
+        backend._send(Protocol.kinds.cancel, { cancelKind: "decor" });
         backend._dropped(waiting);
-    }
-
-    // Leaving a folder kills decoders that are still running for it. One bulk
-    // request replaces one cancel line per tile, and the backend drains its
-    // queue as well as cancelling the active jobs.
-    function cancelThumbnails() {
-        backend._cancelAllThumbRequests();
+        Qt.callLater(() => { for (const tell of facts) tell("", Protocol.codes.cancelled); });
     }
 
     // Issue #9: a source edited outside the app must not keep its old preview
@@ -774,7 +854,7 @@ Singleton {
     // epoch also gets past Qt's per-URL image cache when a cache entry was
     // regenerated at the same path.
     function resetThumbnails(cacheCleared = false) {
-        backend._cancelAllThumbRequests();
+        backend.cancelTileReads();
         backend._thumbEpoch++;
         // Navigation can reuse older images. Clearing the disk cache removes them.
         if (cacheCleared) {
@@ -933,6 +1013,18 @@ Singleton {
         const pendingKind = pending ? pending.kind : "unknown";
         delete backend._pending[reply.id];
 
+        // We forget a preview we cancel, so a stopped one that is still waited for
+        // was stopped by the disk for a read the reader pressed: ask it again. The
+        // backend holds it until that read is through. The count ends a render that
+        // is stopped by its own time limit every time.
+        if (pending && !reply.ok && pendingKind === Protocol.kinds.thumbnail && backend._stilled(reply.code)
+                && (pending.stalls || 0) < backend.stallsMost) {
+            const again = backend._send(Protocol.kinds.thumbnail, pending.fields,
+                Object.assign({}, pending, { stalls: (pending.stalls || 0) + 1 }));
+            if (backend._thumbIds[pending.path] === reply.id) backend._thumbIds[pending.path] = again;
+            return;
+        }
+
         if (!reply.ok) {
             let errorResult = null;
             if (reply.result !== undefined) {
@@ -1010,8 +1102,8 @@ Singleton {
             return;
         }
         if (pendingKind === Protocol.kinds.listDir || pendingKind === Protocol.kinds.listTrash) {
-            if (pending.callback) pending.callback(result.path || pending.path, result.entries);
-            else backend.listing(reply.id, result.path || pending.path, result.entries, result.unsupportedNames);
+            if (pending.callback) pending.callback(result.path || pending.path, result.entries, result.stamp);
+            else backend.listing(reply.id, result.path || pending.path, result.entries, result.unsupportedNames, result.stamp);
             return;
         }
         if (pending.callback) pending.callback(result);

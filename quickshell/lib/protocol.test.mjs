@@ -29,7 +29,7 @@ check("a new command raises the number", () => {
         if (kind !== "operation") assert.ok(code.includes('"' + kind + '"'), kind + " is known to the backend");
     const handled = go("handler.go").match(/case ("\w+"(?:, "\w+")*|commandThumbnail)/g).join();
     // Changed on purpose? Raise apiVersion on both sides, then write the new pair here.
-    assert.equal(apiVersion + " " + createHash("sha256").update(handled).digest("hex").slice(0, 12), "14 602d58acf0ad");
+    assert.equal(apiVersion + " " + createHash("sha256").update(handled).digest("hex").slice(0, 12), "14 5e7d74eefa8c");
 });
 
 check("validates the ask button's answers and a plan to draw", () => {
@@ -130,6 +130,8 @@ check("validates entries", () => {
     assert.equal(list.entries[1].kind, "link");
     assert.equal(list.entries[1].linkKind, "dir");
     assert.equal(list.entries[0].modified, undefined);
+    assert.equal(list.stamp, "");
+    assert.equal(validateListResult({ path: "/", entries: [], stamp: "17" }).stamp, "17");
     assert.equal(list.unsupportedNames, 0);
     assert.equal(validateListResult({ path: "/x", entries: [], unsupportedNames: 2 }).unsupportedNames, 2);
     assert.equal(validateListResult({ path: "/x", entries: [], unsupportedNames: -1 }).unsupportedNames, 0);

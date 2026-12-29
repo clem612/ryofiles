@@ -154,7 +154,7 @@ func TestStatUnreadableFolderKeepsIdentity(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chmod(blocked, 0o755) })
 
-	result, apiErr := statPaths([]string{blocked})
+	result, apiErr := statPaths(context.Background(), []string{blocked})
 	if apiErr != nil {
 		t.Fatal(apiErr)
 	}
