@@ -4305,3 +4305,26 @@ in `OPEN-BUGS.md`; they were not fixed in the rebase.
   arch split is fixed.
 - in the Nix sandbox pdftoppm has no fontconfig configuration. A store
   `fonts.conf` in the closure would fix non-embedded PDF fonts.
+
+## 2026-12-30 Port 11 wallpaper action and validation
+
+Port 11 adds right-click **Set as Wallpaper** on single pictures via
+`ryogami wallpaper import` when `ryogami` is present on `PATH`. Before calling
+`ryogami`, `backend/wallpaper.go` opens the target with `openSource` (`O_NONBLOCK`
+and regular-file check), inspects header bytes and still-image completeness
+(`stillCut`, `jpegWhole`, `stillDecodeConfig`), and verifies rendering through the
+sandboxed `thumbnailForContext` path. Oversized non-JPEG stills (> 64 MP) and
+complete PNGs whose chunk CRCs all verify above 16 MP or 64 MiB return
+`msgWallpaperLarge` (`This picture is too large for a wallpaper`), while damaged
+or truncated images return `msgWallpaperBroken` (`This picture is damaged, so the wallpaper stays`).
+
+Because `ryogami` takes the path on its command line and places the copied
+filename into an unencoded `file://` URL, basenames containing URI-unsafe ASCII
+characters (`#`, `%`, `?`, quotes, braces, pipes, angle brackets, carets,
+backslashes, backticks, control characters) or paths containing `--` or newlines
+are passed via a private temporary symlink (`XDG_RUNTIME_DIR/ryofiles-*`) with a
+verified picture extension (`pictureEnding`). `ryogami` is invoked with fixed
+`argv` (`exec.CommandContext`) and no shell, and command output is never sent on
+the wire; only pinned constants in `backend/errors.go` are returned.
+
+Verified with `go test -race -ldflags "$RYOFILES_TEST_LDFLAGS" -count=1 -run "^(TestSetWallpaper|TestWallpaperHeavyPNG|TestErrorCodeContract|TestErrorMessageContract)$" ./...`, full `go test -ldflags "$RYOFILES_TEST_LDFLAGS" -count=1 ./...`, Node tests, and `tests/wallpaper.sh` across all eight style/mode combinations.

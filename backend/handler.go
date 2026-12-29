@@ -49,7 +49,7 @@ func handleCommand(ctx context.Context, req Request, h *historyGuard) (any, *API
 		if apiErr != nil {
 			return nil, apiErr
 		}
-		return StartPathResult{Path: path, Folders: startFolders(path)}, nil
+		return StartPathResult{Path: path, Folders: startFolders(path), Wallpaper: canSetWallpaper()}, nil
 	case "rename":
 		return renameEntryWithHistory(req.Path, req.Name, h)
 	case "renameAll":
@@ -122,6 +122,9 @@ func handleCommand(ctx context.Context, req Request, h *historyGuard) (any, *API
 		} else {
 			apiErr = openEntry(ctx, req.Path)
 		}
+		return struct{}{}, apiErr
+	case "setWallpaper":
+		apiErr := setWallpaper(ctx, req.Path)
 		return struct{}{}, apiErr
 	case "openWith":
 		return openWithHandlers(ctx, req.Path)

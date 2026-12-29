@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Set a picture as the wallpaper.** Right-click a picture and choose "Set as
+  Wallpaper". What the desktop could not show, such as a damaged picture, is
+  refused with the reason, and the wallpaper stays.
 - **Home, the sidebar and search follow your system's folder names.** Downloads
   can point to a folder called Descargas or to another disk. Folder names
   can include quotes and backslashes. Home no longer describes a missing
