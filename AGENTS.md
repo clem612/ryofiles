@@ -102,6 +102,71 @@ did not follow all of them.
   changelog entry, and verify it on a running system before proposing it.
 - Do not push until the maintainer says to.
 
+## Current state, 2026-12-29 Wave 6 copy engine port
+
+On branch `port/wave6-copy` off the committed Wave 5 `c206515`, the Wave 6
+copy engine port is prepared and awaits maintainer hand testing. Nothing was
+committed or pushed.
+
+It ports all 18 Wave 6 fork commits (`dab2ae1`, `cdc3f0c`, `257859a`,
+`5a17854`, `6c50d36`, `ecab4ba`, `8a45824`, `030a194`, `be8176c`, `5a2d544`,
+`3183e88`, `bebbee4`, `514b52c`, `a28eab4`, `8da32ed`, `ebb650e`, `2ab426c`,
+`2df991c`). Local copies use the fork's parallel engine in
+`backend/copy_worker.go`, `backend/copy_io.go` and `backend/copy_file.go`:
+pinned folder nodes, `openat2(RESOLVE_BENEATH|RESOLVE_NO_SYMLINKS)` and
+`O_EXCL|O_NOFOLLOW` children, 8 workers on fast local disks, 4 on btrfs, 1
+on a spinning disk or unidentified network/FUSE mount, `copy_file_range` and
+reflink, sparse extent copying where the filesystem keeps holes, reads to the
+real end of a file, bounded FAT delayed ends and immediate stop, nanosecond
+dates and symlink dates, and buffered/progress behavior with `measureAfter`.
+Phone and symlink paths keep `copyAtSequential`/`copyData`, so this branch's
+staged publish, verification, phone read-backs, hard-link checks, move
+retirement and record-tree cleanup remain in charge. `backend/rights.go` adds
+private writes, ACL combination, umask/special-bit handling, move ownership
+and inherited-ACL checks; `backend/notes.go` carries `user.*` attributes and
+`notesLost` on successful moves; `shrink.go` and `job_smaller.go` use the same
+rights path. `transfer_hardlink.go` is parallel-safe, and the origin now
+validates its first name before releasing followers after a `-race` catch.
+Move length/size checks accept files that end differently than the stat said
+while still keeping originals when a copy is short or changed. The fork's
+copy-log tests were adapted to this branch's record/engine seams; the
+mid-copy rights tests inspect `.ryofiles-copy-*` staging entries without
+calling `t.Fatal` from workers; the hole block test syncs its source fixture
+to settle ext4 delayed allocation.
+
+Verification with pinned tools (`/tmp/opencode/wave2-env.sh`) and `umask 022`:
+`gofmt -l .`, `go vet ./...` and `git diff --check` were clean. Full
+`go test -count=1 ./...` passed except the two known host-only checks
+`TestStandardFolderBehindALink` (`/mnt/data` ambiguity) and
+`TestViewKeepsThePixelsItIsAskedFor` (thumbnail sandbox not installed).
+Focused `-race` copy, transfer, hard-link, rights, notes, move, discard,
+replacement, cross-device, phone, shrink, smaller and pause tests passed, and
+`TestTransferHardLinkedSymlinks` passed 10 repeated `-race` runs after the
+link-order fix. All 44 Node test files passed. New tests include
+`copy_tree_test.go`, `rights_test.go`, `rights_copy_test.go`,
+`notes_test.go`, the swapped-source move test in `movedev_test.go`, the
+`ebb650e` ACL checks in `job_smaller_test.go`/`shrink_test.go`, the
+`514b52c` pause guard in `pause_test.go`, and `TestSeatSurvivesWakingTogether`.
+`CHANGELOG.md` and `SECURITY.md` are updated.
+
+Because the Nix build sandbox has no POSIX ACL support, the ACL tests skip
+only when the filesystem refuses `system.posix_acl_access`, and the
+smaller/shrink tests gate their ACL assertion on whether the fixture ACL was
+set while still comparing the landed mode to the source mode minus umask.
+`./nix/build-desktop.sh` passed the package check and built
+`/nix/store/40mrlysjqq9qyizq1667fjh6mb5afj6r-ryofiles-0.36.1`; `.nix-ryofiles`
+and `~/.local/bin/ryofiles` link to it, and the packaged QML matches
+`quickshell/`. On the real Wayland display with isolated
+HOME/config/cache/runtime and the installed package's QML and backend, a
+focused live test in Material dark copied the fixture tree through the app,
+moved a file into it, and shell checks verified matching bytes, nanosecond
+dates, modes, a named `user:ryoku` ACL on both a copied and a moved file,
+`user.*` notes, hard links, sparse holes, safe relative symlinks and no
+`.ryofiles-copy-*` staging left; it passed in 4 s and left real config/cache
+unchanged. A normal launch of `~/.local/bin/ryofiles` loaded the packaged QML,
+showed the fixture `Documents` folder in Material dark, and left real
+config/cache unchanged. Logs and screenshots are in `/tmp/opencode/wave6-live/`.
+
 ## Current state, 2026-12-28 Wave 5 parallel Trash deletion
 
 On branch `port/wave5-trash-delete` off the committed Wave 4 `860c745`, the

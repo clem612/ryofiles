@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"golang.org/x/sys/unix"
@@ -100,6 +102,70 @@ func TestMoveAcrossDevicesCancelKeepsSource(t *testing.T) {
 
 // TestMoveAcrossRealDevices uses a real second filesystem when the machine
 // offers one, so the genuine EXDEV path is covered, not only the forced one.
+// the name is another file just while it is opened and copied, so the move must
+// fail and leave both source files and no destination entry behind.
+func TestMoveKeepsAnOriginalSwappedWhileItIsOpened(t *testing.T) {
+	for _, what := range []string{"k/x", "k"} {
+		t.Run(what, func(t *testing.T) {
+			forceExdev(t)
+			dir := t.TempDir()
+			src, target := filepath.Join(dir, "src"), filepath.Join(dir, "target")
+			name, other := filepath.Join(src, "k", "x"), filepath.Join(src, "other")
+			if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Mkdir(target, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(name, []byte("mine"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(other, []byte("else"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			var once sync.Once
+			var swapped atomic.Bool
+			hold := func() {
+				once.Do(func() {
+					if err := unix.Renameat2(unix.AT_FDCWD, name, unix.AT_FDCWD, other, unix.RENAME_EXCHANGE); err != nil {
+						t.Error(err)
+						return
+					}
+					swapped.Store(true)
+				})
+			}
+			testCopyHold.Store(&hold)
+			testCopyCount.Store(true)
+			defer func() {
+				testCopyCount.Store(false)
+				testCopyHold.Store(nil)
+			}()
+			_, apiErr := moveEntry(context.Background(), filepath.Join(src, what), target)
+			if !swapped.Load() {
+				t.Fatal("the copy never reached the held file")
+			}
+			if apiErr == nil {
+				t.Fatalf("%s: a move that copied another file said it was done", what)
+			}
+			mine, errMine := os.ReadFile(other)
+			otherBody, errOther := os.ReadFile(name)
+			if errMine != nil || errOther != nil {
+				t.Fatalf("the move removed a source file: %v, %v", errMine, errOther)
+			}
+			if string(mine) != "mine" || string(otherBody) != "else" {
+				t.Fatalf("the move changed the source files: mine=%q other=%q", mine, otherBody)
+			}
+			entries, err := os.ReadDir(target)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(entries) != 0 {
+				t.Fatalf("the failed move left %d destination entries", len(entries))
+			}
+		})
+	}
+}
+
 func TestMoveAcrossRealDevices(t *testing.T) {
 	const other = "/dev/shm"
 	dir := t.TempDir()

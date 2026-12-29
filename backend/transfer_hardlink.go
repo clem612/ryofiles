@@ -4,9 +4,11 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 
 	"golang.org/x/sys/unix"
 )
@@ -15,23 +17,33 @@ import (
 // so the number of open files does not grow with the number of link groups.
 type copyLinks struct {
 	root  int
+	mu    sync.Mutex
 	files map[linkKey]*linkOrigin
 }
 
 type linkKey struct{ dev, ino uint64 }
 
 type linkOrigin struct {
-	first *copyRecord
-	path  string
+	first  *copyRecord
+	path   string
+	ready  chan struct{}
+	done   sync.Once
+	err    error
+	linkMu sync.Mutex // serializes followers linking to the same inode
 }
 
-func (l *copyLinks) track(r *copyRecord, relative string) *linkOrigin {
+// startLink claims the link group for the first record of an inode. It returns
+// the existing origin for later records, or isOrigin true when r itself is the
+// first and must finishOrigin once its copy succeeds or fails.
+func (l *copyLinks) startLink(r *copyRecord, relative string) (origin *linkOrigin, isOrigin bool) {
 	if l == nil || r.src.isDir() || r.src.nlink < 2 {
-		return nil
+		return nil, false
 	}
 	key := linkKey{r.src.dev, r.src.ino}
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	if first := l.files[key]; first != nil {
-		return first
+		return first, false
 	}
 	if l.files == nil {
 		l.files = make(map[linkKey]*linkOrigin)
@@ -39,8 +51,46 @@ func (l *copyLinks) track(r *copyRecord, relative string) *linkOrigin {
 	// relative includes the eventual top-level name. root is already
 	// inside that directory, which still has its private staging name.
 	_, path, _ := strings.Cut(relative, "/")
-	l.files[key] = &linkOrigin{first: r, path: path}
-	return nil
+	l.files[key] = &linkOrigin{first: r, path: path, ready: make(chan struct{})}
+	return nil, true
+}
+
+func (o *linkOrigin) finish(err error) {
+	o.done.Do(func() {
+		o.err = err
+		close(o.ready)
+	})
+}
+
+func (l *copyLinks) finishOrigin(r *copyRecord, err error) {
+	if l == nil {
+		return
+	}
+	key := linkKey{r.src.dev, r.src.ino}
+	l.mu.Lock()
+	o := l.files[key]
+	l.mu.Unlock()
+	if o != nil && o.first == r {
+		o.finish(err)
+	}
+}
+
+func (o *linkOrigin) wait(ctx context.Context) error {
+	select {
+	case <-o.ready:
+		return o.err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (o *linkOrigin) linkAfter(ctx context.Context, root int, r *copyRecord, srcParent, parent int, name string) error {
+	if err := o.wait(ctx); err != nil {
+		return err
+	}
+	o.linkMu.Lock()
+	defer o.linkMu.Unlock()
+	return o.link(root, r, srcParent, parent, name)
 }
 
 func (r *copyRecord) primary() *copyRecord {

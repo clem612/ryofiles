@@ -72,8 +72,17 @@ func (s *transferStage) finish() {
 	}
 }
 
+func chmodStageDir(fd int, mode uint32) error {
+	if err := unix.Fchmod(fd, mode); err == nil || !errors.Is(err, unix.EBADF) {
+		return err
+	}
+	// An O_PATH descriptor reached a folder others may not open; fchmodat2
+	// can still widen our own directory through the pinned inode.
+	return unix.Fchmodat(fd, "", mode, unix.AT_EMPTY_PATH)
+}
+
 var (
-	makeStageWritable = unix.Fchmod
+	makeStageWritable = chmodStageDir
 	discardUnlinkat   = unix.Unlinkat
 )
 
@@ -131,7 +140,22 @@ func retryCleanup(op func() error) error {
 // writable again.
 func (node *copyRecord) discard(parent int, name string) error {
 	if node.dst == (fileStamp{}) {
-		return nil
+		if !node.created {
+			return nil
+		}
+		// The entry was made but its first stamp could not be read. It is
+		// still our own unmodified object inside the private stage.
+		flags := 0
+		if node.src.isDir() {
+			flags = unix.AT_REMOVEDIR
+		}
+		return retryCleanup(func() error {
+			err := discardUnlinkat(parent, name, flags)
+			if errors.Is(err, unix.ENOENT) {
+				return nil
+			}
+			return err
+		})
 	}
 	if node.dst.isDir() {
 		return node.discardDir(parent, name)
@@ -175,6 +199,17 @@ func (node *copyRecord) discardDir(parent int, name string) error {
 		if errors.Is(err, unix.ENOENT) {
 			return nil
 		}
+		if errors.Is(err, unix.EACCES) || errors.Is(err, unix.EPERM) {
+			var widened bool
+			fd, widened, err = reopenStageDir(parent, name, current)
+			if err == nil {
+				recorded = current
+				if widened {
+					recorded.mode |= 0o700
+				}
+				break
+			}
+		}
 		if !retryableCleanupError(err) || attempt+1 == cleanupAttempts {
 			return err
 		}
@@ -205,6 +240,43 @@ func (node *copyRecord) discardDir(parent int, name string) error {
 		return errors.Join(append(childErrs, err)...)
 	}
 	return nil
+}
+
+// reopenStageDir reaches a completed folder whose mode keeps us out: it opens
+// the pinned inode through O_PATH, widens our own folder, then reopens it for
+// the cleanup walk. The inode identity is checked both times.
+func reopenStageDir(parent int, name string, expected fileStamp) (int, bool, error) {
+	pathFD, err := openChild(parent, name, unix.O_PATH|unix.O_DIRECTORY)
+	if err != nil {
+		return -1, false, err
+	}
+	got, err := stampFD(pathFD)
+	if err != nil {
+		unix.Close(pathFD)
+		return -1, false, err
+	}
+	if !got.sameObject(expected) {
+		unix.Close(pathFD)
+		return -1, false, unix.ESTALE
+	}
+	if err := retryCleanup(func() error { return makeStageWritable(pathFD, 0o700) }); err != nil {
+		unix.Close(pathFD)
+		return -1, false, err
+	}
+	unix.Close(pathFD)
+	fd, err := openChild(parent, name, unix.O_RDONLY|unix.O_DIRECTORY)
+	if err != nil {
+		return -1, false, err
+	}
+	got, err = stampFD(fd)
+	if err != nil || !got.sameObject(expected) {
+		unix.Close(fd)
+		if err == nil {
+			err = unix.ESTALE
+		}
+		return -1, false, err
+	}
+	return fd, true, nil
 }
 
 // File and directory fsync must fail closed. Kept as a seam to test storage

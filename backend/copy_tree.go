@@ -11,6 +11,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sync"
+	"sync/atomic"
 	"unicode/utf8"
 
 	"golang.org/x/sys/unix"
@@ -21,11 +23,31 @@ import (
 type copyRecord struct {
 	name     string
 	src, dst fileStamp
+	// created is set once the entry exists, before its first stamp is read, so
+	// cleanup can still remove it if that stamp fails.
+	created  bool
 	children []*copyRecord
 	linkedTo *copyRecord
 	move     bool
 	phone    *phoneTransfer
 	digest   [sha256.Size]byte
+	final    *dirFinal // a copied folder's rights, applied after the whole tree lands
+
+	mu sync.Mutex // serializes child records added by parallel workers
+}
+
+// dirFinal is what a copied folder still needs once the whole tree has landed:
+// its rights, its date and the stamp it had when it was first created.
+type dirFinal struct {
+	rights  rights
+	mtim    unix.Timespec
+	created fileStamp
+}
+
+func (r *copyRecord) addChild(child *copyRecord) {
+	r.mu.Lock()
+	r.children = append(r.children, child)
+	r.mu.Unlock()
 }
 
 func (r *copyRecord) copyAt(ctx context.Context, srcParent, dstParent int, dstName, relative string, links *copyLinks) error {
@@ -54,15 +76,10 @@ func (r *copyRecord) copyAt(ctx context.Context, srcParent, dstParent int, dstNa
 	if kind != unix.S_IFLNK && kind != unix.S_IFDIR && kind != unix.S_IFREG {
 		return apiError(errUnsupported, msgCopySpecial)
 	}
-	if first := links.track(r, relative); first != nil {
-		if r.phone != nil && r.phone.toPhone {
-			return apiError(errUnsupported, msgCopyHardLink)
-		}
-		err = first.link(links.root, r, srcParent, dstParent, dstName)
-	} else if kind == unix.S_IFLNK {
-		err = r.copyLink(dstParent, dstName, target)
+	if r.phone != nil || kind == unix.S_IFLNK {
+		err = r.copyAtSequential(ctx, srcParent, dstParent, dstName, relative, target, links)
 	} else {
-		err = r.copyData(ctx, srcParent, dstParent, dstName, relative, links)
+		err = r.copyAtLocal(ctx, srcParent, dstParent, dstName, relative, links)
 	}
 	if errors.Is(err, unix.EXDEV) {
 		return apiError(errUnsupported, msgCopyMount)
@@ -70,6 +87,33 @@ func (r *copyRecord) copyAt(ctx context.Context, srcParent, dstParent int, dstNa
 	if err != nil {
 		return err
 	}
+	return r.checkCopied(srcParent, dstParent, dstName)
+}
+
+// copyAtSequential handles phone transfers and symlinks, where a single worker
+// keeps device-session and link ordering simple.
+func (r *copyRecord) copyAtSequential(ctx context.Context, srcParent, dstParent int, dstName, relative, target string, links *copyLinks) error {
+	kind := r.src.mode & unix.S_IFMT
+	origin, isOrigin := links.startLink(r, relative)
+	if origin != nil {
+		if r.phone != nil && r.phone.toPhone {
+			return apiError(errUnsupported, msgCopyHardLink)
+		}
+		return origin.linkAfter(ctx, links.root, r, srcParent, dstParent, dstName)
+	}
+	var err error
+	if kind == unix.S_IFLNK {
+		err = r.copyLink(dstParent, dstName, target)
+	} else {
+		err = r.copyData(ctx, srcParent, dstParent, dstName, relative, links)
+	}
+	if isOrigin {
+		links.finishOrigin(r, err)
+	}
+	return err
+}
+
+func (r *copyRecord) checkCopied(srcParent, dstParent int, dstName string) error {
 	if !r.src.matchesAt(srcParent, r.name) {
 		return apiError(errBadSource, msgSourceChanged)
 	}
@@ -85,6 +129,64 @@ func (r *copyRecord) copyAt(ctx context.Context, srcParent, dstParent int, dstNa
 	}
 	if !matches {
 		return apiError(errBadTarget, msgDestinationChanged)
+	}
+	return nil
+}
+
+// copyAtLocal copies a local regular file or whole folder. A folder fans out to
+// local workers while every created entry stays in this copyRecord tree.
+func (r *copyRecord) copyAtLocal(ctx context.Context, srcParent, dstParent int, dstName, relative string, links *copyLinks) error {
+	if r.src.isDir() {
+		src, err := r.src.openAt(srcParent, r.name)
+		if err != nil {
+			return err
+		}
+		dst, err := r.dst.openAt(dstParent, dstName)
+		if err != nil {
+			unix.Close(src)
+			return err
+		}
+		if links == nil {
+			links = &copyLinks{root: dst}
+		}
+		var st unix.Stat_t
+		if err := unix.Fstat(src, &st); err != nil {
+			unix.Close(src)
+			unix.Close(dst)
+			return err
+		}
+		rights, err := fileRights(src, &st, 0, r.move)
+		if err != nil {
+			unix.Close(src)
+			unix.Close(dst)
+			return transferMetadataError(err)
+		}
+		top := &copyNode{
+			name: r.name, src: src, dst: dst, rel: relative, rec: r,
+			rights: rights, created: r.dst, mtim: st.Mtim, umask: umaskIn(dst),
+		}
+		top.refs.Store(1)
+		j, cancel := newCopier(ctx, r.move, links)
+		defer cancel()
+		j.prepare(dst)
+		w, fat := copyWorkers(copyFDPath(src), copyFDPath(dst), dst)
+		return j.runTree(top, w, fat)
+	}
+	j, cancel := newCopier(ctx, r.move, links)
+	defer cancel()
+	j.prepare(dstParent)
+	var buf []byte
+	end, pending, err := j.copyFileEntry(nil, srcParent, dstParent, r, dstName, relative, umaskIn(dstParent), &buf, nil)
+	if err != nil {
+		return err
+	}
+	if pending {
+		return errLinkPending
+	}
+	if end != nil {
+		if err := end(); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -108,6 +210,7 @@ func (r *copyRecord) copyLink(dstParent int, dstName, target string) error {
 	if err := unix.Symlinkat(target, dstParent, dstName); err != nil {
 		return err
 	}
+	r.created = true
 	var err error
 	r.dst, err = transferStampAt(dstParent, dstName)
 	if err != nil {
@@ -143,6 +246,7 @@ func (r *copyRecord) createAt(parent int, name string) (int, error) {
 		if err := unix.Mkdirat(parent, name, perm|0o700); err != nil {
 			return -1, err
 		}
+		r.created = true
 		var err error
 		r.dst, err = transferStampAt(parent, name)
 		if err != nil {
@@ -151,10 +255,16 @@ func (r *copyRecord) createAt(parent int, name string) (int, error) {
 		return r.dst.openAt(parent, name)
 	}
 	// Setting user attributes needs owner-write permission, even when the
-	// final file is read-only. copyMetadata removes this temporary bit.
-	return unix.Openat(parent, name, unix.O_WRONLY|unix.O_CLOEXEC|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW, perm|0o200)
+	// final file is read-only. The rights policy removes this temporary bit.
+	fd, err := unix.Openat(parent, name, unix.O_WRONLY|unix.O_CLOEXEC|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW, perm|0o200)
+	if err == nil {
+		r.created = true
+	}
+	return fd, err
 }
 
+// copyData is the sequential path used for phone transfers. Local trees use the
+// parallel engine in copy_worker.go.
 func (r *copyRecord) copyData(ctx context.Context, srcParent, dstParent int, dstName, relative string, links *copyLinks) (retErr error) {
 	src, err := r.src.openAt(srcParent, r.name)
 	if err != nil {
@@ -214,8 +324,8 @@ func (r *copyRecord) copyData(ctx context.Context, srcParent, dstParent int, dst
 		return err
 	}
 	if !toPhone && !r.phone.syntheticSource() {
-		if err := copyMetadata(src, dst, r.src, r.move); err != nil {
-			return transferMetadataError(err)
+		if err := applySequentialRights(ctx, src, dst, dstParent, r); err != nil {
+			return err
 		}
 	}
 	if err := syncCopy(dst); err != nil {
@@ -247,6 +357,37 @@ func (r *copyRecord) copyData(ctx context.Context, srcParent, dstParent int, dst
 	return nil
 }
 
+// applySequentialRights keeps the phone path's metadata policy while using the
+// same rights and note rules as local copies.
+func applySequentialRights(ctx context.Context, src, dst, dstParent int, rec *copyRecord) error {
+	var st unix.Stat_t
+	if err := unix.Fstat(src, &st); err != nil {
+		return err
+	}
+	umask := uint32(0)
+	if !rec.src.isDir() {
+		umask = umaskIn(dstParent)
+	}
+	r, err := fileRights(src, &st, umask, rec.move)
+	if err != nil {
+		return transferMetadataError(err)
+	}
+	if rec.move {
+		created, err := stampFD(dst)
+		if err != nil {
+			return err
+		}
+		if err := checkMoveMetadata(rec.src, created, dst, src, r); err != nil {
+			return transferMetadataError(err)
+		}
+	}
+	var noNotes atomic.Bool
+	keepNotesOf(src, dst, &noNotes, rec.move, lostNotesFor(ctx))
+	r.give(dst)
+	setStampTime(dst, st.Mtim)
+	return nil
+}
+
 func transferMetadataError(err error) error {
 	var apiErr *APIError
 	if errors.As(err, &apiErr) || errors.Is(err, unix.ENOSPC) || errors.Is(err, unix.EDQUOT) {
@@ -274,7 +415,7 @@ func (r *copyRecord) copyChildren(ctx context.Context, in *os.File, dst int, rel
 				return err
 			}
 			child := &copyRecord{name: name, src: stamp, move: r.move, phone: r.phone}
-			r.children = append(r.children, child)
+			r.addChild(child)
 			if err := child.copyAt(ctx, src, dst, name, filepath.Join(relative, name), links); err != nil {
 				return err
 			}

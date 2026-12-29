@@ -118,6 +118,9 @@ func abs(value int) int {
 func TestShrinkTurnsAPictureAndKeepsTheFirst(t *testing.T) {
 	original := jpegBytes(t, halves(60, 30, 255), 6)
 	folder, path := shrinkFixture(t, "photo.jpg", original)
+	// its list names somebody and denies the group, which the bits do not show
+	aclSet := rightsTrySet(t, path, aclXattrAccess, rightsACL(rightsFixed(0x01, 6), rightsEnt(0x02, 4, rightsNamed),
+		rightsFixed(0x04, 0), rightsFixed(0x10, 4), rightsFixed(0x20, 0)))
 	got, apiErr := shrinkPicture(context.Background(), path, 40, 80)
 	if apiErr != nil {
 		t.Fatal(apiErr.Message)
@@ -145,6 +148,9 @@ func TestShrinkTurnsAPictureAndKeepsTheFirst(t *testing.T) {
 	two, _ := os.Stat(got)
 	if !two.ModTime().Equal(one.ModTime()) || two.Mode().Perm()&0o022 != 0 {
 		t.Fatalf("the copy has the date %v and mode %v", two.ModTime(), two.Mode())
+	}
+	if aclSet {
+		rightsSameList(t, path, got, false)
 	}
 	if names := listNames(t, folder); names != "photo 40.jpg|photo.jpg" {
 		t.Fatalf("folder holds %s", names)
