@@ -304,6 +304,7 @@ directly from this checkout.
 | Enter | Open; in the drawer, write in a text or enlarge a picture |
 | Ctrl+S | In the drawer: save the text |
 | Ctrl+I | Show or hide the details panel |
+| F9 | Expand or close the side bar |
 | Ctrl+1 / Ctrl+2 / Ctrl+3 / Ctrl+4 | Tiles, List, By day, Details |
 | Ctrl+Scroll up / Ctrl+Scroll down | Increase / decrease item size |
 | Ctrl+A | Select all visible items |
@@ -322,6 +323,12 @@ directly from this checkout.
 | Escape | Close what is open, clear the selection, then go back as far as Home |
 | In Settings: Ctrl+K / / | Focus Settings search |
 | In Settings: Ctrl+Tab / Ctrl+Shift+Tab | Next / previous Settings page |
+
+Places and devices stand as icons at the left. Press the button above **+**
+or **F9** to open them as the side bar, with names, folding groups, Modified
+Today, each drive's free space and its mount, unmount and eject buttons. It
+remembers whether you left it open and which groups you folded. In a narrow
+window it lies over the files until you pick something.
 
 The open folder is the sheet. The folders above it stand in the long line at
 its side, from the root of its place down; click one to go back up to it. Other
@@ -462,6 +469,7 @@ updater helper does, and the Go backend keeps its no-network rule.
 - `tests/file-gestures.sh` runs the app offscreen with QtTest and a disposable home
 - `tests/home.sh` covers Home, the way into a folder and back, and the double click
 - `tests/tabs.sh`, `tests/search.sh` and `tests/live-refresh.sh` cover folder tabs, recursive search and live refresh
+- `tests/sidebar.sh` covers the named side bar, its folding groups, drive rows and scrolling
 - `tests/thumbnail-replacement.sh` covers previews of replaced images with matching size and timestamp
 - `tests/icon-fallback.sh` checks shortcut badges, drag icons and thumbnail pixels as the icon theme changes
 - `tests/session.sh` covers cold boot on the home folder and tabs restoring across launches

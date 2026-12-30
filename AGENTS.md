@@ -102,13 +102,60 @@ did not follow all of them.
   changelog entry, and verify it on a running system before proposing it.
 - Do not push until the maintainer says to.
 
-## Current state, 2026-12-29 Wave 7 find bar, slow disk and watch races
+## Current state, 2026-12-29 Port 8 named side bar
 
-On branch `port/wave7-find-bar` off Wave 6 `961e31b`, the Wave 7 port is
+On branch `port/8-sidebar` off Port 7 `2a8b699`, Port 8 is
+committed locally after automated, offscreen and real-display checks and
+maintainer hand testing passed. Nothing was pushed.
+
+It ports all nine Port 8 fork commits (`754fa08`, `1db8ce7`, `ad3eeb6`,
+`09d0b04`, `056e982`, `056243a`, `4b27699`, `572598e`, `fec4cd3`).
+`quickshell/lib/side.js` and `quickshell/lib/side.test.mjs` add the named side
+bar groups, folding and bare/list row model. `quickshell/Sidebar.qml` rewrites
+the rail with the closed-by-default icon bar, named groups that fold from
+their rows and keyboard, row travel, a scroll rail in the margin, hover plates
+that stop at the rail, stable drive rows, drive free space and status lines
+under the drive name, long-name shortening and measured text, while keeping
+the standalone honest device states, pause guards, style tokens, RTL mirroring
+and accessible names. `MainWindow.qml`, `SettingsWindow.qml`,
+`Singletons/Config.qml`, `Singletons/FrameMetrics.qml`, `ViewMenu.qml` and
+`lib/strokes.js` wire F9, Escape and the menu item, the compact overlay and
+the persisted `sideOpen` and `sideShut` state. `CHANGELOG.md`, `README.md` and
+`docs/hand-test-v1.0.0.md` are updated. New `tests/Sidebar.qml` and
+`tests/sidebar.sh` cover seven phases across all four styles and both modes.
+No backend protocol or security behavior changed.
+
+Verification with pinned Go 1.26.10, the packaged Quickshell wrapper
+`/nix/store/kjkr0psd1gq20n4n0b24q52d96x2wbap-ryofiles-qs/bin/ryofiles-qs`
+and `umask 022`: `go vet ./...`, `git diff --check`, `bash -n tests/sidebar.sh`
+and all 51 Node test files passed. Offscreen `tests/sidebar.sh` passed all
+seven phases in all eight style/mode combinations (`lithic`, `material`,
+`adwaita`, `fluent`; dark and light). Related offscreen suites `devices-state`,
+`device-mount`, `device-eject`, `device-boot-filter`, `device-gvfs`,
+`device-polling-overlap`, `tabs`, `keyboard`, `beside`, `home`, `search` and
+`conflict` passed, and `desktop-clipboard` passed twice when run alone after a
+parallel-load flake. `navigation`, `file-gestures`, `preview-pane`, `layout`
+and `file-creation` fail the same way on untouched base `2a8b699`. On the real
+Wayland display in isolated Material dark HOME/config/cache/runtime with the
+workspace backend and QML and fake drive tools, all seven phases (`first`,
+`kept`, `closed`, `before`, `damaged`, `unknown`, `stay`) passed with no app
+diagnostics, no leftover process or window, and the real
+`~/.config/ryofiles` and `~/.cache/ryofiles` unchanged. The scratch test copy
+carried a scratch-only `Ryoku Settings` window title so Umbriel's shipped
+window rule floats the 1280x800 test window instead of tiling it to 944 px.
+Logs are under `/tmp/opencode/wave10-live/log/` and the harness is
+`/tmp/opencode/run-wave10-live.sh`. The local Nix package at
+`/nix/store/qfp8yyp4lqwdy2gb4r797xjbxx2mz07g-ryofiles-0.36.1` is linked from
+`.nix-ryofiles` and `~/.local/bin/ryofiles`, and its packaged QML matches
+`quickshell/`.
+
+## Current state, 2026-12-29 Port 7 find bar, slow disk and watch races
+
+On branch `port/7-find-bar` off Port 6 `76f0123`, Port 7 is
 committed locally after automated, offscreen and live hand testing on the real
 display on 2026-12-29 passed. Nothing was pushed.
 
-It ports the 24 Wave 7 fork commits (`ac374e8`, `52b6318`, `06780a1`,
+It ports the 24 Port 7 fork commits (`ac374e8`, `52b6318`, `06780a1`,
 `20dc4e9`, `9ac0155`, `4c4b7cb`, `5cb01f2`, `d111b25`, `0d4f3e3`, `1ce868f`,
 `fb5e2fd`, `c483bec`, `ff713f2`, `3bf9531`, `bbd8632`, `4e5122a`, `71a736c`,
 `6125d07`, `5dee567`, `1ef6157`, `89891e6`, `af92763`, `2d6c40c`, `6075de8`).
@@ -136,7 +183,7 @@ selection, and stops a closing bar from disturbing the folder. `Board.qml`,
 the new calls and `decorate` caching. `CHANGELOG.md`, `README.md` and
 `SECURITY.md` are updated.
 
-Existing tests were adapted with the Wave 7 hunks: `tests/DeviceMount.qml`,
+Existing tests were adapted with the Port 7 hunks: `tests/DeviceMount.qml`,
 `tests/Home.qml`, `tests/LiveRefresh.qml`, `tests/Search.qml`, `tests/SlowTrash.qml`
 and `tests/search.sh` (real PNG fixture kept with its byte checks). New
 standalone tests are `tests/Reread.qml` and `tests/reread.sh`,
@@ -184,7 +231,7 @@ across all 4154 entries including mtimes. Screenshots are in
 `/tmp/opencode/wave7-handtest/shots/` and the app log is
 `/tmp/opencode/wave7-handtest/log/app.log`.
 
-The two remaining Wave 7 subtleties were also hand-tested live the same day
+The two remaining Port 7 subtleties were also hand-tested live the same day
 (`/tmp/opencode/wave7-slow-live`), each in a fresh private user/mount namespace
 with the real FUSE `slowdisk` helper (`/tmp/opencode/fuse3/slowdisk`), the
 packaged `ryofiles-qs`, the workspace backend and QML copied into
@@ -208,13 +255,13 @@ closed cleanly with no leftover process or mount and no QML errors; the real
 06:35:21, before the live runs began at 06:37:20). Logs are
 `/tmp/opencode/wave7-slow-live/log/{home,photos,tiles}.app.log`.
 
-## Current state, 2026-12-29 Wave 6 copy engine port
+## Current state, 2026-12-29 Port 6 copy engine
 
-On branch `port/wave6-copy` off the committed Wave 5 `c206515`, the Wave 6
-copy engine port is prepared and awaits maintainer hand testing. Nothing was
+On branch `port/6-copy` off the committed Port 5 `a6dce39`, the Port 6
+copy engine is prepared and awaits maintainer hand testing. Nothing was
 committed or pushed.
 
-It ports all 18 Wave 6 fork commits (`dab2ae1`, `cdc3f0c`, `257859a`,
+It ports all 18 Port 6 fork commits (`dab2ae1`, `cdc3f0c`, `257859a`,
 `5a17854`, `6c50d36`, `ecab4ba`, `8a45824`, `030a194`, `be8176c`, `5a2d544`,
 `3183e88`, `bebbee4`, `514b52c`, `a28eab4`, `8da32ed`, `ebb650e`, `2ab426c`,
 `2df991c`). Local copies use the fork's parallel engine in
@@ -273,10 +320,10 @@ unchanged. A normal launch of `~/.local/bin/ryofiles` loaded the packaged QML,
 showed the fixture `Documents` folder in Material dark, and left real
 config/cache unchanged. Logs and screenshots are in `/tmp/opencode/wave6-live/`.
 
-## Current state, 2026-12-28 Wave 5 parallel Trash deletion
+## Current state, 2026-12-28 Port 5 parallel Trash deletion
 
-On branch `port/wave5-trash-delete` off the committed Wave 4 `860c745`, the
-Wave 5 parallel Trash deletion port is committed locally after automated,
+On branch `port/5-trash-delete` off the committed Port 4 `0c164ae`, the
+Port 5 parallel Trash deletion work is committed locally after automated,
 offscreen and isolated real-display checks passed. Nothing was pushed.
 
 It ports fork commit `1b89333`'s Trash deletion change and `877cf96`.
@@ -318,15 +365,15 @@ test ran in a private mount namespace with a tmpfs over `/mnt/data`, so the
 host's mounted Trash was never visible or touched. Evidence is in
 `/tmp/opencode/wave5-live/log/run.log`. No move cleanup code changed.
 
-## Current state, 2026-12-28 Wave 4 backend listing speed
+## Current state, 2026-12-28 Port 4 backend listing speed
 
-On branch `port/wave4-backend-speed` off the committed Wave 3 `f8ab9a4`, the
-Wave 4 backend listing-speed port is committed locally on
-`port/wave4-backend-speed` after the maintainer waived the hand test.
+On branch `port/4-backend-speed` off the committed Port 3 `f8ab9a4`, the
+Port 4 backend listing-speed work is committed locally on
+`port/4-backend-speed` after the maintainer waived the hand test.
 Nothing was pushed.
 
 It ports fork commits `009124f`, `d1a85d3`, `eba3ad5` and `14553bb`;
-`877cf96` (deleting asks less of each folder) was deferred to Wave 5 because
+`877cf96` (deleting asks less of each folder) was deferred to Port 5 because
 it depends on the unported parallel-delete rewrite `1b89333`
 (`backend/remove.go`), while the standalone still uses `os.Root.RemoveAll` in
 `trash_item.go` and `trash_empty.go`. `backend/protocol.go` adds
@@ -356,7 +403,7 @@ the real Wayland display in isolated Material dark HOME/config/cache/runtime
 with disposable fixtures and the workspace backend and QML, `BigFolder`
 passed (27 s), `FilePreservation` passed (4 s, including raw and literal
 escape names and preserving untouched and unsupported Trash files), and the
-focused `Wave4Live` check passed in 3 s: a 300-file folder sorted by modified
+focused live check passed in 3 s: a 300-file folder sorted by modified
 showed the correct dates and newest-first order, a 6,000-file folder listed
 in 328 ms, and an invalid UTF-8 name was skipped and counted with the warning
 visible. Normal isolated windows captured in
@@ -377,11 +424,11 @@ evidence under `/tmp/opencode/wave4-live-tests/`,
 Real `~/.config/ryofiles` and `~/.cache/ryofiles` matched before and after
 snapshots. No security behavior changed, so `SECURITY.md` was not updated.
 
-## Current state, 2026-12-28 Wave 3 big-folder port
+## Current state, 2026-12-28 Port 3 big-folder work
 
-On branch `port/wave3-big-folders` off the committed Wave 2 `73e036d`, the
-Wave 3 big-folder and listing-speed frontend port is committed locally on
-`port/wave3-big-folders` and passed automated, offscreen and isolated
+On branch `port/3-big-folders` off the committed Port 2 `73e036d`, the
+Port 3 big-folder and listing-speed frontend work is committed locally on
+`port/3-big-folders` and passed automated, offscreen and isolated
 real-display checks; maintainer acceptance is still pending. Nothing was
 pushed.
 
@@ -410,7 +457,7 @@ fixture in `tests/tabs.sh`; `tests/FileGestures.qml` gains the drag-ended
 check when a dragged file leaves the list. The unrelated fork commits
 `db0021f` (drive focus), `cfe92aa` (documents switch), `a7b072c` (gone drive
 keys) and `374bdb0` (slow copy test) were left out, as were the backend copy,
-device and delete commits; `5f267a1` was already ported in Wave 2.
+device and delete commits; `5f267a1` was already ported in Port 2.
 
 Verification with pinned tools (`/tmp/opencode/wave2-env.sh`) and
 `RYOKU_QS=/nix/store/kjkr0psd1gq20n4n0b24q52d96x2wbap-ryofiles-qs/bin/ryofiles-qs`
@@ -429,10 +476,10 @@ jumping to the last tile with no QML errors. Evidence is under
 `/tmp/opencode/wave3-live-handtest/` and `/tmp/opencode/wave3-live-tests.log`.
 No security behavior changed, so `SECURITY.md` was not updated.
 
-## Current state, 2026-12-28 Wave 2 search port
+## Current state, 2026-12-28 Port 2 search
 
-On branch `port/wave2-search` off `unstable` at `85df655`, the Wave 2 search
-port is committed locally and awaits maintainer hand testing. Nothing was
+On branch `port/2-search` off `unstable` at `85df655`, the Port 2 search
+work is committed locally and awaits maintainer hand testing. Nothing was
 pushed.
 
 It ports fork commits `a933d48`, `eac218e`, `040d8d1`, `9389893`, `9dbdafd`,
@@ -462,16 +509,16 @@ Adwaita dark and light fail at the pre-existing line 129 style warning.
 `navigation`, `session` and `file-gestures` passed; `live-refresh` and `tabs`
 fail identically on untouched base `85df655`. On the real Wayland desktop in
 material dark, `tests/Search.qml` passed in 19 s with isolated
-HOME/config/cache/runtime and the workspace Wave 2 backend and QML
+HOME/config/cache/runtime and the workspace Port 2 backend and QML
 (`/tmp/opencode/wave2-live-search/run-material-dark.log`), leaving real
 Ryofiles config and cache untouched. A direct wire probe over 70,000
 disposable files emitted `found` for request 1 at 57.9 ms (24 entries) and the
 final answer at 73.8 ms (35 entries) after it.
 
-## Current state, 2026-12-28 Wave 1 test diagnostics
+## Current state, 2026-12-28 Port 1 test diagnostics
 
-On branch `port/wave1-test-diagnostics` off `unstable` at `3902a7d`, the
-test-only Wave 1 port is committed above the separate `[ryoku] ryofiles:
+On branch `port/1-test-diagnostics` off `unstable` at `3902a7d`, the
+test-only Port 1 work is committed above the separate `[ryoku] ryofiles:
 close path and drop menus on Escape` fix. It
 ports fork commits `95f1156`, `79b8236`, `7c23dbe` and `983b9e1`:
 `tests/Case.qml` gives failing window tests their line, values and longest
@@ -491,7 +538,7 @@ the packaged QML wrapper, `permissions-edit.sh`, `recipe.sh`, `names.sh`
 `speed.py list1k` smoke run against a fresh backend produced a valid row.
 `layout.sh` fails at `Layout.qml` `tryVerify(() => more.opened)` (line 254);
 the untouched baseline at `3902a7d` fails the same way with the same log
-progress, so this is pre-existing and not from Wave 1.
+progress, so this is pre-existing and not from Port 1.
 
 The same install was hand-tested live on the real Wayland desktop on
 2026-12-28 with the installed package `/nix/store/9q6843pz734pnynqrjs3vhc7qf620qrw-ryofiles-0.36.1`,
