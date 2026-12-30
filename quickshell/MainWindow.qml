@@ -244,7 +244,9 @@ DesignScope {
     property var askedNames: []
     readonly property var askedPlaces: {
         const list = window.files.filter(file => file.kind === "dir").map(file => ({ name: file.name, path: file.path }));
-        for (const name of ["Downloads", "Pictures", "Documents", "Videos", "Music", "Desktop"]) list.push({ name: name, path: window.homePath + "/" + name });
+        // by their English names too, whatever they are called here
+        for (const name of ["Downloads", "Pictures", "Documents", "Videos", "Music", "Desktop"])
+            for (const said of new Set([Files.basename(Backend.folders[name]), name])) list.push({ name: said, path: Backend.folders[name] });
         for (const path of Config.pinnedPlaces.concat(Object.keys(window.folderCounts))) list.push({ name: Files.basename(path), path: path });
         return list.filter(place => place.name && place.path.charAt(0) === "/");
     }
@@ -2616,7 +2618,7 @@ DesignScope {
     function ask() {
         Backend.operation("jobAsk", Object.assign({ text: "" }, window.askContext()), (ok, code, message, result) => {
             if (!ok) window.setNotice(message, true);
-            else if (result && result.said) window.setNotice(result.said, result.status === "failed");
+            else if (result && result.said) window.setNotice(result.said, true);
         });
     }
     function _viewJob(id, then) {
@@ -4628,8 +4630,8 @@ DesignScope {
     }
 
     Component.onCompleted: {
-        if (!window.restoreSession(sessionFile.text()))
-            Backend.startPath(path => window.openStartPath(path));
+        const restored = window.restoreSession(sessionFile.text());
+        Backend.startPath(path => { if (!restored) window.openStartPath(path); });
         window.refreshDevices();
     }
     Component.onDestruction: {

@@ -111,7 +111,7 @@ Item {
             if (total && total.error)
                 out.push({ label: "Size details", value: total.error, kind: "text" });
             if (!pane.stat.error) {
-                const when = Files.when(pane.stat.modified, new Date());
+                const when = Files.when(pane.stat.modified, new Date(), TimeFormat.format);
                 out.push({ label: "Modified", value: I18n.tr(when.day) + (when.time ? ", " + when.time : ""), kind: "mono" });
             }
             if (total && total.value !== null && pane.stat.kind === "dir") {
@@ -476,7 +476,7 @@ Item {
                         id: fresh
                         required property var modelData
                         required property int index
-                        readonly property var when: Files.when(modelData.modified, new Date())
+                        readonly property var when: Files.when(modelData.modified, new Date(), TimeFormat.format)
                         width: latest.width
                         height: 34
                         hoverEnabled: true

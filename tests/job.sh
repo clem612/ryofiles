@@ -12,12 +12,23 @@ scratch=$(mktemp -d)
 trap 'rm -rf -- "${scratch:?}"' EXIT
 (cd backend && go build -ldflags "${RYOFILES_LDFLAGS:-}" -o "${scratch:?}/real" .)
 
+# LANG alone leaves both disposable homes in left-to-right mode without
+# Ryoku's language table. Keep the test independent of installed translations.
+mkdir -p "$scratch/i18n"
+cat > "$scratch/i18n/langs.json" <<'EOF'
+{"languages":[
+    {"code":"en","name":"English","locale":"en_US.UTF-8","dir":"ltr"},
+    {"code":"ar","name":"Arabic","locale":"ar_EG.UTF-8","dir":"rtl"}
+]}
+EOF
+
 one() {
-    lang=$1
+    local lang=$1 language=$2 rtl=$3
     run="${scratch:?}/$lang"
-    mkdir -p "$run"/{backend/views,config/ryofiles,cache,runtime,bin,home/A/Old,home/B,home/Big}
+    mkdir -p "$run"/{backend/views,config/ryofiles,config/ryoku,cache,runtime,bin,home/A/Old,home/B,home/Big}
     chmod 700 "$run/runtime"
     at="$run/home"
+    printf '{"language":"%s"}\n' "$language" > "$run/config/ryoku/shell.json"
     printf '{"version":1,"activeTabId":1,"tabs":[{"id":1,"path":"%s","history":["%s"],"historyIndex":0}]}\n' "$at/A" "$at/A" > "$run/config/ryofiles/session.json"
     cp "$scratch/real" "$run/backend/real"
     cp tests/job-backend.py "$run/backend/ryofiles-backend"
@@ -69,20 +80,20 @@ PY
     { grep '^//@ pragma' quickshell/shell.qml; cat tests/Job.qml; } > "$run/quickshell/shell.qml"
     cp tests/Case.qml "$run/quickshell/"
 
-    env -i PATH="$run/bin:$PATH" HOME="$at" LANG="$lang" \
+    env -i PATH="$run/bin:$PATH" HOME="$at" LANG="$lang" RYOKU_I18N_DIR="$scratch/i18n" \
         XDG_RUNTIME_DIR="$run/runtime" XDG_CONFIG_HOME="$run/config" XDG_CACHE_HOME="$run/cache" \
         QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software RYOFILES_AUTOUPDATE=0 \
         LITHIC_DESIGN="${LITHIC_DESIGN:-lithic}" LITHIC_MODE="${LITHIC_MODE:-dark}" \
         timeout 120 "${RYOKU_QS:-qs}" -p "$run/quickshell" 2>&1 | tee "$run/log"
 
-    grep -q 'Job passed' "$run/log"
+    grep -q "Job passed, right to left $rtl" "$run/log"
     if grep -E 'TypeError|ReferenceError|Binding loop' "$run/log"; then exit 1; fi
     # the window said where the reader was, and no to the plan it was drawing
     grep -q '"cmd":"jobAsk".*"mode":"draws"' "$run/backend/asked"
     grep -qx 'decide SORT no' "$run/decided"
 }
 
-one C.UTF-8 & left=$!
-one ar_EG.UTF-8 & right=$!
+one C.UTF-8 en false & left=$!
+one ar_EG.UTF-8 ar true & right=$!
 wait "$left"
 wait "$right"

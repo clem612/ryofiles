@@ -47,6 +47,12 @@ line failed: a documented limit is not a bug.
 - [ ] Opening another folder or place clears search and closes the bar
 - [ ] Ctrl+H shows hidden files dimmed, and hides them again
 - [ ] Places opens home, Documents, Pictures and Downloads
+- [ ] In a disposable profile, check that Home, the sidebar and search find the same localized folders after restoring a session. Include a name with a quote or backslash and a folder on a different disk.
+- [ ] Home does not report a missing Downloads folder as empty.
+- [ ] Switch between 12-hour and 24-hour time with a window open. Check List, Details, the preview and Home. A narrow Details column shows just the date if the complete time cannot fit.
+- [ ] A long notice or find bar sentence wraps to its end in a narrow window instead of cutting off
+- [ ] Ask on a file where Ryoni is unavailable says so as an error, names Ryoni, and starts no plan
+- [ ] A plan that sorts named files leaves same-named sidecar files alone unless they are named too, and says which files go along
 - [ ] F9 and the icon above "+" expand and close the side bar; a restart keeps it and its folded groups as they were
 - [ ] In a window under 980 wide the side bar lies over the files, and a pick, Escape or a press beside it puts it away
 - [ ] A drive row in the side bar shows its free space under its name; a long name keeps its words and shows the amount on hover, and an unmounted drive says it is not mounted
@@ -222,6 +228,7 @@ Use a fresh destination name so it is clear which file this move created.
 - [ ] Replace moves the existing item to Trash first and then places the new item; the old item is recoverable from Trash
 - [ ] Copying or moving an item onto itself is refused instead of trashing the source
 - [ ] Closing the dialog on a cut clash keeps the cut items in the clipboard
+- [ ] Conflict dialog times follow the desktop's 12 or 24 hour setting and fit without clipping
 
 ## Trash
 
@@ -342,6 +349,7 @@ Use a fresh destination name so it is clear which file this move created.
 - [ ] Refreshing one thumbnail and clearing the thumbnail cache both ask for confirmation; Cancel changes nothing, Confirm works and previews reload
 - [ ] Updates shows the auto-update toggle and Check now; the preference persists
 - [ ] View settings for size, sort, hidden files and preview pane persist across a restart
+- [ ] The Documents switch in Settings shows the last press after quick repeated presses and writes that value
 - [ ] Keyboard shortcuts in Settings match the keys the app actually uses, including Ctrl+T, Ctrl+W and Ctrl+Shift+F
 
 ## Previews

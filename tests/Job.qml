@@ -64,6 +64,13 @@ ShellRoot {
             }
             function view(layout) { main.chooseView(layout); wait(450); }
 
+            function historyKey(redo) {
+                tryCompare(main.Window.window, "active", true);
+                tryCompare(main, redo ? "canRedo" : "canUndo", true);
+                verify(main.fileShortcutsEnabled, "the file pane must accept history keys");
+                keyClick(Qt.Key_Z, redo ? Qt.ControlModifier | Qt.ShiftModifier : Qt.ControlModifier);
+            }
+
             function test_job() {
                 stage = findChild(main, "stage");
                 main.Window.window.requestActivate();
@@ -87,6 +94,25 @@ ShellRoot {
                 gone("ASKED");
                 compare(tile("IMG_1.jpg").fresh, "");
                 verify(!tile("notes.txt").pale);
+                // where there is no Ask, the bar says so, and not with a tick
+                main.pickFile(home + "/A/report.pdf", Qt.NoModifier);
+                mouseClick(findChild(main, "askButton"));
+                tryCompare(main, "notice", "Ask is not here");
+                verify(main.noticeIsError && main.job === null);
+                // the longest of these is read to its end in a narrow window
+                // A tiled window can start too narrow for the later panel checks.
+                const wide = Math.max(main.Window.window.width, FrameMetrics.compactMax);
+                const said = findChild(main, "noticeWords");
+                main.Window.window.width = 640;
+                main.setNotice("Ask needs Ryoni, and Ryoni is not available for Void Linux yet.", true);
+                tryVerify(() => main.width === 640 && said.visible && said.width < 330);
+                wait(600);
+                verify(!said.truncated && said.lineCount === 2 && said.height <= said.lineHeight * 2 + 2,
+                    said.lineCount + " lines, " + said.width + " wide, " + said.height + " high");
+                main.Window.window.width = wide;
+                tryVerify(() => main.width === wide);
+                main.setNotice("", false);
+                main.clearSelection();
 
                 // 2. Every kind of plan, in tiles, list and days.
                 for (const layout of [Config.tilesLayout, Config.listLayout, Config.daysLayout]) {
@@ -180,7 +206,7 @@ ShellRoot {
                 compare(main.selectedPaths.length, 2);
                 verify(main.notice !== "" && main.noticeUndo, main.notice);
                 compare(main.undoLabel, I18n.tr("Undo Rename"));
-                keyClick(Qt.Key_Z, Qt.ControlModifier);
+                historyKey(false);
                 tryVerify(() => here() === start, 5000, here());
                 wait(450);
                 compare(main.redoLabel, I18n.tr("Redo Rename"));
@@ -189,7 +215,7 @@ ShellRoot {
                 wait(300);
                 compare(main.operationHistory.redo.length, 1);
                 compare(main.operationHistory.undo.length, 0);
-                keyClick(Qt.Key_Z, Qt.ControlModifier | Qt.ShiftModifier);
+                historyKey(true);
                 tryVerify(() => here().includes("2026-05-02 harbour.jpg"), 5000, here());
                 wait(450);
                 Backend.jobChanged("RENAME2", "done");
@@ -215,7 +241,7 @@ ShellRoot {
                 tryVerify(() => main.job === null && main.shownFiles.length === 5, 5000, here());
                 tryVerify(() => main.selectedPaths.length === 2, 5000, main.selectedPaths.join());
                 compare(main.undoLabel, I18n.tr("Undo Move"));
-                keyClick(Qt.Key_Z, Qt.ControlModifier);
+                historyKey(false);
                 tryVerify(() => here() === start, 5000, here());
                 wait(600);
 
@@ -230,10 +256,10 @@ ShellRoot {
                     wait(200);
                     Backend.jobChanged(id, "done");
                     tryVerify(() => main.job === null && here().includes(name), 5000, what);
-                    keyClick(Qt.Key_Z, Qt.ControlModifier);
+                    historyKey(false);
                     tryVerify(() => here().split(",").sort().join() === start.split(",").sort().join() && !main.undoBusy, 5000, here());
                     wait(400);
-                    keyClick(Qt.Key_Z, Qt.ControlModifier | Qt.ShiftModifier);
+                    historyKey(true);
                     tryVerify(() => main.planView && main.planView.id === id + "2" && main.job !== null, 5000, what + " is not drawn");
                     tryVerify(() => here().includes(name) && !main.undoBusy, 5000, what + ": " + here());
                     wait(1200);
@@ -243,7 +269,7 @@ ShellRoot {
                     tryVerify(() => here().includes("outside.txt"), 3000, what + ": the folder is not followed");
                     Quickshell.execDetached(["rm", home + "/A/outside.txt"]);
                     tryVerify(() => !here().includes("outside.txt"), 3000);
-                    keyClick(Qt.Key_Z, Qt.ControlModifier);
+                    historyKey(false);
                     tryVerify(() => here().split(",").sort().join() === start.split(",").sort().join() && !main.undoBusy, 5000, here());
                     main.operationHistory = { undo: [], redo: [] };
                     wait(400);
@@ -287,6 +313,8 @@ ShellRoot {
                 }
                 // and the same for a plain Move to Trash
                 main.pickFile(home + "/A/notes.txt", Qt.NoModifier);
+                tryCompare(main.Window.window, "active", true);
+                verify(main.fileShortcutsEnabled, "the file pane must accept Delete");
                 keyClick(Qt.Key_Delete);
                 tryCompare(findChild(main, "operationDialog"), "opened", true);
                 keyClick(Qt.Key_Return);
@@ -307,7 +335,7 @@ ShellRoot {
                 tryVerify(() => main.job === null && here().includes("slow.jpg"), 5000, here());
                 tryCompare(main, "undoLabel", I18n.tr("Undo Rename"));
                 const had = main.operationHistory.undo.length;
-                keyClick(Qt.Key_Z, Qt.ControlModifier);
+                historyKey(false);
                 tryVerify(() => main._jobMine === "SLOW");
                 Quickshell.execDetached([backend, "apply", "RENAME"]);
                 wait(200);
@@ -316,7 +344,7 @@ ShellRoot {
                 compare(main.undoLabel, I18n.tr("Undo Rename"));
                 tryVerify(() => here().includes("2026-05-01 harbour.jpg,") && here().includes("IMG_3.jpg"), 5000, here());
                 wait(400);
-                keyClick(Qt.Key_Z, Qt.ControlModifier);
+                historyKey(false);
                 tryVerify(() => here() === start, 5000, here());
                 wait(600);
 
@@ -328,10 +356,10 @@ ShellRoot {
                 tryCompare(main, "notice", I18n.tr("Made 1 smaller copy"));
                 tryVerify(() => main.job === null);
                 // stopped while it is done again: no red row, and what was made can go back
-                keyClick(Qt.Key_Z, Qt.ControlModifier);
+                historyKey(false);
                 tryCompare(main, "redoLabel", I18n.tr("Redo Smaller copies"));
                 wait(300);
-                keyClick(Qt.Key_Z, Qt.ControlModifier | Qt.ShiftModifier);
+                historyKey(true);
                 tryVerify(() => main.tasks.length === 1 && main.notice === "");
                 main.dismissTask(main.tasks[0].id);
                 tryCompare(main, "notice", "Stopped. 1 smaller copy made");
@@ -341,7 +369,7 @@ ShellRoot {
 
                 // a plan that waits stays drawn while the work before it is taken back
                 plan("SORT");
-                keyClick(Qt.Key_Z, Qt.ControlModifier);
+                historyKey(false);
                 tryVerify(() => main.operationHistory.undo.length === 0 && main._landing === null && !main.undoBusy);
                 wait(600);
                 verify(main.planView && main.planView.id === "SORT" && main.job !== null, "the other plan is gone");
@@ -357,7 +385,7 @@ ShellRoot {
                 tryVerify(() => main.planView === null && here().includes("crash.jpg"), 5000, here());
                 tryVerify(() => main.operationHistory.undo.slice(-1)[0].id === "CRASH");
                 wait(400);
-                keyClick(Qt.Key_Z, Qt.ControlModifier);
+                historyKey(false);
                 tryVerify(() => here().includes("IMG_3.jpg"), 5000, here());
                 wait(400);
                 // it dies with the reading of the folder after a job
@@ -370,7 +398,7 @@ ShellRoot {
                 tryVerify(() => main.planView === null && here().includes("lost.jpg"), 5000, "the old names stay: " + here());
                 tryVerify(() => main.operationHistory.undo.slice(-1)[0].id === "LOST");
                 wait(400);
-                keyClick(Qt.Key_Z, Qt.ControlModifier);
+                historyKey(false);
                 tryVerify(() => here().includes("IMG_3.jpg"), 5000, here());
                 wait(400);
                 // and the reader opens another folder in that moment
@@ -388,7 +416,7 @@ ShellRoot {
                 compare(here(), "x.txt");
                 main.navigate(home + "/A");
                 tryVerify(() => main.planView === null && here().includes("away.jpg"), 5000, here());
-                keyClick(Qt.Key_Z, Qt.ControlModifier);
+                historyKey(false);
                 tryVerify(() => here().includes("IMG_3.jpg"), 5000, here());
                 wait(400);
                 // with the keys in the second folder Ask is about that one

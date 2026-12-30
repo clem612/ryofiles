@@ -108,6 +108,9 @@ ShellRoot {
                     tryCompare(settingsWin, "visible", true);
                     compare(settingsWin.currentTab, 0);
                     verifyUpdateFeedback();
+                    // On Wayland the main window may still receive keys just
+                    // after Settings becomes visible. Escape there goes Back.
+                    tryCompare(settingsWin.contentItem.Window.window, "active", true);
                     keyClick(Qt.Key_Escape);
                     tryCompare(settingsWin, "visible", false);
 
@@ -116,6 +119,7 @@ ShellRoot {
                     keyClick(Qt.Key_Slash, Qt.ControlModifier);
                     tryCompare(settingsWin, "visible", true);
                     compare(settingsWin.currentTab, 3);
+                    tryCompare(settingsWin.contentItem.Window.window, "active", true);
                     keyClick(Qt.Key_Escape);
                     tryCompare(settingsWin, "visible", false);
                     console.log("Settings verify passed");
@@ -255,6 +259,25 @@ ShellRoot {
                 askToggle.toggled();
                 tryCompare(settingsWin, "documentsInside", true);
                 verify(askToggle.checked);
+                // The page asks how it stands when it opens, and a press may follow at once. The
+                // backend answers the two in any order; the press has the last word.
+                for (let i = 0; i < 60; i++) {
+                    settingsWin.askDocuments("");
+                    settingsWin.askDocuments(i % 2 ? "on" : "off");
+                    wait(20);
+                    tryCompare(settingsWin, "documentsInside", i % 2 === 1, 500, "press " + i);
+                }
+                // Two presses at once: what is written is the last one, as the switch says.
+                for (let i = 0; i < 60; i++) {
+                    settingsWin.askDocuments(i % 2 ? "off" : "on");
+                    settingsWin.askDocuments(i % 2 ? "on" : "off");
+                    wait(20);
+                    tryCompare(settingsWin, "documentsInside", i % 2 === 1, 500, "two presses " + i);
+                    let written = null;
+                    Backend.operation("documents", { mode: "" }, (ok, code, message, result) => written = result.inside === true);
+                    tryVerify(() => written !== null);
+                    compare(written, i % 2 === 1, "what is written after two presses " + i);
+                }
                 Backend.operation("documents", { mode: "off" }, () => settingsWin.openTab(4));
                 tryCompare(askToggle, "checked", false);
                 tryCompare(settingsWin, "documentsTrouble", "");

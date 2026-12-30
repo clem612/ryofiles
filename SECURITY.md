@@ -280,6 +280,74 @@ the format stays familiar and auditable.
 
 ## Change log
 
+### 2026-12-29 Port 10 file jobs, localized names and time
+
+Port 10 carries 15 fork commits from `0d621cc` through `cfe92aa` on
+`port/10-jobs-locale` over Port 9 `e596c7e`. It adds no network access,
+command or decoder. Protocol 14 gains two optional reply fields. Older
+frontends ignore `startPath.folders` and `overview.looked`. With an older
+backend the frontend keeps the English folder names and the previous
+overview behavior.
+
+- `backend/userdirs.go` resolves the six standard folders from one read of
+  `$XDG_CONFIG_HOME/user-dirs.dirs` or `$HOME/.config/user-dirs.dirs`.
+  `backend/job_space.go` shares that resolver for installer and duplicate
+  plans. A link to a regular configuration file works. The reader checks the
+  file before opening, opens with `O_NONBLOCK|O_NOCTTY`, and checks the open
+  file's identity, type and size again. A pipe cannot block the open. A
+  [limited reader](https://pkg.go.dev/io#LimitReader) caps input at 1 MiB
+  even during growth. Read errors and inputs reaching the limit discard the
+  whole file. A malformed path containing NUL or invalid UTF-8 is ignored
+  individually so JSON cannot turn it into a different folder name.
+  The [XDG user directory file](https://www.freedesktop.org/projects/xdg-user-dirs/)
+  uses shell quoting. Ryofiles never evaluates it. In double quotes the
+  reader decodes escaped quotes, backslashes, dollar signs and backticks,
+  preserves other backslashes and stops at the first unescaped closing
+  quote. Only a literal `$HOME/` prefix expands against the requested home.
+  Empty, relative or home-only entries retain the English fallback.
+  The frontend accepts only a complete map of absolute paths without NUL.
+  Home may read the mapped folders for its overview. The map grants no
+  permission to change files.
+- [KDE's Places model](https://github.com/KDE/kio/blob/master/src/filewidgets/kfileplacesmodel.cpp#L239-L259)
+  obtains standard folders through [Qt](https://github.com/qt/qtbase/blob/dev/src/corelib/io/qstandardpaths_unix.cpp#L269-L318).
+  [Nautilus](https://github.com/GNOME/nautilus/blob/main/src/nautilus-file-utilities.c#L126-L145)
+  uses [GLib's special directory lookup](https://github.com/GNOME/glib/blob/main/glib/gutils.c#L2247-L2263).
+  Ryofiles keeps this lookup in Go so the window and file jobs agree on the
+  paths and QML never has to parse a local configuration file.
+- Ask refuses `.` and empty file names so `files_trash` cannot plan to
+  trash the open folder itself. A full path supplied as a new name, pattern
+  or sort target must resolve to the folder in use, including through links.
+  A full path in `match` without `*` selects that one file. Sorting a named
+  file leaves its sidecars in place. Office `~$...` lock files are accepted
+  literally when no account-prefixed namesake exists. Other `~` names keep
+  the account-name guard, and errors keep the account name private. Rename
+  refuses `/` in plain find strings and non-place patterns and refers the
+  caller to `files_sort`, which stays confined to the open folder.
+  Applying a plan still requires confirmation.
+- Smaller-image task notes show the shorter file name to the person while the
+  model keeps the whole place, and long names are shortened so other notes stay
+  readable.
+- The Settings documents switch now asks the backend one write at a time and
+  applies only the latest waiting press, so two quick presses can no longer be
+  written out of order or let an older reply flip the switch. This guards the
+  persistent documents-read consent shown in Settings.
+- `DateRoom.qml` measures the widest formatted time for the active type.
+  If the complete time cannot fit, Details shows the date alone. The find
+  bar makes room for two lines of notice text. These presentation changes
+  require no new backend state.
+
+The full pinned backend suite, targeted race checks, Node tests and both
+mixed-version launches passed. Parser fuzzing completed 258,473 executions.
+Using disposable data, the installed launcher moved only the named photo,
+left its two sidecars unchanged and restored the original paths and bytes
+with Undo. A cleanup plan picked only the installer under the quoted,
+localized Downloads path. No installer was removed. The installed CLI
+found a word inside a document only when consent was enabled, with the
+choice checked after turning it off, on, then off again. The search time
+budget controls scheduling. Sensitive-text checks already in progress can
+take longer. The Port 10 entry in `AGENTS.md` records the full race run,
+the follow-ups for skipped tests and a pre-existing copy-progress issue.
+
 ### 2026-12-29 Port 9 device identity, scoped Trash and held presses
 
 The 12 fork commits in Port 9 (from `bd180c8` through `27c5a63`, with folded

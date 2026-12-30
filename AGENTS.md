@@ -102,6 +102,127 @@ did not follow all of them.
   changelog entry, and verify it on a running system before proposing it.
 - Do not push until the maintainer says to.
 
+## Current state, 2026-12-29 Port 10 file jobs, localized names and time
+
+On branch `port/10-jobs-locale` off committed Port 9 `e596c7e`, the Port 10
+work is committed locally at maintainer request after automated, private-Wayland,
+Nix package and live visual desktop checks passed (interactive desktop hand
+testing was waived by the maintainer). Nothing was pushed.
+
+It ports all 15 Port 10 fork commits (`0d621cc`, `908c983`, `a8b743b`,
+`99ddf3c`, `c5c2fb1`, `51bba8b`, `12ec511`, `a6dc952`, `ba03514`, `c2d44e9`,
+`02afe5f`, `1a5d3ef`, `c7dc677`, `ba9e0e1`, `cfe92aa`), with `cfe92aa`
+replacing the earlier documents-switch counter from `ba9e0e1`. Protocol 14
+adds the optional reply fields `startPath.folders` and `overview.looked`.
+An older frontend ignores them. With an older backend the six English names
+and the previous overview behavior remain available.
+
+- **Localized folders.** `backend/userdirs.go` reads `user-dirs.dirs` once
+  for startup or for an installer or duplicate plan in `backend/job_space.go`.
+  The reader accepts a regular file smaller than 1 MiB, including through a
+  link, checks the opened file again and limits the read. Invalid UTF-8 and
+  NUL invalidate individual entries. Quoted names keep literal quotes,
+  backslashes, dollar signs and backticks. A literal `$HOME/` prefix expands
+  to the requested home. Empty, relative and home-only entries fall back
+  to English. `lib/protocol.js` requires all six safe absolute paths.
+  `Backend.qml` supplies initial English names and `MainWindow.qml` asks
+  `startPath` even when restoring a session. Home, the sidebar, previews
+  and search use the same paths. Home checks free space on the Downloads
+  disk and distinguishes a missing folder from an empty one.
+- **Desktop time.** `DateRoom.qml` and `Files.widestTime` measure formatted
+  times. Board, Details, Home, preview, conflicts and branches respond to
+  changes while open. Details shows just the date when the full time cannot
+  fit. Across the 35 shipped languages, the 640 px Portuguese 12-hour
+  Details view was the one default layout that needed this fallback.
+- **File jobs.** `job.go` rejects empty names and `.`. `onlyName` accepts a
+  whole path where a new name is needed only after verifying its parent,
+  including resolution through links. `job_rename.go` refers moves to
+  `files_sort`. `job_sort.go` keeps named-only sorts separate from sidecar
+  groups and explains which files go together. Office `~$` lock files are
+  accepted by name when no account-prefixed namesake exists. The account
+  name guard still applies to other tilde names. Smaller-image notes keep
+  the full path for the model and show the person a short name.
+- **Ask.** `noRyoniFor` explains missing support on Void Linux and Fedora.
+  Any nonempty Ask failure appears as an error. `FindBar.qml` allows two
+  full lines, including Material's 35 px. `SettingsWindow.qml` writes the
+  document-reading choice one request at a time and keeps the latest
+  waiting choice.
+- **Test reliability.** `tests/job.sh` supplies the language table and
+  verifies both English and Arabic layout directions. `Job.qml` checks
+  activation and history availability before sending shortcuts, restores
+  enough width for the preview after checking the narrow layout and still
+  waits for the Delete confirmation to open. A live tiled window started
+  at 944 px, below the 980 px threshold. `SettingsAndMenu.qml` checks focus
+  before Escape and covers rapid and paired presses with backend readback.
+  `Keyboard.qml` clicks the fixed sidebar gap and checks for unexpected
+  drive prompts. The old coordinate hit a device row on both Port 9 and 10.
+
+Verification used Go 1.26.10, the packaged Quickshell runtime and `umask 022`.
+Use `RYOFILES_LDFLAGS` for building the app and `RYOFILES_TEST_LDFLAGS` for
+Go tests. They name different linker symbols.
+
+- `go test -ldflags "$RYOFILES_TEST_LDFLAGS" -count=1 ./...` passed in
+  `backend/` (346.579 s), including isolation and the two live device
+  checks omitted inside Nix. All 73 targeted race tests passed. The final
+  full `-race` run passed in 311.738 s with 872 top-level passes and 26 skips.
+  All 26 passed in follow-ups. The Nix derivation's exact test pins covered
+  19 archive, Git and search cases. Five copy tests ran on a temporary Btrfs
+  directory, which was removed. The optional PDF test used Ghostscript in
+  a test-only Nix closure, and the no-closure test ran without linker pins.
+  The folder parser completed 258,473 fuzz executions. All 54 Node tests, `go vet`,
+  QML lint, `tests/style-gate.sh`, formatting, shell syntax, Python
+  compilation and `git diff --check` passed.
+- Offscreen Clock covered 35 languages at 980 and 640 px in both clock
+  formats in List and Details, plus live changes in the preview, Home and
+  conflict prompt. Clock, Places, Job, keyboard, settings, preview and
+  conflict passed in all four styles, light and dark. Each Places run
+  included seven cases, including quoted names. Each Job run verified
+  left-to-right and right-to-left layout. Session, tabs, desktop clipboard,
+  names, Home, search, sidebar and live refresh passed in the pinned
+  environment. Run `tests/names.sh` with Bash.
+- On the real Wayland display in isolated Material dark state, the original
+  six Places cases, Clock, Job and both Settings launches passed. Job used
+  the fake job service and helper. Settings used the test updater. The real
+  configuration and cache snapshots matched across 4,227 entries. Evidence
+  is under `/tmp/opencode/port10-verify.gO43423e/t.nbqx/log` (Places and Clock),
+  `t.LiIB/log` (Job) and `t.3ak4/log` (Settings).
+- Both combinations of Port 9 and 10 frontend/backend started and browsed
+  Downloads on a private Wayland display. Direct job checks covered invalid
+  names, recent-file protection, cross-folder refusal, an Office lock,
+  named-only sorting and byte-for-byte Undo. A localized installer plan
+  picked only the file in the quoted Downloads path.
+- `./nix/build-desktop.sh` linked `.nix-ryofiles` to
+  `/nix/store/wkmwnhly4j9gwylik9g6a2f3jjkvc41v-ryofiles-0.36.1`.
+  The Nix checks passed (441.052 s for Go). The store path verified, the
+  packaged QML, version and channel matched the workspace, both executables
+  were PIE and the updater identified NixOS. The desktop entry and
+  `~/.local/bin/ryofiles` resolve to this build. The installed launcher ran
+  in a private Wayland session, opened localized folders, selected a damaged
+  image and a text file and returned the visible Ask control's coordinates
+  in the keyboard context. The test exited cleanly. Using the packaged
+  backend and QML, `t.4Del/log` records seven Places cases, Clock, Job and
+  both Settings launches on private Wayland with matching real snapshots.
+- On the live desktop in an isolated disposable profile using the installed
+  Nix package (`/tmp/rf10-live-BBooUWA8` and `/dev/shm/rf10-mHZoKPsD/Descargas`,
+  removed afterward), visual checks verified Spanish `user-dirs.dirs` folders,
+  quoted `Documentos "QA"`, second-disk Downloads (`April.txt`), Cairo 12-hour
+  timestamps with `TZDIR=/etc/zoneinfo`, IPC and `session.json` opening into
+  `Details` view, and live 12h-to-24h switching via `shell.json` in both `Home`
+  and `Details`. Interactive click/keyboard walkthrough steps were blocked by
+  Ryoni chat policy and waived by the maintainer before committing.
+- **Search timing.** In a disposable profile the installed CLI matched a
+  word inside a file only while consent was on, across off, on and off.
+  With a 4 MiB blank text file present, the enabled search took 6.45 s.
+  The unchanged `job_find.go` stops assigning more documents after six
+  seconds, then waits for in-flight checks. The large compressed-document
+  fixture took 12.60 s in a normal profiled run, mostly in sensitivity
+  checks. Those privacy checks remain in place.
+- **Separate finding.** An initial race-enabled run failed `TestCopyTells`
+  without a race detector warning. On both `e596c7e` and this tree, parallel
+  copy workers could lose a progress increment. All 2,560 fixture files
+  matched. The standalone patch and its tests are in the verification
+  directory as `ryofiles-copy-progress.patch` and remain outside Port 10.
+
 ## Current state, 2026-12-29 Port 9 device identity, scoped Trash and held presses
 
 On branch `port/9-drives` off committed Port 8 `b104f16`, the Port 9 work is
