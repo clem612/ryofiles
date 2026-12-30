@@ -57,7 +57,8 @@ jobs:
       - name: Require the sandbox isolation probe to pass
         if: ${{ !cancelled() }}
         shell: bash
-        run: grep -F -- '--- PASS: TestSandboxIsolation (' "$RUNNER_TEMP/backend.log"
+        run: |
+          grep -F -- '--- PASS: TestSandboxIsolation (' "$RUNNER_TEMP/backend.log"
       - name: JavaScript, release helper and icon checks
         if: ${{ !cancelled() }}
         run: |
