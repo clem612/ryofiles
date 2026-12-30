@@ -426,6 +426,14 @@ func TestWalkSharesTheFilesOfAFolder(t *testing.T) {
 		}
 	}
 
+	oldTable, oldDisks := mountinfoPath, disks
+	t.Cleanup(func() { mountinfoPath, disks = oldTable, oldDisks })
+	mountinfoPath = filepath.Join(t.TempDir(), "mountinfo")
+	if err := os.WriteFile(mountinfoPath, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	disks = &spindles{slow: func(string) bool { return false }}
+
 	before := openFDCount(t)
 	var mu sync.Mutex
 	longest, badFD, missed := 0, 0, 0
@@ -440,7 +448,6 @@ func TestWalkSharesTheFilesOfAFolder(t *testing.T) {
 		return true
 	}, func(_ context.Context, worker int, dir string, fd int, list []string) {
 		mu.Lock()
-		defer mu.Unlock()
 		if len(list) == 0 {
 			t.Error("an empty list came back")
 		}
@@ -453,7 +460,8 @@ func TestWalkSharesTheFilesOfAFolder(t *testing.T) {
 				badFD++
 			}
 		}
-		time.Sleep(time.Millisecond)
+		mu.Unlock()
+		time.Sleep(2 * time.Millisecond)
 	}, nil)
 	if err != nil {
 		t.Fatal(err)

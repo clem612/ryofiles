@@ -569,7 +569,24 @@ func TestCopyOfAFileThatClaimsTooMuchHasItsWords(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	srcDir, err := openDirNoSymlinks(filepath.Dir(real))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unix.Close(srcDir)
+	base := filepath.Base(real)
+	before, err := transferStampAt(srcDir, base)
+	if err != nil {
+		t.Fatal(err)
+	}
 	full, apiErr := copyEntry(testCtx, real, t.TempDir())
+	if apiErr != nil && apiErr.Message == msgSourceChanged {
+		// Some kernels refresh a live sysfs node's timestamps once when
+		// first exercised; retry once only if its stamp actually moved.
+		if after, err := transferStampAt(srcDir, base); err == nil && after != before {
+			full, apiErr = copyEntry(testCtx, real, t.TempDir())
+		}
+	}
 	if apiErr != nil {
 		t.Fatal(apiErr)
 	}
