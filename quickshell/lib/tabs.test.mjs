@@ -33,6 +33,21 @@ assert.equal(nested[1].parent, "A/src");
 assert.equal(nested[2].parent, "B/src");
 assert.equal(nested[3].parent, "other");
 
+assert.deepEqual(tabs.wheel(0, 0, 0, 120), { delta: 1, horizontal: false });
+assert.deepEqual(tabs.wheel(0, 0, 0, -120), { delta: -1, horizontal: false });
+assert.deepEqual(tabs.wheel(0, 0, 120, 12), { delta: 1, horizontal: true });
+assert.deepEqual(tabs.wheel(0, 0, 12, 120), { delta: 1, horizontal: false }, "sideways drift keeps the vertical scroll");
+assert.deepEqual(tabs.wheel(60, 0, 0, 0), { delta: 1.25, horizontal: true });
+assert.deepEqual(tabs.wheel(6, 48, 72, 576), { delta: 1, horizontal: false }, "the stronger pixel axis wins");
+assert.deepEqual(tabs.wheel(0, 24, 0, 0), { delta: 0.5, horizontal: false });
+assert.equal(tabs.wheel(0, 0, 0, 60).delta, 0.5);
+assert.deepEqual(tabs.wheel(0, 15, 0, 120, 0), { delta: 1, horizontal: false }, "one clicky wheel notch is one tab");
+assert.deepEqual(tabs.wheel(15, 0, 120, 0, 0), { delta: 1, horizontal: true });
+assert.deepEqual(tabs.wheel(1, 15, 12, 120, 0), { delta: 1, horizontal: false });
+assert.deepEqual(tabs.wheel(0, 24, 0, 288, 2), { delta: 0.5, horizontal: false }, "touchpad pixels stay proportional");
+assert.equal(tabs.wheel(0, 24, 0, 300, 2).delta, 0.5);
+assert.equal(tabs.wheel(0, 15, 0, 120, 1).delta, 15 / 48, "a scroll phase marks a touchpad");
+
 const layout = (width, n) => tabs.layout(width, n, 144, 272, 18, 64);
 assert.deepEqual(layout(900, 0), {visible: 0, limit: 0, step: 0});
 assert.equal(layout(900, 1).step + 18, 272);

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **One click of the mouse wheel moves the folder tabs one tab.** A clicky
+  wheel no longer waits for several clicks to move, and a mostly vertical
+  scroll with a little sideways drift still follows the scroll direction in
+  both reading directions.
 - **Details is back on the toolbar.** The view buttons beside the folder's
   name offer Tiles, List, By day and Details at every window size, beside the
   Overview button on Home. The Layout menu and shortcuts keep the same four.

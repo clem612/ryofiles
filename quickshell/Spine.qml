@@ -261,10 +261,11 @@ FocusScope {
         enabled: root.plan.limit > 0 && !root.dragging
         property real pending: 0
         onWheel: event => {
-            const pixels = event.pixelDelta.x || event.pixelDelta.y;
-            const angle = event.angleDelta.x || event.angleDelta.y;
-            const delta = pixels ? pixels / 48 : angle / 120;
-            pending += delta * (I18n.rtl && (event.pixelDelta.x || event.angleDelta.x) ? -1 : 1);
+            const turn = Tabs.wheel(event.pixelDelta.x, event.pixelDelta.y,
+                event.angleDelta.x, event.angleDelta.y, event.phase);
+            const step = turn.delta * (I18n.rtl && turn.horizontal ? -1 : 1);
+            if (step && pending && Math.sign(step) !== Math.sign(pending)) pending = 0;
+            pending += step;
             if (Math.abs(pending) >= 1) {
                 root.scroll(-Math.trunc(pending));
                 pending -= Math.trunc(pending);
