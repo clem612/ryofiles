@@ -78,8 +78,8 @@ ShellRoot {
                 verify(!row("today").visible);
                 verify(row("today").activeFocusOnTab === undefined || !row("today").enabled);
                 compare(there(part("trashPlace")).y, bar.height - 38);
-                compare(there(part("newTabButton")).y, bar.height - 82);
-                compare(there(part("sideToggle")).y, bar.height - 126);
+                verify(part("newTabButton") === null, "the side bar has no New Tab button");
+                compare(there(part("sideToggle")).y, bar.height - 82);
             }
 
             function run_first() {

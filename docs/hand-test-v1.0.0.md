@@ -53,7 +53,7 @@ line failed: a documented limit is not a bug.
 - [ ] A long notice or find bar sentence wraps to its end in a narrow window instead of cutting off
 - [ ] Ask on a file where Ryoni is unavailable says so as an error, names Ryoni, and starts no plan
 - [ ] A plan that sorts named files leaves same-named sidecar files alone unless they are named too, and says which files go along
-- [ ] F9 and the icon above "+" expand and close the side bar; a restart keeps it and its folded groups as they were
+- [ ] F9 and the side bar button at the foot of the icons expand and close the side bar, and the side bar has no New Tab button; a restart keeps it and its folded groups as they were
 - [ ] In a window under 980 wide the side bar lies over the files, and a pick, Escape or a press beside it puts it away
 - [ ] A drive row in the side bar shows its free space under its name; a long name keeps its words and shows the amount on hover, and an unmounted drive says it is not mounted
 - [ ] When the side bar is taller than the window, its scroll bar says there is more and scrolling reaches the last row

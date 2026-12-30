@@ -327,7 +327,7 @@ directly from this checkout.
 | In Settings: Ctrl+K / / | Focus Settings search |
 | In Settings: Ctrl+Tab / Ctrl+Shift+Tab | Next / previous Settings page |
 
-Places and devices stand as icons at the left. Press the button above **+**
+Places and devices stand as icons at the left. Press the side bar button
 or **F9** to open them as the side bar, with names, folding groups, Modified
 Today, each drive's free space and its mount, unmount and eject buttons. It
 remembers whether you left it open and which groups you folded. In a narrow
