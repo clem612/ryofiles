@@ -785,14 +785,6 @@ Item {
             }
         }
         RailButton {
-            objectName: "newTabButton"
-            glyph: "add"
-            name: I18n.tr("New Tab")
-            note: "Ctrl+T"
-            open: false
-            onClicked: sidebar.newTabRequested("")
-        }
-        RailButton {
             objectName: "trashPlace"
             place: ({ label: I18n.tr("Trash"), glyph: "delete", path: Protocol.trashLocation })
             wash: true

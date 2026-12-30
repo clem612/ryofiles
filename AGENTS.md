@@ -102,6 +102,27 @@ did not follow all of them.
   changelog entry, and verify it on a running system before proposing it.
 - Do not push until the maintainer says to.
 
+## Current state, 2026-12-30 Tidy side bar
+
+Local branch `chore/tidy-sidebar` starts at committed `46a0454`
+(`fix/tab-scroll`). The side bar tidy-up is committed locally after maintainer
+hand testing; nothing was pushed.
+
+The side bar no longer has a New Tab button in its footer. New Tab stays in
+the menu, on Ctrl+T and above each open folder. `Sidebar.qml` removes the
+`newTabButton` `RailButton`, so `sideToggle` sits below the Trash row at the
+foot of the icons. `tests/Sidebar.qml` asserts the button is absent and checks
+the new footer positions. `CHANGELOG.md`, `README.md` and
+`docs/hand-test-v1.0.0.md` no longer point at a button above "+".
+
+All eight style and light/dark combinations of `tests/sidebar.sh` passed. The
+rebuilt package at
+`/nix/store/8zmm8x3vhm7cpxr9x1dfz0rraq38va07-ryofiles-0.36.1` passed its
+package check, matches the workspace QML byte for byte, has no
+`newTabButton` in its packaged `Sidebar.qml`, and both launchers point at it.
+The installed launcher loaded this package in an isolated headless Weston
+session with no QML errors and the real config and cache unchanged.
+
 ## Current state, 2026-12-30 Tab row scrolling
 
 Local branch `fix/tab-scroll` starts at committed `56cdfc7`

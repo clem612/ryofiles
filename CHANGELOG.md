@@ -32,11 +32,12 @@
   you change your mind while a choice is being saved, Ryofiles saves your
   latest choice next.
 - **The side bar with names opens when you want it.** The icons at the left
-  stay as they are. Press the button above "+", or F9, and they become the
+  stay as they are. Press the side bar button, or F9, and they become the
   side bar: places with their names in groups that fold, Modified Today, the
   free space of each drive and buttons to mount, unmount and eject it.
   Ryofiles remembers whether you left it open and which groups you folded.
-  In a narrow window it lies over the files until you pick something.
+  In a narrow window it lies over the files until you pick something. New Tab
+  stays above the files, in the menu and on Ctrl+T, not in the side bar.
 - **A drive shows its free space under its name.** In the side bar a long
   drive name keeps its words, and where the name and the amount do not both
   fit, the amount shows when you point at it. A drive that is not mounted
