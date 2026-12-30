@@ -17,7 +17,26 @@
 - **A drive keeps its place while it fills.** During a copy the free space of
   a drive changes again and again, and each change built every drive row
   anew. The keyboard focus on a drive was lost with it. The rows stay now
-  until a drive comes or goes.
+  while only a number changes. When a drive is mounted, unmounted or another
+  one comes, the focus goes along with it.
+- **Unmount and Eject mean the stick you pressed,** in the side bar and on
+  the button above the files. Drives were told apart by a name such as
+  `/dev/sdb1`, which the next stick can get. Ryofiles now knows the stick by
+  its file system and serial number: when another one has taken its place,
+  also while the question before an Eject is open, nothing is unmounted or
+  switched off.
+- **Throwing away and Undo wait for no other drive.** Every delete looked
+  into the Trash of each drive that was plugged in. A stick that was busy or
+  asleep held it up for seconds, and an Undo pressed meanwhile seemed lost.
+  Now only the drive the file is on is asked.
+- **Undo and Redo work after deleting through a link.** Undo was missing for a
+  file thrown away through a link to a drive, and at times when an Undo and a
+  delete came at the same moment.
+- **A press means what you pressed.** When a job ended while you held Stop or
+  Pause, the next job moved up and could be stopped instead. The same could
+  happen on the line with the way to the open folder, on the shelf and on the
+  button above the files that lets the open drive go. If something else has
+  taken the place by the time you let go, nothing happens.
 - **The find bar keeps its cards.** Every letter you typed made the answer
   draw its cards again, all of them in one frame, so the window stood still
   for it. The cards stay now: a new answer only says what each card stands

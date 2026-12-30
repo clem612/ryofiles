@@ -145,6 +145,9 @@ func TestUndoFindsACopyMadeJustBeforeAKill(t *testing.T) {
 
 func TestStandardFolderBehindALink(t *testing.T) {
 	b := newJobBox(t)
+	drives := drivesAt
+	drivesAt = t.TempDir()
+	t.Cleanup(func() { drivesAt = drives })
 	b.write("data/Documents/a")
 	if err := os.Symlink(b.path("data/Documents"), b.path("Documents")); err != nil {
 		t.Fatal(err)

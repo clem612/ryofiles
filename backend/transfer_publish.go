@@ -58,7 +58,7 @@ func (d *transferDestination) recoverReplacement(trashed string) bool {
 // both the parent and the selected entry after taking the Trash inventory.
 // Once Trash starts, finish publication or rollback even on cancellation.
 func (d *transferDestination) publishReplacement(ctx context.Context, parent int, name string, ready fileStamp) *APIError {
-	before := trashEntryPaths(trashRoots())
+	before := trashEntryPaths(trashRootsOf(d.path()))
 	if err := ctx.Err(); err != nil {
 		return classifyOpError(err)
 	}

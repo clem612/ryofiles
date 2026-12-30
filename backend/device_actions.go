@@ -267,6 +267,21 @@ func validateExpectedListed(prep preparedDeviceAction, expected *DeviceIdentity)
 	return nil
 }
 
+// stillExpected looks again after a slow unmount, for a drive that could have
+// been swapped under its /dev name. Without an expected identity, as from an
+// older window, the name has to do.
+func stillExpected(ctx context.Context, name string, expected *DeviceIdentity) bool {
+	if expected == nil {
+		return true
+	}
+	parsed, apiErr := loadLSBLK(ctx)
+	if apiErr != nil {
+		return false
+	}
+	listed, found := listedDevice(parsed, name)
+	return found && matchesExpectedDevice(listed, expected)
+}
+
 func wrapDeviceActionReply(res DeviceActionResult, apiErr *APIError) (any, *APIError) {
 	if apiErr != nil && res.Devices != nil {
 		return deviceActionErrorResult{res}, apiErr
@@ -405,6 +420,9 @@ func ejectDeviceExpected(ctx context.Context, device string, expected *DeviceIde
 		}
 		if err := runUdisksctl(ctx, "unmount", "--block-device", mounted.device, "--no-user-interaction"); err != nil {
 			return DeviceActionResult{}, apiError(errDeviceEject, msgDeviceEjectFailed)
+		}
+		if !stillExpected(ctx, prep.name, expected) {
+			return DeviceActionResult{}, apiError(errDeviceEject, msgDeviceEjectHalf)
 		}
 	}
 	driveDevice := "/dev/" + driveName

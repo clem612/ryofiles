@@ -43,9 +43,10 @@ ShellRoot {
             function quietDeviceAction(action) {
                 const scanning = main.devicesScanning;
                 main.devicesScanning = true;
-                action();
+                const result = action();
                 main.devicesScanning = scanning;
                 main._queuedDeviceAction = null;
+                return result;
             }
 
             function test_sidebar() {
@@ -492,14 +493,91 @@ ShellRoot {
                 kept.forceActiveFocus(Qt.TabFocusReason);
                 verify(kept.activeFocus);
 
-                // 3: the second drive comes unmounted, the same row says so and offers Mount
+                // 3: the second drive comes unmounted: its row says so and offers Mount
                 main.devices = [mk(1, "1 GB", true), mk(4, "4 GB", true), mk(2, "7 GB", false), mk(3, "3 GB", true)];
                 wait(150);
                 const s3 = rowFor("/dev/mk2");
-                verify(s3 === kept && kept.activeFocus, "an unmount keeps the same row and the keys");
                 verify(findChild(s3, "rowNote").text.indexOf("not mounted") >= 0, "its note says it is not mounted");
                 verify(findChild(s3, "deviceMount") !== null, "its button is Mount");
                 verify(findChild(s3, "deviceUnmount") === null, "and no longer Unmount");
+
+                // 4: a press meets the drive it went down on, or nothing
+                told.length = 0;
+                bar.mountRequested.connect(device => told.push("mount " + device.device));
+                bar.mountPromptRequested.connect(device => told.push("ask " + device.device));
+                bar.ejectRequested.connect(device => told.push("eject " + device.device));
+                bar.navigate.connect(path => told.push("open " + path));
+                const stick = more => Object.assign(mk(5, "1 GB", true), { removable: true, serial: "A" }, more);
+                const held = (before, name, after) => quietDeviceAction(() => {
+                    main.devices = [mk(1, "1 GB", true), before];
+                    tryCompare(rowFor("/dev/mk5"), "opacity", 1);
+                    const row = rowFor("/dev/mk5"), hit = name ? findChild(row, name) : row;
+                    const at = hit.mapToItem(main, name ? hit.width / 2 : 30, hit.height / 2);
+                    told.length = 0;
+                    mousePress(main, at.x, at.y);
+                    verify(hit.pressed, "the press is on " + (name || "the row"));
+                    main.devices = [mk(1, "1 GB", true), after];
+                    wait(60);
+                    mouseRelease(main, at.x, at.y);
+                    wait(60);
+                    return told.join();
+                });
+                compare(held(stick(), "deviceUnmount", stick({ free: "6 GB" })), "/dev/mk5", "a number changes nothing");
+                const others = [{ serial: "B" }, { name: "OTHER", label: "OTHER" }, { size: "16 GB" }, { path: "/run/media/mika/other" }, { mounted: false, path: "" }];
+                for (const name of ["deviceUnmount", "deviceEject", ""])
+                    for (const other of others) compare(held(stick(), name, stick(other)), "", (name || "row") + " held while it became " + JSON.stringify(other));
+                const out = { mounted: false, path: "" };
+                for (const name of ["deviceMount", ""]) compare(held(stick(out), name, stick()), "", (name || "row") + " held while it was mounted");
+                // Return goes by the same rule: the keys do not pass to the other stick
+                main.devices = [stick()];
+                rowFor("/dev/mk5").forceActiveFocus(Qt.TabFocusReason);
+                main.devices = [stick({ serial: "B" })];
+                wait(50);
+                told.length = 0;
+                keyClick(Qt.Key_Space);
+                compare(told.join(), "");
+
+                // 5: the keys stay on a drive while others come and go, and while it is mounted
+                const at = () => {
+                    const item = main.Window.window.activeFocusItem;
+                    return item && item.railButton
+                        ? (item.device ? item.device.device + " " + (item.device.serial || item.device.uuid || item.device.partUuid || "") : item.key)
+                        : "nowhere";
+                };
+                const lists = [["another one comes", [mk(1, "1 GB", true), stick({ serial: "A" })], "/dev/mk5 A"],
+                    ["it goes again", [stick({ serial: "A" })], "/dev/mk5 A"],
+                    ["it is let go", [stick(out)], "/dev/mk5 A"],
+                    ["it is mounted", [stick({ serial: "A" })], "/dev/mk5 A"],
+                    ["another stick has its name", [stick({ serial: "B" })], "nowhere"]];
+                main.devices = [stick({ serial: "A" })];
+                wait(50);
+                rowFor("/dev/mk5").forceActiveFocus(Qt.TabFocusReason);
+                for (const [what, list, where] of lists) {
+                    main.devices = list;
+                    wait(50);
+                    compare(at(), where, what);
+                }
+                rowFor("/dev/mk5").forceActiveFocus(Qt.TabFocusReason);
+                main.devices = [];
+                wait(50);
+                compare(at(), "nowhere", "it is pulled out");
+                // the files take no key either, though one of them is chosen
+                const folder = main.currentPath, file = main.shownFiles[0].path;
+                main.selectedPaths = [file];
+                compare(main.selectedPath, file);
+                told.length = 0;
+                for (const key of [Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space, Qt.Key_Backspace, Qt.Key_X, Qt.Key_Menu]) {
+                    keyClick(key);
+                    wait(100);
+                    compare([told.join(), main.currentPath, main.selectedPath, main.drawer, at()].join(" | "), ["", folder, file, "", "nowhere"].join(" | "), "key " + key);
+                }
+                keyClick(Qt.Key_Down);
+                verify(at() !== "nowhere", "the keys go on from there");
+                // keys that are elsewhere stay there
+                row("~").forceActiveFocus(Qt.TabFocusReason);
+                main.devices = [stick()];
+                wait(50);
+                verify(row("~").activeFocus);
             }
 
             // closed is remembered as well; files from before, damaged ones and

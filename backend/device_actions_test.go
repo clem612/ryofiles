@@ -479,6 +479,62 @@ func TestEjectDeviceExpectedAllowsUnmountedSameDrive(t *testing.T) {
 	}
 }
 
+func TestEjectDeviceExpectedRechecksAfterEachUnmount(t *testing.T) {
+	before := `{"blockdevices":[
+	  {"name":"sdb","type":"disk","rm":true,"hotplug":true,"serial":"OLD-SERIAL","children":[
+	    {"name":"sdb1","label":"USB","type":"part","fstype":"vfat","uuid":"1111-2222","partuuid":"aaaa-bbbb","mountpoint":"/media/user/USB","size":"8G"}
+	  ]}
+	]}`
+	after := `{"blockdevices":[
+	  {"name":"sdb","type":"disk","rm":true,"hotplug":true,"serial":"OLD-SERIAL","children":[
+	    {"name":"sdb1","label":"USB","type":"part","fstype":"vfat","uuid":"1111-2222","partuuid":"aaaa-bbbb","mountpoint":null,"size":"8G"}
+	  ]}
+	]}`
+	logPath := useFakeDeviceTools(t, switchOnChange(before, after), recordingUdisks)
+	expectedEject := &DeviceIdentity{
+		Kind: strPtr("partition"), Label: strPtr("USB"), Size: strPtr("8G"),
+		Model: strPtr(""), FSType: strPtr("vfat"), UUID: strPtr("1111-2222"),
+		PartUUID: strPtr("aaaa-bbbb"), Serial: strPtr("OLD-SERIAL"),
+		Removable: boolPtr(true),
+	}
+	if _, apiErr := ejectDeviceExpected(context.Background(), "/dev/sdb1", expectedEject); apiErr != nil {
+		t.Fatal(apiErr)
+	}
+	want := "unmount --block-device /dev/sdb1 --no-user-interaction\n" +
+		"power-off --block-device /dev/sdb --no-user-interaction\n"
+	if got := readLog(t, logPath); got != want {
+		t.Fatalf("udisksctl args = %q, want %q", got, want)
+	}
+}
+
+func TestEjectDeviceStopsHalfwayWhenDriveIsSwapped(t *testing.T) {
+	before := `{"blockdevices":[
+	  {"name":"sdb","type":"disk","rm":true,"hotplug":true,"serial":"OLD-SERIAL","children":[
+	    {"name":"sdb1","label":"USB","type":"part","fstype":"vfat","uuid":"1111-2222","partuuid":"aaaa-bbbb","mountpoint":"/media/user/USB","size":"8G"}
+	  ]}
+	]}`
+	swapped := `{"blockdevices":[
+	  {"name":"sdb","type":"disk","rm":true,"hotplug":true,"serial":"NEW-SERIAL","children":[
+	    {"name":"sdb1","label":"OtherUSB","type":"part","fstype":"exfat","uuid":"9999-8888","partuuid":"cccc-dddd","mountpoint":"/media/user/OtherUSB","size":"32G"}
+	  ]}
+	]}`
+	logPath := useFakeDeviceTools(t, switchOnChange(before, swapped), recordingUdisks)
+	expectedEject := &DeviceIdentity{
+		Kind: strPtr("partition"), Label: strPtr("USB"), Size: strPtr("8G"),
+		Model: strPtr(""), FSType: strPtr("vfat"), UUID: strPtr("1111-2222"),
+		PartUUID: strPtr("aaaa-bbbb"), Serial: strPtr("OLD-SERIAL"),
+		Removable: boolPtr(true),
+	}
+	_, apiErr := ejectDeviceExpected(context.Background(), "/dev/sdb1", expectedEject)
+	if apiErr == nil || apiErr.Code != errDeviceEject || apiErr.Message != msgDeviceEjectHalf {
+		t.Fatalf("error = %+v, want %s %q", apiErr, errDeviceEject, msgDeviceEjectHalf)
+	}
+	want := "unmount --block-device /dev/sdb1 --no-user-interaction\n"
+	if got := readLog(t, logPath); got != want {
+		t.Fatalf("udisksctl args = %q, want %q", got, want)
+	}
+}
+
 func TestHandleLineDeviceExpectedRejectsChangedDeviceWithFreshList(t *testing.T) {
 	swapped := `{"blockdevices":[
 	  {"name":"sdb","type":"disk","rm":true,"hotplug":true,"serial":"SER-NEW","children":[

@@ -35,6 +35,7 @@ import "lib/prefetch.js" as Prefetch
 import "lib/reader.js" as Reader
 import "lib/session.js" as Session
 import "lib/devices.js" as Devices
+import "lib/side.js" as Side
 import "lib/recipe.js" as Recipe
 
 DesignScope {
@@ -5643,7 +5644,10 @@ DesignScope {
                 enabled: !window.devicesStale
                 glyph: "eject"
                 accessibleName: window.openDisk && window.openDisk.removable ? I18n.tr("Eject") : I18n.tr("Unmount")
-                onClicked: window.openDisk.removable ? window.requestEjectDevice(window.openDisk) : window.unmountDevice(window.openDisk)
+                // the disk that is open can become another one under a press
+                property string aim: ""
+                onPressed: aim = window.openDisk ? Side.driveRow(window.openDisk) : ""
+                onClicked: if (!window.openDisk || Side.driveRow(window.openDisk) !== aim) return; else window.openDisk.removable ? window.requestEjectDevice(window.openDisk) : window.unmountDevice(window.openDisk)
             }
             BranchChip {
                 repo: repository

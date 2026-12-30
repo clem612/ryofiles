@@ -235,6 +235,8 @@ Use a fresh destination name so it is clear which file this move created.
 - [ ] Empty Trash asks first, then removes everything
 - [ ] Permanent delete asks first and names the file
 - [ ] A trashed item disappears from the clipboard, and pasting into Trash is refused
+- [ ] Deleting a file on one drive does not wait for another busy or asleep drive, and Undo is offered right away
+- [ ] Undo and Redo work for a file thrown away through a link to another drive, and Undo is offered after an Undo and a delete happen at the same moment
 
 ## Desktop clipboard
 
@@ -258,6 +260,7 @@ Use a fresh destination name so it is clear which file this move created.
 - [ ] Undo or Redo of a cross-device move is refused with a plain message
 - [ ] Undo Create keeps copy sources in the clipboard and prunes only the trashed created path
 - [ ] Closing and reopening the app clears the session history
+- [ ] A kept search, workspace or recipe forgotten and taken back with Undo stays after a restart, including when the window closes soon after
 
 ## Properties and permissions
 
@@ -282,6 +285,10 @@ Use a fresh destination name so it is clear which file this move created.
 - [ ] Confirm eject unmounts every filesystem on the drive and powers it off
 - [ ] A system partition such as root cannot be unmounted or ejected, and says why
 - [ ] Unmount and eject refuse while a Ryofiles task is running
+- [ ] With the side bar open, keyboard focus on a drive stays there while its free space changes, moves to a neighbor when the drive goes, and does not fall through to the file list
+- [ ] A mount, unmount or eject question updated by a device scan names the refreshed drive, and closes with a plain notice if that drive changed or went away
+- [ ] Holding a button on a work row, path step, shelf row, recipe step or the open-drive button keeps its original target when rows move or leave; if another item takes the place, nothing happens
+- [ ] Starting a drag from a shelf row after its file was removed or shuffled does not carry a different file
 - [ ] Hovering a mount, unmount or eject icon names the action
 - [ ] Boot, swap, encrypted, kernel volume members and unmounted partitions on the operating-system disk stay hidden
 - [ ] The device list refreshes when returning to the window and while the window is active
