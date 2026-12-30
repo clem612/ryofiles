@@ -102,6 +102,36 @@ did not follow all of them.
   changelog entry, and verify it on a running system before proposing it.
 - Do not push until the maintainer says to.
 
+## Current state, 2026-12-30 Port 12 CI tests workflow
+
+On branch `port/12-tooling` off committed Port 11 `45c779b`, Port 12 is
+committed locally at maintainer request. Nothing was pushed.
+
+It adapts fork commit `aafcaba` to the standalone repository:
+
+- **Workflow (`.github/workflows/tests.yml`).** Adds a read-only GitHub Actions
+  workflow (`permissions: { contents: read }`) triggered on `push` to
+  `unstable` (`paths-ignore: [VERSION]`, avoiding duplicate runs on
+  version-only bumps covered by `.github/workflows/release.yml`) and
+  `workflow_dispatch`. Uses `go-version-file: backend/go.mod`, installs the
+  Ubuntu 24.04 test tools including `jq` and `ghostscript`, lifts unprivileged
+  user namespace restrictions on the runner, runs `go test -v -count=1 ./...`
+  for `backend` and `updater`, enforces `--- PASS: TestSandboxIsolation (` from
+  the `backend` log, runs all `quickshell/lib/*.test.mjs` tests plus
+  `tests/release.sh`, `tests/release-channels.sh`, `tests/package-release.sh`,
+  and `tests/app-icon.sh`, and writes a pass/fail/skip summary (with failure
+  lines and skip reasons) to `$GITHUB_STEP_SUMMARY`.
+- **Docs (`README.md`).** Lists `.github/workflows/tests.yml` in the
+  repository index table.
+
+Verification in `nix develop`: full `backend` `go test -ldflags "$RYOFILES_TEST_LDFLAGS" -v -count=1 ./...`
+(`222.928 s`) + summary script (`pass 1231, fail 0, skip 7`), `updater`
+`go test -v -count=1 ./...` + summary script (`pass 41, fail 0, skip 0`),
+`TestSandboxIsolation` log match (`0.25s`), all `quickshell/lib/*.test.mjs` Node
+tests, `tests/release.sh`, `tests/release-channels.sh`,
+`tests/package-release.sh`, `tests/app-icon.sh`, `git diff --check`, and the
+added-line em-dash check passed.
+
 ## Current state, 2026-12-30 Port 11 Set as Wallpaper
 
 On branch `port/11-wallpaper` off committed Port 10 `5c7b5ae`, Port 11 is

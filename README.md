@@ -512,7 +512,7 @@ welcome, but there is no disclosure policy beyond the one written in
 | [`backend/`](backend/) | The Go backend, line-delimited JSON over stdin and stdout. |
 | [`updater/`](updater/) | The release updater: check, download, verify and swap. |
 | `package.sh`, `packaging/install.sh` | Release tarball build and end-user install. |
-| `.github/workflows/release.yml`, `scripts/release.sh` | CI release and the version bump helper. |
+| `.github/workflows/release.yml`, `.github/workflows/tests.yml`, `scripts/release.sh` | CI release, push checks and the version bump helper. |
 | `flake.nix`, `nix/` | NixOS package, dev shell and checks. |
 | `run.sh`, `install.sh` | Private run and checkout launcher install. |
 | [`agents/`](agents/) | The role contracts used while developing the app. |
