@@ -296,6 +296,9 @@ directly from this checkout.
 | Alt+Left / Alt+Right | Back and forward through history |
 | Ctrl+T / Ctrl+W | Open a new folder tab / close the active tab |
 | Ctrl+Tab / Ctrl+Shift+Tab | Next / previous folder tab |
+| Ctrl+Shift+T | Reopen the last closed folder tab |
+| Left / Right on a tab | Move focus between tabs |
+| Shift+Left / Shift+Right on a background tab | Move the tab along the row |
 | Ctrl+F | Open file search; find in the text in the drawer; focus Settings search when Settings is open |
 | Ctrl+Shift+F | Search files |
 | F5 / Ctrl+R | Refresh the open folder |
@@ -330,13 +333,27 @@ Today, each drive's free space and its mount, unmount and eject buttons. It
 remembers whether you left it open and which groups you folded. In a narrow
 window it lies over the files until you pick something.
 
-The open folder is the sheet. The folders above it stand in the long line at
-its side, from the root of its place down; click one to go back up to it. Other
-tabs stand below them. Open one from the **+** at the foot of the rail, the
-three-dot menu or **Ctrl+T**. Each tab keeps its own folder, back and forward
-history, search and selection. Drag a tab along the line to reorder it, click it
-with the middle button or press its cross to close it. Right-click a folder, a
-place or a mounted device to open it in a new tab.
+The open folder sits at the top of its sheet, beside the path, with its
+parent folder in the vertical tab at its left. Click that vertical tab
+or a folder in the path to go up (or middle-click the vertical tab to
+open it in a new tab). Open another tab with **+**, **Ctrl+T** or
+the three-dot menu. You can also right-click a folder, place or mounted device
+and choose **Open in New Tab**.
+
+The other folders peek out above the open sheet. Click a tab to bring
+that folder forward. The previous folder takes its place, so clicking
+the same spot again takes you back. With reduced motion, the swap is
+immediate.
+
+Each tab keeps its folder, history, search and selection. When you return
+in the same view, it also remembers how far you scrolled. Drag a tab to
+reorder it. If the row fills up, use the wheel or arrows, or click the
+stack of tabs to search by name or path.
+
+Close a tab with its cross or the middle mouse button. **Undo** or
+**Ctrl+Shift+T** brings it back. Ryofiles remembers the last eight closed
+tabs in this window until you switch workspaces or quit. The row disappears
+when only one tab remains.
 
 Tabs and their state are saved when the app closes and restored the next time
 it opens: folders, order, active tab, history, search bar state and

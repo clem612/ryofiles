@@ -111,6 +111,7 @@ FloatingWindow {
             { id: "sc-search-files", label: I18n.tr("Search files"), keys: "Ctrl+Shift+F", kw: "recursive find filter" },
             { id: "sc-new-tab", label: I18n.tr("New tab"), keys: "Ctrl+T", kw: "tab folder" },
             { id: "sc-close-tab", label: I18n.tr("Close tab"), keys: "Ctrl+W", kw: "tab folder" },
+            { id: "sc-reopen-tab", label: I18n.tr("Reopen closed tab"), keys: "Ctrl+Shift+T", kw: "tab folder restore" },
             { id: "sc-next-tab", label: I18n.tr("Next folder tab"), keys: "Ctrl+Tab", kw: "cycle" },
             { id: "sc-previous-tab", label: I18n.tr("Previous folder tab"), keys: "Ctrl+Shift+Tab", kw: "cycle" },
             { id: "sc-next-settings-page", label: I18n.tr("Next Settings page"), keys: "Ctrl+Tab", kw: "cycle" },

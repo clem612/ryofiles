@@ -83,11 +83,23 @@ line failed: a documented limit is not a bug.
 
 ## Tabs
 
-- [ ] With one tab open there is no tab in the line beside the sheet; New Tab in the three-dot menu opens a second tab in the current folder
-- [ ] The line holds the folders above the open one, then every tab but the open one, which is the sheet
+- [ ] With one tab the files start under the path. Open a second with + or Ctrl+T. The sheet slides down to reveal the previous folder above it. The vertical tab at the left still opens the parent folder
+- [ ] With two or more tabs, check that the thin separator line starts under the open folder's shoulder and runs to the far edge. Point near it and check that the accent light follows the pointer like the sheet's rim
+- [ ] Open five folders and click the third background tab twice in quick succession. The same spot switches back and the other tabs stay put
+- [ ] Hover over the sloped edges. Check that the folder lifts slightly and that clicking either side of an overlap opens the folder under the pointer
+- [ ] Open the preview and the second folder in turn. Resize the window and the divider. Check that the view controls stay clear of the folder name, tabs and side panel
+- [ ] Close tabs down to one, then immediately reopen one with Ctrl+Shift+T. Check that the sheet, path and files move together and no empty row remains. Repeat with reduced motion and check that changes are immediate
+- [ ] Hold Alt and drag a test file onto each side of an overlap. Check the destination and cancel both drops
+- [ ] Narrow the window. Use the wheel and arrows to reach the last tab, then switch back in the same slot. Check both reading directions
+- [ ] At 480 pixels wide with five tabs, check that one background tab fits and the tab search opens beside the arrows
+- [ ] Search open tabs by folder name and by parent path. Enter opens the match and Escape leaves the current tab and files alone
+- [ ] Two folders with the same name show their parents. Two tabs on the same path have different numbers
+- [ ] Shift+Left or Shift+Right moves a focused background tab. Delete closes it and leaves the selected file alone. Escape cancels a drag
+- [ ] Switch away from a scrolled folder and back in Tiles and Details. Check the scroll position, selection and drop targets
+- [ ] Check Home with several tabs, then close the others and check that the original Home layout returns
 - [ ] A folder tile shows its first pictures and its count; hovering lifts them, and opening it deals the files out of it
 - [ ] A right-click menu near the foot lies over the bar
-- [ ] Dragging a tab to a new position reorders the strip and keeps the active tab's folder
+- [ ] Drag a tab across two others, release it and move the pointer away. The other tabs slide aside, the active folder stays open and no tab looks pressed
 - [ ] Right-clicking a folder in the file pane offers Open in New Tab and opens it in a new tab
 - [ ] Right-clicking a sidebar place, pinned folder or mounted device offers Open in New Tab, opens the menu at the pointer and opens the folder in a new tab
 - [ ] Right-clicking another sidebar item outside an open menu switches the menu in one click, and only one menu is open at a time
@@ -99,7 +111,8 @@ line failed: a documented limit is not a bug.
 - [ ] Clicking a tab switches to it, clicking its close button closes it, and closing an inactive tab keeps the active tab
 - [ ] Closing the app and reopening restores every tab: folders, order, active tab, back and forward history, search bar state and selection
 - [ ] A restored tab with an active search reruns it and keeps the restored selection; a tab whose folder no longer opens shows the notice instead of inventing rows
-- [ ] Closing the active tab switches to a neighbor and restores its folder
+- [ ] Closing the active tab returns to the previous folder. Undo and Ctrl+Shift+T reopen closed tabs with fresh listings
+- [ ] A file operation with its own Undo keeps that action when a tab closes
 
 ## Live refresh
 

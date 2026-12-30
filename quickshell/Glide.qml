@@ -11,6 +11,9 @@ QtObject {
     id: root
     property real target: 0
     property real frame: 0
+    // A target independent of the window size can start before the next
+    // event loop, even if the motion preference changes in the same turn.
+    property bool defer: true
     // while nobody sees it, it is there at once
     property bool held: false
     property real value: 0
@@ -18,7 +21,7 @@ QtObject {
     property real _was: 0
     property real _to: 0
     property bool _set: false
-    onTargetChanged: Qt.callLater(_go)
+    onTargetChanged: if (defer) Qt.callLater(_go); else _go()
     onFrameChanged: Qt.callLater(_go)
     Component.onCompleted: { value = target; _was = frame; _set = true; }
     Component.onDestruction: Clock.stop(_name)

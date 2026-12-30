@@ -16,13 +16,15 @@ assert.equal(names("trash:///"), "");
 assert.equal(folio.above("/home/ana/Pictures/Lisbon", roots)[1].path, "/home/ana/Pictures");
 assert.equal(folio.above("/etc/ssh", roots)[1].path, "/etc");
 
-// the line always fills its height, whatever stands in it
-for (const [ups, tabs] of [[1, 0], [1, 1], [0, 1], [0, 4], [1, 6]]) {
-    const slots = folio.line(ups, tabs, 700, 5);
-    assert.equal(slots.length, ups + tabs);
-    const last = slots.at(-1);
-    assert.ok(Math.abs(last.y + last.height - 700) <= 2, `${ups}+${tabs}: ${last.y + last.height}`);
-    slots.forEach((slot, i) => assert.ok(slot.height >= 36 && (!i || slot.y >= slots[i - 1].y + slots[i - 1].height + 3)));
+for (const cut of [false, true]) {
+    assert.equal(folio.onFlap(197, 7, 206, 43, 18, cut), false);
+    assert.equal(folio.onFlap(197, 40, 206, 43, 18, cut), true);
+    for (const [x, y] of [[-1, 10], [206, 40], [4, 43], [4, -1]])
+        assert.equal(folio.onFlap(x, y, 206, 43, 18, cut), false);
+    const path = folio.flap(206, 43, 18, { cut, corner: 12 });
+    assert.ok(path.endsWith("L0.00 43.00Z"), "the last edge goes straight up inside the spine");
+    assert.ok(path.includes("206.00 43.00"), "the shoulder reaches the rim");
+    assert.ok(!/NaN|undefined|Infinity/.test(path));
 }
 
 // the path beside the tab: whole when it fits, never wider than its room, and
@@ -52,6 +54,27 @@ for (const look of [{ cut: true, corner: 14, slope: 0 }, { cut: false, corner: 1
             assert.ok(path.startsWith("M") && path.endsWith("Z") && !/NaN|undefined|Infinity/.test(path));
             for (const [, x, y] of path.matchAll(/(-?[\d.]+) (-?[\d.]+)/g)) assert.ok(x >= -1 && x <= 901 && y >= -1 && y <= 701);
         }
+for (const look of [{ cut: true, corner: 14, slope: 0 }, { cut: false, corner: 16, slope: 20 }]) {
+    const single = { width: 900, height: 700, tab: 220, lid: 44, row: 0,
+        bay: { x: 300, width: 340, depth: 46 } };
+    const points = folio.points(single, look);
+    assert.equal(folio.head(single, look), "");
+    for (const row of [1, 17, 44]) {
+        const stacked = { ...single, row };
+        const front = folio.points(stacked, look);
+        // Title, shoulder and trailing corner move as one. The bay never moves.
+        assert.deepEqual(front.slice(0, 4), points.slice(0, 4).map(p => {
+            const moved = p.slice();
+            moved[1] += row;
+            return moved;
+        }));
+        assert.deepEqual(front.slice(4), points.slice(4));
+        const mask = folio.head(stacked, look);
+        assert.ok(mask.startsWith("M") && mask.endsWith("Z") && !/NaN|undefined|Infinity/.test(mask));
+        for (const [, x, y] of mask.matchAll(/(-?[\d.]+) (-?[\d.]+)/g))
+            assert.ok(x >= 900 - 2 * look.corner - 8 && x <= 900 && y >= 43 + row);
+    }
+}
 // a sheet that grows swells at its sides, and its rim is two whole outlines
 const cut = { cut: true, corner: 14, slope: 0 };
 const grown = folio.sheet({ width: 300, height: 200, tab: 90, lid: 20, bay: null, bow: 9, footBow: 4 }, cut);

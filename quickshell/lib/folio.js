@@ -10,7 +10,7 @@ function clamp(value, low, high) { return Math.max(low, Math.min(high, value)); 
 
 // points: [x, y, corner, bow], the last two when they differ from the look's. A
 // bow swells the edge that follows its point. look: { cut, corner, slope }
-function outline(points, look) {
+function outline(points, look, open) {
     const n = points.length;
     const turns = [];
     for (let i = 0; i < n; i++) {
@@ -34,15 +34,16 @@ function outline(points, look) {
         const r = b[2] < 0 ? Math.min(9, u * 0.21, v * 0.21) : b[2];
         return [b[0] + (a[0] - b[0]) / u * r, b[1] + (a[1] - b[1]) / u * r, b[0] + (c[0] - b[0]) / v * r, b[1] + (c[1] - b[1]) / v * r, r];
     });
-    let d = "M" + at(ends[0][0], ends[0][1]);
-    for (let i = 0; i < m; i++) {
+    const from = open ? 1 : 0, to = open ? m - 1 : m;
+    let d = "M" + at(ends[from][0], ends[from][1]);
+    for (let i = from; i < to; i++) {
         const b = turns[i], e = ends[i], g = ends[(i + 1) % m];
         if (e[4] > 0) d += "Q" + at(b[0], b[1]) + " " + at(e[2], e[3]);
         const l = Math.hypot(g[0] - e[2], g[1] - e[3]) || 1;
         if (b[3]) d += "Q" + at((e[2] + g[0]) / 2 + (g[1] - e[3]) / l * b[3] * 2, (e[3] + g[1]) / 2 - (g[0] - e[2]) / l * b[3] * 2) + " " + at(g[0], g[1]);
-        else if (i < m - 1) d += "L" + at(g[0], g[1]);
+        else if (i < to - 1) d += "L" + at(g[0], g[1]);
     }
-    return d + "Z";
+    return open ? d : d + "Z";
 }
 
 // A plain box.
@@ -59,20 +60,35 @@ function _bay(height, bay, look) {
     return [[r + look.slope, height], [r, top], [l, top], [l - look.slope, height]];
 }
 
-// A whole sheet. shape: { width, height, tab, lid, bay, bow, footBow }
+// A whole sheet. shape: { width, height, tab, lid, row, bay, bow, footBow }
 function points(shape, look) {
     const w = shape.width, h = shape.height, tab = shape.tab, lid = shape.lid;
     const bay = shape.bay && shape.bay.depth > 2 ? shape.bay : null;
-    const points = [[0, 0]];
+    // One outline for the active folder, whether or not a row peeks out above it.
+    const top = shape.row || 0;
+    const points = [[0, top]];
     const run = look.cut ? lid : look.slope * 1.75;
-    if (tab > 0 && lid > 0 && tab + run < w - look.corner) points.push([tab, 0], [tab + run, lid], [w, lid, undefined, shape.bow]);
-    else points.push([w, 0, undefined, shape.bow]);
+    if (tab > 0 && lid > 0 && tab + run < w - look.corner)
+        points.push([tab, top], [tab + run, top + lid], [w, top + lid, undefined, shape.bow]);
+    else points.push([w, top, undefined, shape.bow]);
     points.push([w, h, undefined, bay ? 0 : shape.footBow]);
     if (bay) points.push(..._bay(h, bay, look));
     points.push([0, h, undefined, shape.bow]);
     return points;
 }
 function sheet(shape, look) { return outline(points(shape, look), look); }
+
+// The board starts below the raised title. Only the far corner of its
+// first row can pass outside the sheet when files scroll up.
+function head(shape, look) {
+    const w = shape.width, top = shape.lid + shape.row;
+    if (!(shape.row > 0) || top >= shape.height - 1) return "";
+    const run = look.cut ? shape.lid : look.slope * 1.75;
+    const span = Math.min(w - shape.tab - run, 2 * look.corner + 8);
+    if (span <= 0) return "";
+    return outline([[w - span, top - 1, 0], [w, top - 1, 0], [w, top + span, 0],
+        [w, top], [w - span, top, 0]], look);
+}
 
 // The line round a shape as a face of its own, so that light can lie on it.
 function rim(corners, look, thick) {
@@ -100,19 +116,20 @@ function foot(shape, look) {
     return outline(points, look);
 }
 
-// Where each part of the long line on the left stands: the folder one up, then
-// the other tabs. Together they always fill it. ups is 0 or 1.
-function line(ups, tabs, height, gap) {
-    // ponytail: past about 24 tabs the last ones run out of the window
-    const tabHeight = tabs ? clamp((height + gap - (ups ? 72 + gap : 0)) / tabs - gap, 28, ups ? 188 : height) : 0;
-    const slots = [];
-    let y = 0;
-    for (let i = 0; i < ups + tabs; i++) {
-        const tall = i < ups ? Math.max(0, height - tabs * (tabHeight + gap)) : tabHeight;
-        slots.push({ y: Math.round(y), height: Math.round(tall) });
-        y += tall + gap;
-    }
-    return slots;
+// The first tab has the same upright leading edge as the open folder. Each
+// following one slips under the shoulder before it. The rim hides the foot.
+function flapSlope(w, h, shoulder, cut) {
+    return Math.min(w / 3, cut ? h : shoulder * 1.25);
+}
+function flap(w, h, shoulder, look) {
+    const slope = flapSlope(w, h, shoulder, look.cut);
+    return outline([[0, 0], [w - slope, 0], [w, h, 0], [0, h, 0]], look);
+}
+
+// The overlap belongs to whichever folder is on top at this height.
+// Use the resting edge so hover never moves a pointer into the next tab.
+function onFlap(x, y, w, h, shoulder, cut) {
+    return x >= 0 && y >= 0 && y < h && x < w - flapSlope(w, h, shoulder, cut) * (1 - y / h);
 }
 
 // Where the parts of a path stand, one after another; each may lie a little
@@ -173,4 +190,4 @@ function above(path, roots) {
 }
 
 if (typeof module !== "undefined" && module.exports)
-    module.exports = { outline: outline, corners: corners, box: box, points: points, sheet: sheet, rim: rim, foot: foot, line: line, strip: strip, above: above };
+    module.exports = { outline: outline, corners: corners, box: box, points: points, sheet: sheet, head: head, rim: rim, foot: foot, flap: flap, onFlap: onFlap, strip: strip, above: above };
