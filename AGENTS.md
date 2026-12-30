@@ -102,6 +102,59 @@ did not follow all of them.
   changelog entry, and verify it on a running system before proposing it.
 - Do not push until the maintainer says to.
 
+## Current state, 2026-12-30 Port 11 Set as Wallpaper
+
+On branch `port/11-wallpaper` off committed Port 10 `5c7b5ae`, Port 11 is
+committed locally after maintainer hand testing and acceptance. Nothing was
+pushed.
+
+It ports all six Port 11 fork commits (`36d4dac`, `90af7f4`, `da0dd61`,
+`f188ff0`, `f8807b5`, `6a70d76`), adapted to the standalone codebase:
+
+- **Backend (`backend/wallpaper.go`, `backend/handler.go`, `backend/model.go`,
+  `backend/errors.go`, `backend/errors_test.go`, `backend/wallpaper_test.go`).**
+  `StartPathResult` adds `wallpaper` (`canSetWallpaper()` via `exec.LookPath("ryogami")`,
+  matching how `oni-helper` and `ryoku-shell` are discovered in `job_window.go`),
+  and `apiVersion` rises to `15`. `setWallpaper` validates regular files, checks
+  completeness and pixel/byte bounds (`noWallpaper`, `pngHeavy` with `16 << 20`
+  pixel threshold and CRC32 chunk walk), proxies paths with `--`, newlines, or
+  URI-unsafe basenames through a temporary `XDG_RUNTIME_DIR/ryofiles-*` symlink
+  using `pictureEnding`, and runs `ryogami wallpaper import` directly with fixed
+  `argv` and a 40 s timeout. Four new wire constants (`msgWallpaper`,
+  `msgWallpaperOff`, `msgWallpaperBroken`, `msgWallpaperLarge`) are pinned in
+  `TestErrorMessageContract`. `TestSetWallpaper` resolves `cat` via
+  `exec.LookPath("cat")` before clearing `PATH` so it works on NixOS without
+  `/usr/bin/cat`.
+- **Frontend (`quickshell/lib/protocol.js`, `quickshell/lib/protocol.test.mjs`,
+  `quickshell/Singletons/Backend.qml`, `quickshell/FileContextMenu.qml`,
+  `quickshell/MainWindow.qml`).** `protocol.js` bumps `apiVersion` to `15` and
+  preserves the standalone NUL-path guard in `validateStartPathResult` while
+  returning `wallpaper: result.wallpaper === true`. `protocol.test.mjs` pins
+  `15 4e974db2aec8` and tests `startPath.wallpaper`. `Backend.qml` tracks
+  `setsWallpaper`, `FileContextMenu.qml` shows **Set as Wallpaper** only for a
+  single non-Trash image when `setsWallpaper` is true, and `MainWindow.qml`
+  invokes `setWallpaper` and surfaces the resulting notice without Undo.
+- **Tests and docs (`tests/Wallpaper.qml`, `tests/wallpaper.sh`, `README.md`,
+  `CHANGELOG.md`, `docs/hand-test-v1.0.0.md`, `SECURITY.md`).** `tests/clock.sh`
+  already carried `set -Eeuo pipefail` and the `ERR` trap from Port 10.
+
+Verification in `nix develop` (Go 1.26.10, packaged `ryofiles-qs`): all Node
+tests in `quickshell/lib/*.test.mjs`, `gofmt -l backend/ updater/`, `go vet ./...`,
+targeted `-race` tests (`TestSetWallpaper`, `TestWallpaperHeavyPNG`,
+`TestErrorCodeContract`, `TestErrorMessageContract`), full
+`go test -ldflags "$RYOFILES_TEST_LDFLAGS" -count=1 ./...` (225.292 s),
+`updater` tests, `bash -n tests/wallpaper.sh`, `tests/wallpaper.sh` across all
+eight style/mode combinations (`lithic`, `material`, `adwaita`, `fluent` x
+`dark`, `light`), `tests/style-gate.sh`, `tests/places.sh`, `tests/old-backend.sh`,
+and `tests/clock.sh` passed. `./install.sh` built and installed the Port 11
+package (`/nix/store/v44axza3xi7ip0q1w27p73m5zfsykjfc-ryofiles-0.36.1`) in
+5 m 56 s, updating `.nix-ryofiles`, `~/.local/bin/ryofiles`, and the desktop
+entry. Verification against the installed store path confirmed matching QML,
+`api: 15`, `startPath.wallpaper` toggling with and without `ryogami` on `PATH`,
+damaged/missing/directory `setWallpaper` refusals, `tests/Wallpaper.qml`
+against the packaged binary and QML, and mixed-version Port 10 backend plus
+Port 11 QML compatibility.
+
 ## Current state, 2026-12-29 Port 10 file jobs, localized names and time
 
 On branch `port/10-jobs-locale` off committed Port 9 `e596c7e`, the Port 10

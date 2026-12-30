@@ -29,7 +29,7 @@ check("a new command raises the number", () => {
         if (kind !== "operation") assert.ok(code.includes('"' + kind + '"'), kind + " is known to the backend");
     const handled = go("handler.go").match(/case ("\w+"(?:, "\w+")*|commandThumbnail)/g).join();
     // Changed on purpose? Raise apiVersion on both sides, then write the new pair here.
-    assert.equal(apiVersion + " " + createHash("sha256").update(handled).digest("hex").slice(0, 12), "14 5e7d74eefa8c");
+    assert.equal(apiVersion + " " + createHash("sha256").update(handled).digest("hex").slice(0, 12), "15 4e974db2aec8");
 });
 
 check("validates the ask button's answers and a plan to draw", () => {
@@ -289,7 +289,8 @@ check("validates the start path", () => {
     });
     // with the names this person's folders have, from a backend that knows them
     const folders = { Desktop: "/h/Escritorio", Documents: "/h/Documentos", Downloads: "/h/Descargas", Music: "/h/M", Pictures: "/mnt/P", Videos: "/h/V" };
-    assert.deepEqual(validateStartPathResult({ path: "/h", folders: { ...folders, Other: "/x" } }), { path: "/h", folders });
+    assert.deepEqual(validateStartPathResult({ path: "/h", folders: { ...folders, Other: "/x" } }), { path: "/h", folders, wallpaper: false });
+    assert.equal(validateStartPathResult({ path: "/h", folders, wallpaper: true }).wallpaper, true);
     for (const bad of [null, 3, {}, { ...folders, Music: "M" }, { ...folders, Videos: undefined }, { ...folders, Music: "/h/M\0" }])
         assert.deepEqual(validateStartPathResult({ path: "/h", folders: bad }), { path: "/h" });
     assert.equal(validateStartPathResult({ path: "" }), null);
