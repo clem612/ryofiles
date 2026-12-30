@@ -88,12 +88,13 @@ FocusScope {
     property int _turn: 0
     function load(reattachWatch = false) {
         if (!root.shown || root.path === "") return;
-        if (reattachWatch) Backend.watchBeside(root._watched);
+        if (reattachWatch) Backend.watchBeside(root._watched, root._stamp);
         const turn = ++root._turn;
-        Backend.listDir(root.path, (path, entries) => {
+        Backend.listDir(root.path, (path, entries, stamp) => {
             if (turn !== root._turn) return;
             root.path = path;
             root.problem = "";
+            root._stamp = stamp;
             root.read = true;
             root.files = Files.decorate(entries);
             const wanted = {};
@@ -119,12 +120,13 @@ FocusScope {
         if (left.length !== selected.length) root.chosen = left;
     }
 
-    readonly property string _watched: root.shown ? root.path : ""
-    on_WatchedChanged: Backend.watchBeside(root._watched)
+    readonly property string _watched: root.shown && root.read ? root.path : ""
+    property string _stamp: "" // of the listing that is shown
+    on_WatchedChanged: Backend.watchBeside(root._watched, root._stamp)
     Connections {
         target: Backend
         enabled: root.shown
-        function onStarted() { Backend.watchBeside(root._watched); }
+        function onStarted() { Backend.watchBeside(root._watched, root._stamp); }
         function onDirChanged(path, names, listing, content, lost, watchId, beside) {
             if (path !== root.path) return;
             if (beside && lost) later.reattachWatch = true;

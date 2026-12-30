@@ -49,6 +49,20 @@ ShellRoot {
                     && main.searchResults.length === count);
             }
 
+            // the cards the answer has made, and the ones it shows now
+            function hitCards() {
+                const cards = [];
+                for (let i = 0; i < answer.most; i++) {
+                    const card = findChild(answer, "hit-" + i);
+                    if (card) cards.push(card);
+                }
+                return cards;
+            }
+
+            function liveHits() {
+                return hitCards().filter(card => card.visible).length;
+            }
+
             function waitRestored() {
                 tryVerify(() => !main.searchActive && !main.searchPending
                     && main.filteredFiles.length === 5);
@@ -79,6 +93,13 @@ ShellRoot {
                 searchField.forceActiveFocus();
                 searchField.text = text;
                 keyClick(Qt.Key_Down);
+            }
+
+            // the same without the Down that puts the files on the sheet
+            function askFor(text) {
+                searchField.forceActiveFocus();
+                searchField.text = text;
+                main.commitSearch();
             }
 
             function test_search() {
@@ -149,6 +170,80 @@ ShellRoot {
                 tryCompare(main.shownFiles, "length", 5);
                 tryVerify(() => findChild(answer, "hit-1") !== null);
 
+                // 3b. The answer keeps its cards: a new answer changes what a card
+                //     stands for, it does not throw the cards away and draw them anew.
+                const grid = findChild(answer, "hitGrid");
+                verify(grid !== null, "the hits stand in a grid");
+                const seats = grid.children.length;
+                const first = findChild(answer, "hit-0");
+                const other = findChild(answer, "hit-1");
+                verify(first !== null && first.visible, "the first hit has a card");
+                compare(liveHits(), 2, "two answers show two cards");
+                const art = findChild(answer, "hitArt-0");
+                verify(art !== null, "a card holds a preview");
+                const was = main.searchResults[0].name;
+                compare(art.modelData.name, was);
+                // a picture never stands for a file that is not its own
+                let stale = 0;
+                art.modelDataChanged.connect(() => {
+                    const mine = Backend.thumbnails[Backend.thumbnailKey(
+                        art.modelData.path, art.pictureSize)] || "";
+                    if (art.previewFile !== "" && art.previewFile !== mine) stale++;
+                });
+                askFor("report-");
+                waitSearch(1);
+                tryVerify(() => answer.shown.length === 1);
+                verify(findChild(answer, "hit-0") === first, "the first card was kept");
+                compare(first.modelData.name, "report-deep.md", "the card took the new file");
+                verify(first.modelData.name !== was, "the card did not keep the old file");
+                compare(art.modelData.path, main.searchResults[0].path);
+                compare(liveHits(), 1, "one answer leaves one card in its place");
+                // the picture of one file is not the picture of the next one
+                askFor("photo");
+                waitSearch(1);
+                tryVerify(() => art.previewFile !== "");
+                const picture = art.previewFile;
+                askFor("report");
+                waitSearch(2);
+                tryVerify(() => answer.shown.length === 2);
+                verify(art.modelData.name !== "photo.png", "the card stands for another file");
+                verify(art.previewFile !== picture,
+                    "the card gave up the picture of the file it let go");
+                compare(stale, 0, "no old picture stands for the new file");
+                compare(liveHits(), 2, "two answers show two cards");
+                askFor("hidden");
+                waitSearch(0);
+                tryVerify(() => answer.shown.length === 0);
+                compare(liveHits(), 0, "no answer leaves no card to see");
+                for (const word of ["report", "notes", "big", "photo", "report-", ".txt",
+                                    "e", "p", "sub", "n"]) {
+                    askFor(word);
+                    tryVerify(() => !main.searchPending && answer.shown.length
+                        === Math.min(answer.most, main.searchResults.length));
+                }
+                compare(grid.children.length, seats, "ten answers set no new card in the grid");
+                verify(findChild(answer, "hit-0") === first && findChild(answer, "hit-1") === other,
+                    "ten answers threw no card away");
+                tryVerify(() => answer.made >= Math.min(answer.most, answer.shown.length));
+                compare(liveHits(), answer.shown.length, "each hit of the answer stands on a card");
+                askFor("report");
+                waitSearch(2);
+
+                // 3c. A press opens the file it went down on, or nothing: the folder can
+                //     change under a held card, and the card stands for the next file.
+                const opened = [];
+                answer.chosen.connect(entry => opened.push(entry.name));
+                const away = answer.shown[0].path, next = answer.shown[1].name;
+                const at = first.mapToItem(main, 40, 40);
+                mousePress(main, at.x, at.y);
+                verify(first.pressed);
+                main.searchResults = main.searchResults.filter(file => file.path !== away);
+                tryVerify(() => first.modelData.name === next);
+                verify(first.pressed && first.visible, "the card stayed under the press");
+                mouseRelease(main, at.x, at.y);
+                wait(50);
+                compare(opened.join(), "", "the next file was not the one pressed");
+
                 // 4. Down commits immediately, puts the results on the sheet and
                 //    moves focus to them.
                 commitQuery("notes");
@@ -157,6 +252,18 @@ ShellRoot {
                 tryVerify(() => filePane.activeFocus);
                 verify(main.showsResults);
                 compare(main.statusText, "1 result");
+
+                // 4b. A search leaves behind only what the reader can still see.
+                commitQuery("report");
+                waitSearch(2);
+                verify(main.showsResults);
+                main.selectedPaths = [root + "/sub/report-deep.md", root + "/notes.txt"];
+                main.selectionAnchor = root + "/sub/report-deep.md";
+                commitQuery("");
+                waitRestored();
+                compare(main.selectedPaths.length, 1, "files the folder lacks leave the selection");
+                compare(main.selectedPaths[0], root + "/notes.txt");
+                compare(main.selectionAnchor, "", "an anchor the folder lacks is given up");
 
                 // 5. Clearing the query and committing restores the folder.
                 commitQuery("");

@@ -128,7 +128,7 @@ func readDirList(t *testing.T, dir string, dates bool) encodersList {
 	if err != nil {
 		t.Fatal(err)
 	}
-	list := encodersList{Path: dir, Dated: dates, Entries: []Entry{}}
+	list := encodersList{Path: dir, Dated: dates, Stamp: folderStamp(dir), Entries: []Entry{}}
 	for _, entry := range entries {
 		if !utf8.ValidString(entry.Name()) {
 			list.UnsupportedNames++

@@ -63,6 +63,7 @@ func listDir(path string, dates bool) (ListResult, *APIError) {
 		return ListResult{}, pathErr
 	}
 
+	stamp := folderStamp(clean)
 	dir, err := os.OpenFile(clean, os.O_RDONLY|unix.O_DIRECTORY, 0)
 	if err != nil {
 		return ListResult{}, listError(err)
@@ -79,7 +80,7 @@ func listDir(path string, dates bool) (ListResult, *APIError) {
 	if !strings.HasSuffix(folder, "/") {
 		folder += "/"
 	}
-	result := ListResult{Path: clean, Dated: dates, Entries: make([]Entry, 0, len(names))}
+	result := ListResult{Path: clean, Dated: dates, Stamp: stamp, Entries: make([]Entry, 0, len(names))}
 	for _, one := range names {
 		if !utf8.ValidString(one.name) {
 			result.UnsupportedNames++
@@ -202,6 +203,9 @@ func (l ListResult) appendJSON(b []byte) []byte {
 	}
 	if l.Dated {
 		b = append(b, `,"dated":true`...)
+	}
+	if l.Stamp != "" {
+		b = appendQuoted(append(b, `,"stamp":`...), l.Stamp)
 	}
 	if l.UnsupportedNames != 0 {
 		b = strconv.AppendInt(append(b, `,"unsupportedNames":`...), int64(l.UnsupportedNames), 10)

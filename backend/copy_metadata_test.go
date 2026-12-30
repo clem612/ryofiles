@@ -98,7 +98,7 @@ func TestAccessAndDefaultACLBlockChmod(t *testing.T) {
 	writeTestFile(t, file, "keep")
 	for key, path := range map[string]string{accessACL: file, defaultACL: dir} {
 		acl := installTestACL(t, path, key)
-		res, err := statPaths([]string{path})
+		res, err := statPaths(context.Background(), []string{path})
 		if err != nil || !res.Stats[0].HasACL || res.Stats[0].ACLUnknown {
 			t.Fatalf("stat for %s: %+v %v", key, res, err)
 		}

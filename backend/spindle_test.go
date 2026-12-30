@@ -64,30 +64,6 @@ func mounts(t *testing.T, table ...[2]string) string {
 	return file
 }
 
-// spindleFor asks the test's mount table which head holds path, without the
-// preview-only press/decor machinery this standalone build does not carry.
-func spindleFor(path string) *spindle {
-	if path == "" || !filepath.IsAbs(path) {
-		return nil
-	}
-	d := disks
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	now := time.Now()
-	if !d.read || now.Sub(d.at) > spindleWaits {
-		d.look(now)
-	}
-	if key := longest(d.forced, path); key != "" {
-		return d.head(key, true)
-	}
-	for _, mount := range d.mounts {
-		if within(path, mount.point) {
-			return d.head(mount.device, false)
-		}
-	}
-	return nil
-}
-
 // A spinning USB disk says so and its partitions say so through the disk above
 // them; a fast stick and a folder on no mount of the table change nothing.
 func TestSpindleKnowsItsDevice(t *testing.T) {
@@ -141,6 +117,115 @@ func TestSpindleTakesAGivenMount(t *testing.T) {
 	}
 	if spindleFor(filepath.Join(t.TempDir(), "else")) != nil {
 		t.Error("a folder outside that mount was held back")
+	}
+}
+
+// holdHead takes every place a slow disk has for decoration.
+func holdHead(t *testing.T, head *spindle) (release func()) {
+	t.Helper()
+	var back []func()
+	for range spindleReaders {
+		got, give := head.decor(nil, func() {})
+		if !got {
+			t.Fatal("a decoration found an idle head busy")
+		}
+		back = append(back, give)
+	}
+	return func() {
+		for _, give := range back {
+			give()
+		}
+	}
+}
+
+// A slow disk has few readers, and a decoration that finds them busy waits and is
+// given up when its folder is left.
+func TestSpindleHasFewReaders(t *testing.T) {
+	head := newSpindle()
+	give := holdHead(t, head)
+	refused := make(chan bool, 1)
+	done := make(chan struct{})
+	go func() {
+		timer := time.AfterFunc(100*time.Millisecond, func() { close(done) })
+		defer timer.Stop()
+		ok, _ := head.decor(done, func() {})
+		refused <- ok
+	}()
+	select {
+	case ok := <-refused:
+		if ok {
+			t.Fatal("one reader more than the disk may have")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("a decoration waited forever for a head others hold")
+	}
+	give()
+	holdHead(t, head)()
+}
+
+// A press never waits: not for another press, and not for a decoration that will
+// not let go. It asks that decoration to stop, and the head keeps its count.
+func TestPressNeverWaits(t *testing.T) {
+	head := newSpindle()
+	stopped := 0
+	got, give := head.decor(nil, func() { stopped++ })
+	if !got {
+		t.Fatal("the first decoration was turned away")
+	}
+	at := time.Now()
+	one, two := head.press(), head.press()
+	if took := time.Since(at); took > 100*time.Millisecond {
+		t.Errorf("two presses waited %v behind a decoration and each other", took)
+	}
+	if stopped != 2 {
+		t.Errorf("the reader of the head was asked to stop %d times, not once a press", stopped)
+	}
+	one()
+	two()
+	give()
+	if n := len(head.head); n != spindleReaders {
+		t.Errorf("the head has %d tokens, not %d", n, spindleReaders)
+	}
+}
+
+// Decoration stands back while a press of its own disk is reading, takes the head
+// when that press is through, and reads anyway if the press does not finish.
+func TestDecorStandsBackForAPress(t *testing.T) {
+	head := newSpindle()
+	give := head.press()
+	got := make(chan bool, 1)
+	holds := make(chan func(), 1)
+	go func() {
+		ok, back := head.decor(nil, func() {})
+		if ok {
+			holds <- back
+		}
+		got <- ok
+	}()
+	time.Sleep(4 * spindlePolls)
+	select {
+	case <-got:
+		t.Fatal("decoration took the head while a press was reading")
+	default:
+	}
+	give()
+	select {
+	case ok := <-got:
+		if !ok {
+			t.Fatal("decoration was given up while a press only read")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("decoration never took the head after the press")
+	}
+	(<-holds)()
+
+	// a reader that went away is not read for
+	last := newSpindle()
+	defer holdHead(t, last)()
+	gone := make(chan struct{})
+	close(gone)
+	if ok, _ := last.decor(gone, func() {}); ok {
+		t.Error("decoration took a head for a folder that was left")
 	}
 }
 

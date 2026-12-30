@@ -21,6 +21,11 @@ const (
 	commandCancel    = "cancel"
 	commandPause     = "pause"
 	commandResume    = "resume"
+	// The reads that only decorate a tile, routed to their own lane by decor.go.
+	commandPeek     = "peekFolder"
+	commandShapes   = "shapes"
+	commandOverview = "overview"
+	commandReadText = "readText"
 )
 
 // Request is one line in. Every request carries an id so replies can be
@@ -52,23 +57,27 @@ type Request struct {
 	DeviceExpected      *DeviceIdentity `json:"deviceExpected,omitempty"`
 	Size                int             `json:"size,omitempty"`
 	Priority            int             `json:"priority,omitempty"`
-	CancelID            int             `json:"cancelId,omitempty"`
-	CancelKind          string          `json:"cancelKind,omitempty"`
-	Query               string          `json:"query,omitempty"`
-	FilterType          string          `json:"filterType,omitempty"`
-	MinSize             int64           `json:"minSize,omitempty"`
-	MaxSize             int64           `json:"maxSize,omitempty"`
-	MaxSizeSet          bool            `json:"maxSizeSet,omitempty"` // explicit maximum, including zero
-	ModifiedAfter       int64           `json:"modifiedAfter,omitempty"`
-	ModifiedBefore      int64           `json:"modifiedBefore,omitempty"`
-	Content             string          `json:"content,omitempty"`
-	ShowHidden          bool            `json:"showHidden,omitempty"`
-	Text                string          `json:"text,omitempty"`
-	Stamp               string          `json:"stamp,omitempty"`
-	From                int             `json:"from,omitempty"`
-	Longest             int             `json:"longest,omitempty"`
-	Quality             int             `json:"quality,omitempty"`
-	Box                 []float64       `json:"box,omitempty"`
+	// Tile says the ask only decorates a file tile, so it waits in its own lane and
+	// is dropped when the tiles are left behind. The same command without it is what
+	// the reader opened and must not be stopped.
+	Tile           bool      `json:"tile,omitempty"`
+	CancelID       int       `json:"cancelId,omitempty"`
+	CancelKind     string    `json:"cancelKind,omitempty"`
+	Query          string    `json:"query,omitempty"`
+	FilterType     string    `json:"filterType,omitempty"`
+	MinSize        int64     `json:"minSize,omitempty"`
+	MaxSize        int64     `json:"maxSize,omitempty"`
+	MaxSizeSet     bool      `json:"maxSizeSet,omitempty"` // explicit maximum, including zero
+	ModifiedAfter  int64     `json:"modifiedAfter,omitempty"`
+	ModifiedBefore int64     `json:"modifiedBefore,omitempty"`
+	Content        string    `json:"content,omitempty"`
+	ShowHidden     bool      `json:"showHidden,omitempty"`
+	Text           string    `json:"text,omitempty"`
+	Stamp          string    `json:"stamp,omitempty"`
+	From           int       `json:"from,omitempty"`
+	Longest        int       `json:"longest,omitempty"`
+	Quality        int       `json:"quality,omitempty"`
+	Box            []float64 `json:"box,omitempty"`
 }
 
 // DeviceIdentity captures the device attributes the user confirmed before a

@@ -60,7 +60,7 @@ func TestTrashDataHomeScopesListingRestoreAndDelete(t *testing.T) {
 		if filepath.Dir(entry.Path) != root {
 			t.Fatalf("wrong Trash: %+v", entry)
 		}
-		stats, statsErr := statPaths([]string{entry.Path})
+		stats, statsErr := statPaths(context.Background(), []string{entry.Path})
 		if statsErr != nil || len(stats.Stats) != 1 || stats.Stats[0].OriginalPath != original {
 			t.Fatalf("wrong original for %s: %+v, %v", entry.Path, stats, statsErr)
 		}

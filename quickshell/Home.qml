@@ -86,7 +86,7 @@ Item {
             // the last few megabytes come and go all the time
             home._keep("disk", { total: got.total, free: Math.round(got.free / 5e7) * 5e7 });
             home._keep("old", got.old);
-        });
+        }, true);
         const fields = FileSearch.request("", { type: "file", date: "7d" }, false, Date.now());
         Backend.search(home.root, fields, got => {
             if (!now()) return;
@@ -102,16 +102,36 @@ Item {
                 home._keep("lately", fresh.length ? fresh : list);
             });
         }, () => {});
+        home._short = false;
+        home._shelve(now);
+        sizing.restart();
+    }
+    // a look a press stopped says nothing: the shelf waits for the next round
+    Timer {
+        id: again
+        interval: Backend.restallWait
+        onTriggered: {
+            if (!home.live) return;
+            home._short = false;
+            const ask = home._asked, now = () => ask === home._asked && home.live;
+            home._shelve(now);
+            home._askLast(now);
+        }
+    }
+    property bool _short: false
+    function _shelve(now) {
         const places = Config.pinnedPlaces.concat(["Projects", "Pictures", "Downloads", "Documents", "Music", "Videos", "Desktop"].map(name => home.root + "/" + name));
         for (const entry of home.entries)
             if (places.length < 30 && entry.kind === "dir" && !entry.hidden && places.indexOf(entry.path) < 0) places.push(entry.path);
         const seen = [];
         let left = places.length;
-        places.forEach((path, i) => Backend.cover(path, cover => {
-            if (cover !== null) seen[i] = { path: path, name: Places.label(path) };
-            if (--left === 0 && now()) home._keep("kept", seen.filter((place, k) => place && places.indexOf(place.path) === k));
+        places.forEach((path, i) => Backend.cover(path, (cover, stopped) => {
+            if (stopped) home._short = true;
+            else if (cover !== null) seen[i] = { path: path, name: Places.label(path) };
+            if (--left || !now()) return;
+            if (home._short) return again.restart();
+            home._keep("kept", seen.filter((place, k) => place && places.indexOf(place.path) === k));
         }));
-        sizing.restart();
     }
     function _askLast(now, there) {
         const left = Config.leftOff;
@@ -119,8 +139,9 @@ Item {
         // the file is there still, or it is not spoken of
         if (left.file && there === undefined)
             return Backend.stat([left.file], stats => home._askLast(now, !!stats[0] && !stats[0].error), () => home._askLast(now, false));
-        Backend.cover(path, cover => {
+        Backend.cover(path, (cover, stopped) => {
             if (!now()) return;
+            if (stopped) return again.restart();
             if (!cover) return home.last = {};
             const show = (files, pictures) => {
                 // the file it names comes first
@@ -139,7 +160,7 @@ Item {
                 if (there && seen && some.indexOf(seen) < 0) some.unshift(seen);
                 Backend.pictureShapes(some.filter(file => file.kind === "image").map(file => file.path), () => show(files.slice(0, 40),
                     some.map(file => { const shape = file.kind === "image" ? Backend.shapes[file.path] : null; return { path: file.path, kind: file.kind, width: shape ? shape.width : 0, height: shape ? shape.height : 0, unread: file.kind === "image" && !(shape && shape.width > 0) }; })
-                        .filter(picture => !picture.unread)));
+                        .filter(picture => !picture.unread)), true);
             }, () => show([], []));
         });
     }

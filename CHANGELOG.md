@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+- **The find bar keeps its cards.** Every letter you typed made the answer
+  draw its cards again, all of them in one frame, so the window stood still
+  for it. The cards stay now: a new answer only says what each card stands
+  for, and a sheet that comes up makes one card in a frame.
+- **A slow disk lets you go first.** On a spinning USB drive, opening a
+  folder used to wait many seconds behind the cards and pictures of the
+  folder you left. What you press is read within a few movements of the
+  disk now, the reading that only decorates tiles waits behind it, and two
+  tiles at most are read from such a disk at once. Leaving a folder stops
+  the reading of its tiles. Fast disks are as they were.
+- **Words you open are not tile dust.** The pane and the drawer ask for the
+  words of the file you chose. That read used to wait behind the cards and
+  first lines of the tiles, and the stopping of tile reading stopped it too,
+  so the pane could stay empty or show a failure. It is read first now, and
+  a tile that is still on screen gets its picture back once the disk is
+  free.
+- **The find bar closes in one movement.** Emptying the line left its
+  answers on the screen for half a second, and when the bar went away its
+  rows left before the frame did. The answers now go with the words, and a
+  sheet that is closing keeps what it drew until it has closed over it.
+  The folder under the bar stays as it is: it is not laid out anew, and
+  the results no longer take its place for a moment on the way out.
+- **A press on a folder always opens it.** When the open folder changed
+  while the next one was still on its way, the press was forgotten and you
+  stayed where you were. On a slow drive that could take seconds.
 - **Copying a folder is quicker and keeps more of each file.** A folder
   copies through its files together, up to eight at once on a fast local
   disk, with one worker on a spinning disk, network folder or btrfs volume.
@@ -24,7 +49,8 @@
   the files are worked out once, and a big folder is drawn in pieces: the
   files near the screen come first, then the rest over the next frames, so
   the scroll bar and the wheel work from the first frame. A row that is not
-  drawn yet can be pressed already. The list is the same as before.
+  drawn yet can be pressed already, and the last row in sight can come a
+  frame or two later than before. The list is the same as before.
 - **Choosing many files, dragging a box with Ctrl and comparing big folders
   keep up.** These paths used Qt's slowly searched maps and sets; they now
   use plain tables, with the same empty, chosen and compared results.

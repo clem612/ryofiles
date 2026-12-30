@@ -142,6 +142,7 @@ function validateListResult(result) {
     return {
         path: typeof result.path === "string" ? result.path : "",
         entries: entries,
+        stamp: typeof result.stamp === "string" ? result.stamp : "",
         unsupportedNames: Number.isSafeInteger(result.unsupportedNames) && result.unsupportedNames >= 0
             ? result.unsupportedNames : 0
     };
@@ -153,6 +154,7 @@ function validateListResult(result) {
 function validateSearchResult(result) {
     const listing = validateListResult(result);
     if (!listing || typeof result.path !== "string") return null;
+    delete listing.stamp;
     listing.truncated = result.truncated === true;
     listing.contentSkipped = Number.isSafeInteger(result.contentSkipped) && result.contentSkipped >= 0
         ? result.contentSkipped : 0;
@@ -693,7 +695,7 @@ var maxRequestCodeUnits = 1000000;
 var apiVersion = 14;
 // Metadata is asked for in small batches, so visible rows never wait for all.
 var statBatchCodeUnits = 16000;
-var codes = { requestTooLarge: "request_too_large", unknownCommand: "unknown_command", changed: "changed", password: "password", noFolder: "no_folder", phoneCopyMetadata: "phone_copy_metadata" };
+var codes = { requestTooLarge: "request_too_large", unknownCommand: "unknown_command", changed: "changed", password: "password", noFolder: "no_folder", cancelled: "cancelled", phoneCopyMetadata: "phone_copy_metadata" };
 
 function requestFits(line) {
     return typeof line === "string" && line.length <= maxRequestCodeUnits;
