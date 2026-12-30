@@ -70,6 +70,7 @@ T.AbstractButton {
             }
             Label {
                 id: word
+                visible: root.display !== T.AbstractButton.IconOnly
                 anchors.verticalCenter: parent.verticalCenter
                 text: root.text
                 typeRole: "detail"

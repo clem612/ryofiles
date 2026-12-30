@@ -102,6 +102,97 @@ did not follow all of them.
   changelog entry, and verify it on a running system before proposing it.
 - Do not push until the maintainer says to.
 
+## Current state, 2026-12-30 Layered folder tabs
+
+Local branch `feature/layered-folder-tabs` starts at `unstable` (`d8db137`).
+The maintainer approved the earlier concept and asked for the horizontal tabs
+to feel like the rest of Ryofiles, including their motion. The changes are
+uncommitted and unpushed. The revised layout still needs maintainer hand testing.
+
+### Folder shape and placement
+
+The open folder is part of the front sheet. Its name and open-folder icon
+stand beside the path. The vertical 36 px `UpTab` (`one-up`) still opens the
+parent. Other folders peek out in a 44 px horizontal row above the sheet,
+with a small stagger like [assorted one-third-cut manila folders](https://www.smead.com/collections/top-tab-file-folders/products/standard-file-folders-1-3-cut-tab?variant=45685499560107).
+`Sheet.qml` and `lib/folio.js` draw a single front outline, including its
+shoulder, and a separate back cover behind the tabs and path. The front
+outline follows the style's corners, palette and rim light. No extra accent
+stripe is needed. A thin separator line sits on the back cover at the tab row
+height, starting tucked under the open folder's shoulder and running to the
+far edge. It uses `Tone.paneStroke`, falling back to `Tone.line`, and carries
+the same pointer-following accent `RimLight` as the folder outline through its
+new horizontal mode. It fades with the tab row and is hidden on Home.
+Home uses just the row and has no duplicate active title.
+
+`MainWindow.qml` keeps view controls inside the sheet. The preview and second
+folder start level with it. Narrow layouts switch to icons, keep view choices
+in the existing menu and give the controls another line if the title needs
+the space. The tab picker and overflow arrows reserve their own room. One
+open tab takes no extra row.
+
+### Motion and input
+
+- `Glide.qml` defers frame-dependent updates by default. The tab row opts out
+  so rapid closing, reopening and a motion preference change in the same
+  event loop cannot leave the spring at the old height. The row, title,
+  path, listing and Home all use this height.
+- `Stage.qml`, `Paper.qml` and `ActiveTab.qml` bring the title forward and
+  fade in the new listing while the sheet stays still. Opening a folder
+  from a tile keeps its original animation. Reduced motion settles changes
+  immediately.
+- `Spine.qml` and `FolderTab.qml` use the live theme's motion. Hover lifts
+  the shoulder without moving click or drop targets. Only the last flap's
+  label and width remain as the row closes. Its path, tab ID and input
+  disappear at once. Dragging takes the grab on the background so a reused
+  button cannot stay pressed.
+- [Dolphin](https://github.com/KDE/dolphin/blob/master/src/dolphintabbar.cpp#L135-L176)
+  records the press and pointer offset. [Nautilus](https://github.com/GNOME/nautilus/blob/main/src/nautilus-window.c#L894-L931)
+  uses AdwTabView and [libadwaita](https://github.com/GNOME/libadwaita/blob/main/src/adw-tab-box.c#L1111-L1154)
+  animates reorder offsets. Ryofiles keeps the grabbed folder under the
+  pointer and moves its neighbours from their current positions with the
+  existing QML clock. `lib/tabs.js` separates the visible slots from saved
+  order. Clicking a slot twice switches back. Dragging or Shift+arrows
+  changes order. Ctrl+Tab follows saved order.
+- Reopening uses a fresh ID and listing. The last eight closures stay in
+  memory until a workspace change or quit. The backend, protocol, session
+  format and file operation history are unchanged.
+
+### Verification
+
+`tests/tabs.sh` runs `Tabs`, `TabRow` and `TabLayers`, including interruption,
+reduced motion, mid-close reopening, overlapping file drops, keyboard and
+pointer reorder, narrow split view, search, both reading directions and the
+separator line's placement, shoulder overlap and Home visibility.
+All three passed in Lithic, Material, Adwaita and Fluent, light and dark
+with `RYOFILES_LDFLAGS` from `nix develop`.
+Offscreen renders covered those eight combinations. A separate disposable
+Lithic dark run handled 72 rapid clicks (70 during a transition) and 16
+quick open/close cycles without drifting or leaving an empty row.
+
+Layout at scales 1 and 1.6, keyboard, settings and menus, Git, Home,
+sidebar, navigation, split view, session restore, kept searches, search,
+preview and the style gate passed. QML lint with the matching theme
+sources reported no warnings in the revised tab and frame components.
+All 55 JavaScript tests and 41 updater tests passed. The pinned backend run
+passed with 1,231 passes including `TestSandboxIsolation` and seven skips.
+All seven passed in follow-ups using a temporary Btrfs directory, a build
+without linker pins and a test-only Ghostscript closure. No decoder or
+sandbox changes were made.
+
+Installed via `./nix/build-desktop.sh` at
+`/nix/store/dqyw9b9lky4xm6dc7y23zxkkcnns4m07-ryofiles-0.36.1`.
+The package check passed. Its Quickshell tree and version match the
+workspace byte for byte. Both launchers use `.nix-ryofiles`. The desktop
+entry and icon are unchanged. On private Wayland with Mesa llvmpipe the
+three tab suites passed in Lithic dark from source and Material dark from
+the package, including the separator line's placement, opacity, shoulder
+overlap and Home visibility. The installed launcher restored three tabs,
+selected a damaged PNG in a working grid, then added a fourth tab and
+selected a text file. The private display logged Qt text input focus
+warnings and a Quickshell FileView warning. No QML errors occurred. See the
+Tabs section of `docs/hand-test-v1.0.0.md` for the maintainer hand test.
+
 ## Current state, 2026-12-30 Port 12 CI tests workflow
 
 On branch `port/12-tooling` off committed Port 11 `45c779b`, Port 12 is

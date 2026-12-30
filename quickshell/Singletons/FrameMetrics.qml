@@ -16,6 +16,11 @@ QtObject {
     // the side bar with its names
     readonly property int sideWidth: 240
     readonly property int spineWidth: 36
+    // The row behind the open folder takes one lid when another tab is open.
+    readonly property int tabRow: lid
+    readonly property int tabMinimum: 144
+    readonly property int tabMaximum: 272
+    readonly property int tabOverlap: 18
     // the panel takes a little of what a large window has to spare
     function panelWidth(window) { return Math.round(Math.max(244, Math.min(340, window * 0.17))); }
     // the sheet's tab has one length, or what stands beside it would move with every name

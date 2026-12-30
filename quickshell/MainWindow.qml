@@ -1,12 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Ryofiles contributors
 // SPDX-License-Identifier: GPL-3.0-only
 
-// Ryofiles main window, the Folio: places as icons, one long line that holds the
-// folders above and the other tabs, the open folder as a sheet with its name on
-// a tab, details beside it, and one slim bar at the foot.
+// Ryofiles main window, the Folio. Other tabs lie behind the open folder,
+// above its name and the path. Places and details stand on either side.
 // Draws in the shell's live design.
 
 import QtQuick
+import QtQuick.Shapes
 import QtQuick.Templates as T
 import Quickshell
 import Quickshell.Io
@@ -15,6 +15,7 @@ import Ryoku.Ui.Singletons
 import "Singletons"
 import "lib/files.js" as Files
 import "lib/folio.js" as Folio
+import "lib/tabs.js" as Tabs
 import "lib/details.js" as Details
 import "lib/drop.js" as Drop
 import "lib/ask.js" as Ask
@@ -56,6 +57,12 @@ DesignScope {
     readonly property int panelWidth: FrameMetrics.panelWidth(width)
     // the sheet's tab, and the strip beside it that holds the view buttons
     readonly property int lid: FrameMetrics.lid
+    // One spring reveals the back folders and carries the title, path and files.
+    readonly property bool stacked: window.tabs.length > 1
+    Glide { id: tabSlide; defer: false; target: window.stacked ? FrameMetrics.tabRow : 0 }
+    readonly property int tabsHeight: Math.round(Math.max(0, Math.min(FrameMetrics.tabRow, tabSlide.value)))
+    readonly property int homeTop: Math.round(tabsHeight * (1 + window.gap / FrameMetrics.tabRow))
+    readonly property int filesTop: window.lid + window.tabsHeight + (tools.under ? window.lid : 0)
     // files scroll under the bay, so the last row needs this much below it
     readonly property int footRoom: findBar.line + FrameMetrics.bayRoom + 22
     Binding { target: Backend; property: "pixelRatio"; value: window.QsWindow.window?.devicePixelRatio ?? 1 }
@@ -200,6 +207,15 @@ DesignScope {
     }]
     property int activeTabId: 1
     property int nextTabId: 2
+    property var _recentTabs: [1]
+    property var _closedTabs: []
+    Timer { id: closedNotice; interval: 4400 }
+    function _resetTabs(active) {
+        spine.reset();
+        window._recentTabs = [active];
+        window._closedTabs = [];
+        closedNotice.stop();
+    }
     readonly property string homePath: Quickshell.env("HOME") || "~"
     readonly property string sessionPath: (Quickshell.env("XDG_CONFIG_HOME")
         || (Quickshell.env("HOME") + "/.config")) + "/ryofiles/session.json"
@@ -904,6 +920,7 @@ DesignScope {
         window._restoreSearchPending = ({});
         for (const tab of tabs) if (tab.searchActive) window._restoreSearchPending[tab.id] = true;
         window.nextTabId = Math.max(window.nextTabId, tabs.reduce((top, tab) => Math.max(top, tab.id), 0) + 1);
+        window._resetTabs(active.id);
         window._planned = tabs.map(tab => tab.id);
         window._coming = tabs.filter(tab => tab !== active);
         window.tabs = [active];
@@ -1410,7 +1427,10 @@ DesignScope {
     // The place that is long in opening, a full Trash on a slow stick. What was
     // open stays open till then, and every other folder still opens.
     property string opening: ""
-    onActiveTabIdChanged: window._opens("")
+    onActiveTabIdChanged: {
+        window._opens("");
+        window._recentTabs = [window.activeTabId].concat(window._recentTabs.filter(id => id !== window.activeTabId));
+    }
     function _opens(path) {
         window.opening = "";
         slowly.path = path;
@@ -1465,7 +1485,22 @@ DesignScope {
         return parts.length > 0 ? parts[parts.length - 1] : "/";
     }
 
-    function _syncActiveTab() {
+    // A scroll position belongs to this live view of the folder. Session
+    // restore, navigation and a change of layout all start fresh.
+    function _tabPosition() {
+        if (window.overview || !window.shownFiles.length) return null;
+        const view = window.detailsView ? fileDetails.rows : stage.board;
+        return { path: window.currentPath, layout: Config.currentLayout, top: view.contentY - view.originY };
+    }
+    function _placeTab(position) {
+        if (!position || window.overview || position.path !== window.currentPath || position.layout !== Config.currentLayout) return;
+        const view = window.detailsView ? fileDetails.rows : stage.board;
+        if (window.detailsView) view.forceLayout();
+        view.cancelFlick();
+        view.contentY = view.originY + Math.max(0, Math.min(position.top, view.contentHeight - view.height));
+    }
+
+    function _syncActiveTab(leaving = false) {
         if (window._switchingTab) return;
         const next = [];
         for (let i = 0; i < window.tabs.length; i++) {
@@ -1475,6 +1510,7 @@ DesignScope {
                 continue;
             }
             next.push(Object.assign({}, tab, {
+                position: leaving ? window._tabPosition() : null,
                 title: window.placeTitle(window.currentPath),
                 path: window.currentPath,
                 history: window.history.slice(),
@@ -1547,6 +1583,7 @@ DesignScope {
         window.cursorPath = window.selectedPaths.length === 1 ? window.selectedPaths[0] : window.selectionAnchor;
         window._switchingTab = false;
         stage.land();
+        window._placeTab(tab.position);
         if (!window.searchBarOpen && findBar.searchField.activeFocus)
             fileListPane.forceActiveFocus();
         window._stopLiveRefresh();
@@ -1595,7 +1632,7 @@ DesignScope {
     function newTab(path) {
         window._landTabs();
         const source = window.currentPath;
-        window._syncActiveTab();
+        window._syncActiveTab(true);
         const id = window.nextTabId++;
         const hasHistory = window.historyIndex >= 0;
         const tab = Object.assign({
@@ -1606,8 +1643,12 @@ DesignScope {
         }, window.emptyTabView());
         if (tab.unavailable && window._noticeFromListing && window.notice !== "")
             window._tabListingErrors[id] = window.notice;
+        const row = [window.activeTabId].concat(spine.ids);
+        spine.arrange();
         window.tabs = window.tabs.concat([tab]);
         window._loadTab(tab, path);
+        spine.preferred = row;
+        spine.first = 0;
         return id;
     }
 
@@ -1618,8 +1659,15 @@ DesignScope {
             if (window.tabs[i].id === id) target = window.tabs[i];
         }
         if (!target) return;
-        window._syncActiveTab();
+        const row = spine.ids.slice();
+        const slot = row.indexOf(id);
+        if (slot < 0) return;
+        row[slot] = window.activeTabId;
+        spine.arrange(id);
+        window._syncActiveTab(true);
         window._loadTab(target);
+        spine.preferred = row;
+        spine.reveal(slot);
     }
 
     function stepTab(direction) {
@@ -1638,6 +1686,21 @@ DesignScope {
         if (index < 0) return;
         window._syncActiveTab();
         const wasActive = id === window.activeTabId;
+        const row = spine.ids;
+        const back = wasActive ? window._recentTabs.find(other => other !== id && row.includes(other)) || row[0] : window.activeTabId;
+        const slot = row.indexOf(wasActive ? back : id);
+        // Keep bounded navigation state in memory only. Never retain a directory
+        // listing, file contents or a pending backend request in closed tabs.
+        const tab = window.tabs[index];
+        const saved = Session.serialize({ activeTabId: id, tabs: [tab] }, window.homePath);
+        const state = Session.parse(saved, window.homePath);
+        if (state) {
+            const closed = { raw: state.tabs[0], title: tab.title, unavailable: tab.unavailable,
+                index: index, slot: slot, front: wasActive, back: back };
+            window._closedTabs = [closed].concat(window._closedTabs.slice(0, 7));
+            if (!window.notice || (wasActive && window._noticeFromListing)) closedNotice.restart();
+        }
+        window._recentTabs = window._recentTabs.filter(other => other !== id);
         window._cancelSearchForTab(id);
         window._discardListing(id);
         delete window._tabListingErrors[id];
@@ -1645,15 +1708,49 @@ DesignScope {
         if (wasActive && window._noticeFromListing) window.setNotice("", false);
         const remaining = window.tabs.filter(tab => tab.id !== id);
         const gone = window.tabs[index].files;
+        spine.withdraw();
         window.tabs = remaining;
         if (!remaining.some(tab => tab.files === gone)) Details.forget(gone);
-        if (!wasActive) return;
-        window._loadTab(remaining[Math.min(index, remaining.length - 1)]);
+        if (wasActive) window._loadTab(remaining.find(tab => tab.id === back));
+        spine.preferred = row.filter(other => other !== id && other !== back);
+        if (!window.stacked && (spine.activeFocus || window.headerHasKeys)) fileListPane.forceActiveFocus();
+        window.scheduleSessionSave();
     }
 
-    function moveTab(id, toIndex) {
+    function reopenTab() {
+        window._landTabs();
+        const closed = window._closedTabs[0];
+        if (!closed) return;
+        closedNotice.stop();
+        window._syncActiveTab(true);
+        // A late reply for the old id must never own this tab.
+        const tab = Object.assign(window._restoredTab(closed.raw), { id: window.nextTabId++, unavailable: closed.unavailable });
+        // An earlier close may have pointed back to this folder too.
+        window._closedTabs = window._closedTabs.slice(1).map(item => item.back === closed.raw.id
+            ? Object.assign({}, item, { back: tab.id }) : item);
+        const front = closed.front && window.activeTabId === closed.back;
+        const row = spine.ids.slice();
+        row.splice(closed.slot, 0, front ? window.activeTabId : tab.id);
+        const all = window.tabs.slice();
+        all.splice(closed.index, 0, tab);
+        if (tab.searchActive) window._restoreSearchPending[tab.id] = true;
+        spine.arrange();
+        window.tabs = all;
+        if (front) window._loadTab(tab);
+        spine.preferred = row;
+        spine.reveal(Math.min(closed.slot, row.length - 1));
+        window.scheduleSessionSave();
+    }
+
+    function moveTab(id, toIndex, inRow = false) {
         window._landTabs();
         window._syncActiveTab();
+        if (inRow) {
+            window.tabs = Tabs.reorder(window.tabs, window.activeTabId, spine.ids, id, toIndex);
+            spine.preferred = [];
+            window.scheduleSessionSave();
+            return;
+        }
         const from = window.tabs.findIndex(tab => tab.id === id);
         if (from < 0) return;
         const target = Math.max(0, Math.min(toIndex, window.tabs.length - 1));
@@ -1662,6 +1759,7 @@ DesignScope {
         const moved = next.splice(from, 1)[0];
         next.splice(target, 0, moved);
         window.tabs = next;
+        spine.preferred = [];
         window.scheduleSessionSave();
     }
 
@@ -1698,6 +1796,7 @@ DesignScope {
     // takeBack: what Undo does as long as these words stand there
     property var _takeBack: null
     function setNotice(text, isError, takeBack) {
+        if (text) closedNotice.stop();
         window._noticeFromListing = false;
         window._backendNotice = false;
         window.notice = text || "";
@@ -3194,6 +3293,18 @@ DesignScope {
         return item && item.visualFocus && typeof item.click === "function" ? item : null;
     }
     function fileKey(event) {
+        if (window.headerHasKeys && window.tabShortcutsEnabled && !event.modifiers) {
+            const key = event.key;
+            if (key === Qt.Key_Delete) {
+                if (!event.isAutoRepeat) window.closeTab(window.activeTabId);
+            } else if (key === Qt.Key_End || key === (I18n.rtl ? Qt.Key_Right : Qt.Key_Left)) {
+                spine.focusSlot(spine.wanted - 1);
+            } else if ([Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space, Qt.Key_Up, Qt.Key_Down, Qt.Key_Left, Qt.Key_Right].includes(key)) {
+                spine.focusSlot(0);
+            } else return;
+            event.accepted = true;
+            return;
+        }
         const button = window._heldButton();
         if (button && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && !event.modifiers) {
             button.click();
@@ -3775,6 +3886,7 @@ DesignScope {
     // Menus are exclusive: a new context menu dismisses any other open menu
     // so two popups cannot stack or hide the row being right-clicked.
     function closeOtherMenus() {
+        picker.close();
         fileMenu.visible = false;
         viewMenu.close();
         if (fileDetails.columnsOpen) fileDetails.closeColumns();
@@ -3782,6 +3894,7 @@ DesignScope {
     }
 
     function closeMenusForFilter() {
+        picker.close();
         fileMenu.visible = false;
         viewMenu.close();
         if (fileDetails.columnsOpen) fileDetails.closeColumns();
@@ -4585,6 +4698,7 @@ DesignScope {
         for (let i = 0; i < tabs.length; i++) {
             if (tabs[i].searchActive) window._restoreSearchPending[tabs[i].id] = true;
         }
+        window._resetTabs(saved.activeTabId);
         window._restoredSession = true;
         window.workspaceId = Kept.find(saved.workspace) ? saved.workspace : 0;
         window.tabs = tabs;
@@ -5268,8 +5382,8 @@ DesignScope {
             onWheel: event => event.accepted = true
         }
 
-        Spine {
-            id: spine
+        UpTab {
+            id: upTab
             anchors.left: parent.left
             anchors.leftMargin: frame.sideRoom + window.gap
             anchors.top: parent.top
@@ -5278,14 +5392,9 @@ DesignScope {
             stage: window
             transfer: fileDrag
             up: window.folderUp
-            tabs: window.tabs
-            activeTabId: window.activeTabId
-            counts: window.folderCounts
-            onClimbed: path => window.climbTo(path)
+            count: window.folderCounts[window.folderUp.path]
+            onClimbed: path => { outsideClickArea.spend(); window.climbTo(path); }
             onOpened: path => window.newTab(path)
-            onTabSelected: id => window.selectTab(id)
-            onTabClosed: id => window.closeTab(id)
-            onTabMoved: (id, toIndex) => window.moveTab(id, toIndex)
         }
 
         // Where the open folder lies when nothing moves. Everything that opens
@@ -5330,7 +5439,7 @@ DesignScope {
             // menu, and files from outside can land there
             Item {
                 x: frame.place.x
-                y: window.lid
+                y: window.filesTop
                 width: frame.place.width
                 height: frame.place.height - y
                 visible: !window.overview
@@ -5349,13 +5458,49 @@ DesignScope {
                 }
             }
 
+            // The back cover slips behind the actual folder, including its
+            // sloping shoulder. Home only needs the height of the tabs.
+            Sheet {
+                id: backing
+                backing: true
+                x: spine.x
+                width: spine.width
+                height: window.overview ? window.tabsHeight : window.tabsHeight + 2 * window.lid
+                visible: window.tabsHeight > 0
+                opacity: window.tabsHeight / FrameMetrics.tabRow
+                lid: 0
+
+                // Tuck the start of the rule under the folder's shoulder.
+                // The front sheet covers the join, including its curved edge.
+                Shape {
+                    id: tabDivider
+                    objectName: "tabDivider"
+                    readonly property real start: Math.max(0, frame.shoulder - backing.corner / 2)
+                    visible: !window.overview
+                    opacity: Folio.clamp((window.tabsHeight - backing.corner) / window.gap, 0, 1)
+                    x: I18n.rtl ? 0 : start
+                    y: window.tabsHeight
+                    width: Math.max(0, backing.width - start)
+                    height: 1
+                    preferredRendererType: Shape.CurveRenderer
+                    ShapePath {
+                        strokeWidth: 1.1
+                        strokeColor: Tone.paneStroke.a > 0 ? Tone.paneStroke : Tone.line
+                        capStyle: ShapePath.FlatCap
+                        PathLine { x: tabDivider.width; y: 0 }
+                    }
+                    RimLight { horizontal: true }
+                }
+            }
+
             Home {
                 id: home
                 // It keeps its place while a sheet grows out of it. Nothing stands
                 // beside it, so it has one width and is not built anew on the way back.
                 Binding { target: home; when: window.overview && !stage.fromHome; restoreMode: Binding.RestoreNone; property: "x"; value: I18n.rtl ? 0 : frame.begins }
                 Binding { target: home; when: window.overview && !stage.fromHome; restoreMode: Binding.RestoreNone; property: "width"; value: Math.max(60, frame.width - frame.begins) }
-                height: frame.place.height
+                y: window.homeTop
+                height: frame.place.height - y
                 root: window.homePath
                 entries: window.overview ? window.files : []
                 transfer: fileDrag
@@ -5395,7 +5540,11 @@ DesignScope {
                 facts: fileDetails
                 newFacts: fileDetails.newFacts
                 footRoom: window.footRoom
-                title: !window.showsResults ? window.folderTitle
+                tabId: window.activeTabId
+                rowHeight: window.tabsHeight
+                filesTop: window.filesTop
+                titleWidth: frame.titleWidth
+                title: !window.showsResults ? window.folderTitle + (spine.labels[window.activeTabId]?.suffix || "")
                     : window.keptNow ? window.keptNow.name
                     : window.searchText.trim() !== "" ? "\u201c" + window.searchText.trim() + "\u201d"
                     : window.recentDate === "7d" ? I18n.tr("Recent") : window.recentDate === "today" ? I18n.tr("Today") : I18n.tr("Results")
@@ -5417,6 +5566,7 @@ DesignScope {
                 onOpened: path => window.activateEntry(path)
                 onPicked: (path, modifiers) => window.pressFile(path, modifiers)
                 onContextRequested: (path, source, x, y) => window.showContextMenu(path, source, x, y)
+                onMiddleClosed: window.closeTab(window.activeTabId)
                 onClosed: window.showsResults ? window.clearSearch()
                     : window.tabs.length > 1 ? window.closeTab(window.activeTabId) : window.navigate(window.homePath)
             }
@@ -5425,7 +5575,7 @@ DesignScope {
                 id: unsupportedNamesLabel
                 objectName: "unsupportedNamesLabel"
                 x: frame.place.x
-                y: window.lid
+                y: window.filesTop
                 width: frame.place.width
                 z: 5
                 leftPadding: LithicTokens.space.s4
@@ -5444,7 +5594,7 @@ DesignScope {
                 id: listingPane
                 readonly property real warningHeight: unsupportedNamesLabel.visible ? unsupportedNamesLabel.height : 0
                 x: frame.place.x
-                y: window.lid + warningHeight
+                y: window.filesTop + warningHeight
                 width: frame.place.width
                 height: Math.max(0, frame.place.height - y)
                 visible: !window.overview
@@ -5584,16 +5734,55 @@ DesignScope {
             }
         }
 
+        Spine {
+            id: spine
+            // Follow the sides during a drawer or sidebar resize. A folder
+            // turn itself leaves the row under the pointer.
+            readonly property bool follows: !stage.turning && stage.front.settled
+            x: window.overview ? home.x : follows ? stage.front.x : frame.place.x
+            width: window.overview ? home.width : follows ? stage.front.width : frame.place.width
+            height: window.tabsHeight
+            visible: height > 0
+            opacity: height / FrameMetrics.tabRow
+            enabled: window.stacked
+            endRoom: tabTools.width
+            sheetCorner: backing.corner
+            surface: window
+            overview: window.overview
+            transfer: fileDrag
+            tabs: window.tabs
+            activeTabId: window.activeTabId
+            onFocusActive: if (window.tabHeader) window.tabHeader.forceActiveFocus(Qt.TabFocusReason)
+            onTabSelected: id => {
+                const byKey = spine.activeFocus;
+                window.selectTab(id);
+                if (byKey && window.tabHeader) window.tabHeader.forceActiveFocus(Qt.TabFocusReason);
+            }
+            onTabClosed: id => window.closeTab(id)
+            onTabMoved: (id, toIndex) => window.moveTab(id, toIndex, true)
+        }
+
+        // The title and the slope take their room once, from the same
+        // measurement as the controls that follow them in either direction.
+        readonly property real sheetStart: I18n.rtl ? width - spine.x - spine.width : spine.x
+        readonly property real sheetEnd: sheetStart + spine.width
+        readonly property real keepRoom: keepResults.visible ? keepResults.width + window.gap : 0
+        readonly property real titleRoom: place.width - window.lid - 2 * window.gap - keepRoom
+        readonly property real titleWidth: Math.min(FrameMetrics.tabWidth(window.width),
+            Math.max(88, Math.floor(titleRoom - (tools.under ? 0 : tools.width))))
+        readonly property real shoulder: spine.follows ? stage.front.tab : stage.front.tabWidth
+
         // ── the way to it, beside the sheet's tab ──
         PathStrip {
             id: pathStrip
-            readonly property real from: frame.begins + FrameMetrics.tabWidth(window.width) + window.lid + 2
-            readonly property real to: keepResults.edge - (keepResults.visible ? keepResults.width + 8 : 0)
+            readonly property real from: frame.sheetStart + frame.shoulder + window.lid + 2
+            readonly property real to: tabTools.edge - (tabTools.visible && !window.stacked ? tabTools.width + 8 : 0)
             x: I18n.rtl ? frame.width - to : from
+            y: window.tabsHeight
             width: Math.max(0, to - from)
             height: window.lid
             // too little room for the way leaves it out, instead of "... > ..."
-            property real roomy: width >= 140 ? 1 : 0
+            property real roomy: width >= 96 ? 1 : 0
             Behavior on roomy { NumberAnimation { duration: Tone.quick; easing.type: Easing.OutCubic } }
             visible: opacity > 0
             enabled: !window.overview && roomy === 1
@@ -5607,32 +5796,80 @@ DesignScope {
             onEdited: findBar.editPath()
         }
 
+        Row {
+            id: tabTools
+            readonly property real edge: window.overview ? frame.width - 8
+                : keepResults.edge - (keepResults.visible ? keepResults.width + 8 : 0)
+            readonly property real room: edge - pathStrip.from
+            // On the way up, wait for enough room above the view controls.
+            // On the way back they travel together on the same line.
+            opacity: window.stacked ? Math.max(0, (window.tabsHeight - height) / (FrameMetrics.tabRow - height)) : 1
+            visible: opacity > 0 && (window.stacked || !window.overview && room >= 36)
+            enabled: opacity === 1
+            x: window.stacked ? spine.x + (I18n.rtl ? spine.gap : spine.width - spine.gap - width)
+                : I18n.rtl ? frame.width - edge : edge - width
+            y: (window.stacked ? 0 : window.tabsHeight) + Math.round((window.lid - height) / 2)
+            spacing: 2
+            BarButton {
+                objectName: "newFolderTab"
+                visible: window.stacked ? spine.width >= 320 : tabTools.room >= 250
+                glyph: "add"
+                focusPolicy: Qt.TabFocus
+                accessibleName: I18n.tr("New Tab")
+                onClicked: window.newTab()
+            }
+            TabPicker {
+                id: picker
+                stage: window
+                tabs: window.tabs
+                labels: spine.labels
+                home: window.homePath
+                activeTabId: window.activeTabId
+                compact: window.stacked ? spine.width < 760 : tabTools.room < 310
+                canReopen: window._closedTabs.length > 0
+                onOpening: window.closeAllMenus()
+                onChosen: id => window.selectTab(id)
+                onReopen: window.reopenTab()
+            }
+        }
+
         // ── to keep what was found, in the strip of the sheet's lid ──
         KeepButton {
             id: keepResults
             objectName: "keepResults"
-            readonly property real edge: frame.width - tools.width - 14
+            readonly property real edge: frame.sheetEnd - (tools.under ? window.gap : tools.width + 14)
             property real shown: window.showsResults && window.searchSaid ? 1 : 0
             Behavior on shown { NumberAnimation { duration: Tone.move; easing.type: Easing.OutCubic } }
-            x: I18n.rtl ? tools.width + 14 : edge - width
-            y: Math.round((window.lid - height) / 2)
+            x: I18n.rtl ? frame.width - edge : edge - width
+            y: window.tabsHeight + Math.round((window.lid - height) / 2)
             tall: 30
             opacity: shown * stage.beside
             visible: opacity > 0
             enabled: shown === 1
+            display: frame.place.width < 360 ? T.AbstractButton.IconOnly : T.AbstractButton.TextBesideIcon
             kept: window.keptNow !== null
             onClicked: window.keepSearch()
+            Tooltip {
+                parent: window
+                anchorItem: keepResults
+                visible: keepResults.hovered && keepResults.display === T.AbstractButton.IconOnly
+                text: keepResults.text
+            }
         }
 
         // ── how the folder is shown ──
         Row {
             id: tools
             objectName: "viewTools"
-            readonly property bool short: (window.overview ? home.foot.width : frame.width - frame.start) < 640
+            readonly property bool short: atHome ? home.foot.width < 640 : frame.place.width < 860
+            readonly property bool tight: !atHome && frame.place.width < 420
+            // A resized second folder can leave just 242 px. Keep the Git,
+            // drive and search actions clear of the title and its shoulder.
+            readonly property bool under: !atHome && frame.titleRoom - width < FrameMetrics.tabMinimum
             readonly property bool atHome: window.overview
             x: atHome ? home.x + home.foot.x + (I18n.rtl ? 8 : home.foot.width - width - 8)
-                : I18n.rtl ? 5 : parent.width - width - 5
-            y: atHome ? home.foot.y + 8 : 5
+                : spine.x + (I18n.rtl ? 8 : spine.width - width - 8)
+            y: atHome ? home.y + home.foot.y + 8 : window.filesTop - window.lid + Math.round((window.lid - height) / 2)
             opacity: atHome ? Math.max(0, Math.min(1, home.risen * 2 - 1)) : stage.beside
             visible: opacity > 0
             spacing: 2
@@ -5666,10 +5903,11 @@ DesignScope {
             }
             ViewSwitch {
                 id: viewSwitch
+                visible: !tools.tight || window.currentPath === window.homePath && !window.showsResults
                 short: tools.short
                 value: window.overview ? "overview" : Config.currentLayout
                 choices: (window.currentPath === window.homePath && !window.showsResults
-                    ? [{ value: "overview", label: I18n.tr("Overview"), glyph: "dashboard", name: "layout-overview" }] : []).concat([
+                    ? [{ value: "overview", label: I18n.tr("Overview"), glyph: "dashboard", name: "layout-overview" }] : []).concat(tools.tight ? [] : [
                         { value: Config.tilesLayout, label: I18n.tr("Tiles"), glyph: "grid_view", name: "layout-grid" },
                         { value: Config.listLayout, label: I18n.tr("List"), glyph: "view_list", name: "layout-list" },
                         { value: Config.daysLayout, label: I18n.tr("By day"), glyph: "calendar_month", name: "layout-days" }
@@ -5761,7 +5999,9 @@ DesignScope {
             visible: panelAt.value > 5
             readonly property real away: (width + window.windowPadding + 12) * (1 - panelAt.value / 1000)
             x: I18n.rtl ? -away : parent.width - width + away
-            y: window.overview ? 0 : window.lid
+            // An overlay must leave the header reachable. A panel alongside
+            // the files has its own column and shares their top edge.
+            y: window.drawerOver || window.drawerExpanded ? (window.overview ? window.homeTop : window.filesTop) : 0
             width: panelSize.value
             height: parent.height - y
 
@@ -6149,9 +6389,13 @@ DesignScope {
             filters: window.searchFilters
             canBack: window.historyIndex > 0
             canForward: window.historyIndex < window.history.length - 1
-            notice: selectionBox.dragging ? I18n.tr("%1 selected").arg(selectionBox.preview.size) : window.notice || (Backend.outdated ? Backend.outdatedText : "")
+            readonly property bool tabNotice: closedNotice.running && window._closedTabs.length > 0
+                && !selectionBox.dragging && !window.notice && !Backend.outdated
+            notice: selectionBox.dragging ? I18n.tr("%1 selected").arg(selectionBox.preview.size)
+                : tabNotice ? I18n.tr("Closed %1").arg(window._closedTabs[0].title)
+                : window.notice || (Backend.outdated ? Backend.outdatedText : "")
             noticeIsError: window.notice ? window.noticeIsError : Backend.outdated
-            noticeUndo: window._takeBack !== null || (window.noticeUndo && window.canUndo)
+            noticeUndo: tabNotice || window._takeBack !== null || (window.noticeUndo && window.canUndo)
             paneRetry: Backend.restartStopped && stage.front.emptyText !== ""
             carried: window.atTrash ? null : window.clipboard
             canPaste: window.usingBackend
@@ -6215,8 +6459,8 @@ DesignScope {
                 window.publishClipboard(true);
                 window.setNotice("", false);
             }
-            onUndone: window.undo()
-            onNoticeRead: window.setNotice("", false)
+            onUndone: tabNotice ? window.reopenTab() : window.undo()
+            onNoticeRead: tabNotice ? closedNotice.stop() : window.setNotice("", false)
             onDismissTask: id => window.dismissTask(id)
             onPauseTask: (id, on) => window.pauseTask(id, on)
             onPauseAll: on => window.pauseAll(on)
@@ -6231,7 +6475,7 @@ DesignScope {
         Item {
             z: 6
             x: window.atBeside ? side.x : frame.place.x
-            y: window.lid
+            y: window.atBeside ? side.y : window.overview ? window.homeTop : window.filesTop
             width: window.atBeside ? side.width : frame.place.width
             height: frame.place.height - y
 
@@ -6278,16 +6522,19 @@ DesignScope {
     }
 
     readonly property bool canCreate: window.usingBackend && !window.atTrash && (!window.activeTabUnavailable || window.atBeside)
-    readonly property bool actionsBlocked: selectionBox.tracking || fileDrag.active || dropMenu.visible
+    readonly property bool actionsBlocked: selectionBox.tracking || fileDrag.active || dropMenu.visible || spine.dragging || picker.showing
         || dialogVisible || findBar.filterPopupVisible
     readonly property bool dialogVisible: look.open || transferDialog.visible || createDialog.visible
         || operationDialog.visible || propertiesDialog.visible || aboutDialog.visible
         || conflictDialog.visible || phoneCopyDialog.visible || openWithDialog.visible
-    readonly property bool textInputActive: findBar.searchField.activeFocus || textPane.typing || changesPane.typing || renamePane.typing || answer.typing || home.typing || !!(window.recipePane && window.recipePane.typing)
+    readonly property bool textInputActive: picker.showing || findBar.searchField.activeFocus || textPane.typing || changesPane.typing || renamePane.typing || answer.typing || home.typing || !!(window.recipePane && window.recipePane.typing)
     // the keys of a list in the drawer are not meant for the files beside it
     readonly property bool drawerHasKeys: archivePane.activeFocus || changesPane.activeFocus || shelfPane.activeFocus || spacePane.activeFocus || answer.hasKeys || home.hasKeys || keepResults.activeFocus || findBar.workHasKeys
         || !!(window.recipePane && window.recipePane.activeFocus)
-    readonly property bool fileShortcutsEnabled: !window.actionsBlocked && !window.textInputActive && !window.drawerHasKeys
+    readonly property Item tabHeader: window.overview ? null : stage.front?.header ?? null
+    readonly property bool headerHasKeys: !!window.tabHeader && window.tabHeader.activeFocus
+    readonly property bool fileShortcutsEnabled: !upTab.activeFocus && !spine.activeFocus && !window.headerHasKeys && tabShortcutsEnabled
+    readonly property bool tabShortcutsEnabled: !window.actionsBlocked && !window.textInputActive && !window.drawerHasKeys
         && !viewMenu.visible && !fileDetails.columnsOpen
         && !fileMenu.visible
     Shortcut {
@@ -6414,6 +6661,12 @@ DesignScope {
         onActivated: window.newTab()
     }
     Shortcut {
+        sequence: "Ctrl+Shift+T"
+        context: Qt.WindowShortcut
+        enabled: window._closedTabs.length > 0 && window.tabShortcutsEnabled
+        onActivated: window.reopenTab()
+    }
+    Shortcut {
         sequence: "Ctrl+W"
         context: Qt.WindowShortcut
         enabled: window.tabs.length > 1 && !window.actionsBlocked && !window.textInputActive
@@ -6424,13 +6677,13 @@ DesignScope {
     Shortcut {
         sequence: "Ctrl+Tab"
         context: Qt.WindowShortcut
-        enabled: window.tabs.length > 1 && window.fileShortcutsEnabled
+        enabled: window.tabs.length > 1 && window.tabShortcutsEnabled
         onActivated: window.stepTab(1)
     }
     Shortcut {
         sequence: "Ctrl+Shift+Tab"
         context: Qt.WindowShortcut
-        enabled: window.tabs.length > 1 && window.fileShortcutsEnabled
+        enabled: window.tabs.length > 1 && window.tabShortcutsEnabled
         onActivated: window.stepTab(-1)
     }
     Shortcut {
@@ -6536,10 +6789,12 @@ DesignScope {
         context: Qt.WindowShortcut
         // held a moment too long, it must not run back through the folders
         autoRepeat: false
-        enabled: !viewMenu.visible && !fileDetails.columnsOpen
+        enabled: !viewMenu.visible && !fileDetails.columnsOpen && !picker.showing
             && !dropMenu.visible && !dialogVisible && !createMenu.visible
             && !openWithMenu.visible && !findBar.filterPopupVisible
         onActivated: {
+            if (spine.dragging) return spine.cancel();
+            if (upTab.activeFocus || spine.activeFocus || window.headerHasKeys) return fileListPane.forceActiveFocus();
             // a drawn plan is what Escape says no to
             if (window.job && window.planView.state === "planned") {
                 Quickshell.execDetached(["oni-helper", "decide", window.planView.id, "no"]);

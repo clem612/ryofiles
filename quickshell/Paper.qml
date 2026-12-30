@@ -33,21 +33,23 @@ Sheet {
     property real barX: 0
     property real barWidth: 0
     property real depth: 0
+    property int tabId: 0
+    property real rowHeight: 0
+    property real titleWidth: 0
+    property real filesTop: lid + rowHeight
     signal closed()
+    signal middleClosed()
 
     readonly property alias board: board
-    readonly property real _named: 20 + words.implicitWidth + (closable ? 34 : 0) + 26
-    readonly property real _wide: place.width * 0.56
-    // The count goes before the name is cut short, and what is hidden goes before
-    // the count.
-    readonly property real _spare: tabWidth - _named - 12
-    readonly property string told: whole.advanceWidth <= _spare ? count : first.advanceWidth <= _spare ? first.text : ""
-    readonly property bool counted: told !== ""
-    readonly property real tabWidth: Math.min(_wide, FrameMetrics.tabWidth(board.windowWidth))
+    readonly property alias header: lidRow
+    readonly property real tabWidth: Math.min(place.width * 0.7, titleWidth)
     readonly property var rest: ({ x: place.x, y: place.y, w: place.width, h: place.height, k: 1, o: shown ? 1 : 0, tab: tabWidth, bay: 1 })
     property var pose: ({ x: 0, y: 0, w: 100, h: 100, k: 1, o: 0, tab: 0, bay: 0 })
     // the words of the lid come and go on their own
     property real head: 1
+    // Only the contents travel during a tab change. The rim stays in place.
+    property real arrival: 1
+    readonly property real pull: (1 - arrival) * Math.min(rowHeight, FrameMetrics.tabRow / 4)
     property bool leaving: false
     property bool settled: false
     readonly property string _go: Clock.name()
@@ -62,6 +64,7 @@ Sheet {
     tab: pose.tab
     grown: pose.k
     lid: FrameMetrics.lid
+    row: paper.rowHeight
     bow: !lined || pose.k > 0.999 || Clock.still ? 0
         : Math.sin(Math.PI * Folio.clamp((pose.k - 0.16) / 0.84, 0, 1)) * (leaving ? -7 : 9)
     readonly property real _low: pose.y + pose.h
@@ -131,58 +134,22 @@ Sheet {
         transformOrigin: Item.TopLeft
         scale: paper.grown
 
-        Item {
+        ActiveTab {
             id: lidRow
+            y: paper.rowHeight
+            activeFocusOnTab: paper.rowHeight > 0
             anchors.left: parent.left
-            width: paper.tabWidth
+            width: paper.grown === 1 ? paper.tab : paper.tabWidth
             height: paper.lid
-            opacity: paper.head
-            Label {
-                id: name
-                objectName: "folderName"
-                anchors.left: parent.left
-                anchors.leftMargin: 20
-                anchors.verticalCenter: parent.verticalCenter
-                width: Math.min(implicitWidth, Math.max(40, parent.width - 20 - (paper.counted ? 12 + number.implicitWidth : 0) - (paper.closable ? 34 : 0) - 24))
-                text: paper.title
-                typeRole: "section"
-                font.pixelSize: 19
-                font.weight: Font.Bold
-                elide: Text.ElideMiddle
-            }
-            // the name's whole length, for a tab that is as long as it
-            TextMetrics { id: words; font: name.font; text: paper.title; readonly property real implicitWidth: advanceWidth }
-            TextMetrics { id: whole; font: number.font; text: paper.count }
-            TextMetrics { id: first; font: number.font; text: paper.count.split("    ")[0] }
-            Label {
-                id: number
-                objectName: "folderCount"
-                visible: paper.counted
-                anchors.left: name.right
-                anchors.leftMargin: 12
-                anchors.verticalCenter: parent.verticalCenter
-                anchors.verticalCenterOffset: 1
-                text: paper.told
-                typeRole: "monoSm"
-                font.pixelSize: 11
-                inkRole: "fg3"
-            }
-            Plaque {
-                objectName: "leaveFolder"
-                visible: paper.closable
-                // at the end of the tab, where it stays from folder to folder
-                anchors.right: parent.right
-                anchors.rightMargin: 14
-                anchors.verticalCenter: parent.verticalCenter
-                part: "iconButton"
-                kind: "quiet"
-                width: 24
-                height: 24
-                glyph: "close"
-                focusPolicy: Qt.NoFocus
-                accessibleName: paper.closeLabel
-                onClicked: paper.closed()
-            }
+            opacity: paper.head * (0.5 + 0.5 * paper.arrival)
+            pull: paper.pull
+            title: paper.title
+            count: paper.count
+            closable: paper.closable
+            closeLabel: paper.closeLabel
+            tabId: paper.tabId
+            onClosed: paper.closed()
+            onMiddleClosed: paper.middleClosed()
         }
 
         // in the margin beside the files, so it takes no room from them
@@ -193,21 +160,22 @@ Sheet {
             visible: needed && paper.grown === 1
             anchors.right: parent.right
             anchors.rightMargin: 2
-            y: paper.lid + 4
+            y: paper.filesTop + 4
             z: 2
             width: 16
             height: board.height - board.footRoom - 4
         }
 
         Item {
-            y: paper.lid
+            y: paper.filesTop
             width: parent.width
-            height: Math.max(0, paper.place.height - paper.lid)
+            height: Math.max(0, paper.place.height - paper.filesTop)
             // nothing is cut off while it grows
             clip: paper.grown === 1
             Board {
                 id: board
                 objectName: "board"
+                opacity: 0.55 + 0.45 * paper.arrival
                 transfer: paper.transfer
                 width: paper.place.width
                 height: parent.height

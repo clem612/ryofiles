@@ -4,6 +4,7 @@
 // The paper a folder lies on: a tab on top for its name, a bay at the foot for
 // the find bar. The files that scroll past the bay are hidden by a piece of
 // what lies behind, and its line lights up near the pointer.
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Shapes
 import Lithic
@@ -16,6 +17,7 @@ Item {
 
     property real tab: 0
     property real lid: 44
+    property real row: 0
     // how much of its full size it has while it grows out of a folder
     property real grown: 1
     property real bow: 0
@@ -29,13 +31,22 @@ Item {
     // a little colour at the top of the sheet, from what lies on it
     property color tint: "transparent"
     property real tinted: 0
+    property bool backing: false
     default property alias content: inside.data
 
     readonly property real corner: Lithic.partCorner("pane", width, height) || 6
     readonly property bool lined: Lithic.style.shape !== "round"
     readonly property var look: ({ cut: root.lined, corner: root.corner, slope: root.corner * 1.25 * root.grown })
+    function _luma(ink) { return 0.3 * ink.r + 0.6 * ink.g + 0.1 * ink.b; }
+    // Keep the active sheet deeper than the tab pocket behind it in dark palettes
+    // where Tone.pane is brighter than Tone.side (e.g. Lithic dark, Fluent dark).
+    readonly property color _recess: Lithic.mix(root.behind, root.fill, 0.28)
+    readonly property bool _swapLayers: Lithic.dark && _luma(root.fill) > _luma(root.behind)
+    readonly property color _sheetFill: _swapLayers ? _recess : root.fill
+    readonly property color _pocketFill: _swapLayers ? root.fill : _recess
     readonly property var shape: ({
         width: Math.max(1, root.width), height: Math.max(1, root.height), tab: root.tab, lid: root.lid * root.grown,
+        row: root.row * root.grown,
         bow: root.bow, footBow: root.footBow,
         bay: root.bayDepth > 2 ? { x: I18n.rtl ? root.width - root.bayX - root.bayWidth : root.bayX, width: root.bayWidth, depth: root.bayDepth } : null
     })
@@ -48,7 +59,7 @@ Item {
     }
 
     Drawn {
-        ShapePath { fillColor: root.fill; strokeWidth: -1; PathSvg { path: root.path } }
+        ShapePath { fillColor: root.backing ? root._pocketFill : root._sheetFill; strokeWidth: -1; PathSvg { path: root.path } }
     }
     Loader {
         active: root.tinted > 0.01
@@ -64,12 +75,16 @@ Item {
                 }
                 // a wide low glow under the name
                 fillTransform: Qt.matrix4x4(root.grown, 0, 0, root.width * 0.24 - 620 * root.grown,
-                    0, root.grown * 0.36, 0, (root.lid + 40 - 620 * 0.36) * root.grown, 0, 0, 1, 0, 0, 0, 0, 1)
+                    0, root.grown * 0.36, 0, (root.row + root.lid + 40 - 620 * 0.36) * root.grown, 0, 0, 1, 0, 0, 0, 0, 1)
                 PathSvg { path: root.path }
             }
         }
     }
     Item { id: inside; anchors.fill: parent }
+    Drawn {
+        visible: root.row > 0 && root.grown === 1 && root.height > root.lid + root.row + 1
+        ShapePath { fillColor: root._pocketFill; strokeWidth: -1; PathSvg { path: Folio.head(root.shape, root.look) } }
+    }
     Drawn {
         visible: root.grown === 1
         ShapePath { fillColor: root.behind; strokeWidth: -1; PathSvg { path: Folio.foot(root.shape, root.look) } }

@@ -132,7 +132,12 @@ ShellRoot {
                 compare(main.currentPath, empty);
                 const second = main.newTab();
                 main.selectTab(first);
-                compare(main.refreshListing(), 0);
+                // Returning to this tab can reread its visible folder while
+                // the requested destination is still waiting. It must keep
+                // the navigation, even across another switch.
+                waitReply(main.refreshListing());
+                compare(main.currentPath, empty);
+                compare(main._tabListingPending[first].id, openInFirst);
                 main.selectTab(second);
                 release("held-success", openInFirst);
                 compare(main.currentPath, empty);

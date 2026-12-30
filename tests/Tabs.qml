@@ -29,10 +29,10 @@ ShellRoot {
                 return main.files.map(file => file.name);
             }
 
-            // the tabs in the line, from top to bottom
+            // the tabs behind the open sheet, from left to right
             function tabParts() {
                 return tabBar.children.filter(part => String(part.objectName).startsWith("tab-"))
-                    .sort((a, b) => a.y - b.y).map(part => part.objectName).join();
+                    .sort((a, b) => a.x - b.x).map(part => part.objectName).join();
             }
 
             function openMenu() {
@@ -64,7 +64,7 @@ ShellRoot {
                 tryCompare(viewMenu, "visible", false);
                 tryCompare(main, "activeTabId", 2);
                 compare(main.tabs.length, 2);
-                // the open tab is the sheet, the other stands in the line beside it
+                // the open tab is the sheet, the other stands in the row below it
                 compare(tabParts(), "tab-1");
                 compare(main.currentPath, root);
                 verify(names().includes("alpha.txt"));
@@ -123,28 +123,30 @@ ShellRoot {
                 main.navigate(beta);
                 waitFolder(beta);
                 tryVerify(() => names().includes("beta.txt"));
-                // 8. Dragging a tab along the line reorders it and keeps the active tab.
+                // 8. Dragging a tab across the row reorders it and keeps the active tab.
                 tryVerify(() => tabParts() === "tab-1,tab-2");
                 wait(500);
                 const firstTab = findChild(tabBar, "tab-1");
                 const lastTab = findChild(tabBar, "tab-2");
-                const x = firstTab.width / 2;
-                const from = firstTab.y + firstTab.height / 2;
-                const to = lastTab.y + lastTab.height * 0.8;
-                mousePress(tabBar, x, from, Qt.LeftButton);
-                for (let step = 1; step <= 10; step++) mouseMove(tabBar, x, from + (to - from) * step / 10, 10, Qt.LeftButton);
+                const y = firstTab.height / 2;
+                const from = firstTab.x + firstTab.width / 2;
+                const to = lastTab.x + lastTab.width / 2;
+                mousePress(tabBar, from, y, Qt.LeftButton);
+                for (let step = 1; step <= 10; step++) mouseMove(tabBar, from + (to - from) * step / 10, y, 10, Qt.LeftButton);
                 verify(tabBar.dragging);
-                mouseRelease(tabBar, x, to, Qt.LeftButton);
+                mouseRelease(tabBar, to, y, Qt.LeftButton);
                 tryVerify(() => main.tabs.map(tab => tab.id).join(",") === "2,1," + thirdId);
                 tryVerify(() => tabParts() === "tab-2,tab-1");
+                // Both slots have changed folder. Neither may inherit a press.
+                verify(!firstTab.pressed && !firstTab.down && !lastTab.pressed && !lastTab.down);
                 compare(main.activeTabId, thirdId);
                 compare(main.currentPath, beta);
                 wait(400);
-                mouseClick(findChild(tabBar, "tab-1"), 10, 20);
+                mouseClick(findChild(tabBar, "tab-1"), 50, 20);
                 tryCompare(main, "activeTabId", 1);
                 tryCompare(main, "currentPath", root);
                 wait(400);
-                mouseClick(findChild(tabBar, "tab-" + thirdId), 10, 20);
+                mouseClick(findChild(tabBar, "tab-" + thirdId), 50, 20);
                 tryCompare(main, "activeTabId", thirdId);
                 tryCompare(main, "currentPath", beta);
                 keyClick(Qt.Key_W, Qt.ControlModifier);

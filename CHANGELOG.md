@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Folder tabs peek out above the open folder.** Click a tab to bring it
+  forward, then click the same spot to go back. Drag to reorder tabs, use
+  the stack button to search them, or press Ctrl+Shift+T to reopen one.
+  The sheet slides up when one tab remains. With reduced motion, changes
+  are immediate. A thin line starts under the open folder's shoulder and
+  runs beside the tabs, lit in the accent near the pointer. The parent
+  folder keeps its vertical tab at the left.
 - **Set a picture as the wallpaper.** Right-click a picture and choose "Set as
   Wallpaper". What the desktop could not show, such as a damaged picture, is
   refused with the reason, and the wallpaper stays.

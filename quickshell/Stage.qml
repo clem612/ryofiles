@@ -24,6 +24,10 @@ Item {
     property var facts: null
     property int newFacts: 0
     property bool places: false
+    property int tabId: 0
+    property real rowHeight: 0
+    property real filesTop: FrameMetrics.lid + rowHeight
+    property real titleWidth: 0
     property string title: ""
     property string count: ""
     property bool closable: false
@@ -43,6 +47,7 @@ Item {
     signal picked(string path, int modifiers)
     signal contextRequested(string path, var source, real x, real y)
     signal closed()
+    signal middleClosed()
 
     property bool _first: true
     readonly property Paper front: _first ? first : second
@@ -60,6 +65,10 @@ Item {
     component Side: Paper {
         id: side
         transfer: stage.transfer
+        tabId: stage.tabId
+        rowHeight: stage.rowHeight
+        filesTop: stage.filesTop
+        titleWidth: stage.titleWidth
         shown: !stage.overview
         floor: stage.height
         barX: stage.barX
@@ -84,6 +93,7 @@ Item {
         Binding { target: side.board; when: side.front; restoreMode: Binding.RestoreNone; property: "footRoom"; value: stage.footRoom }
         Binding { target: side.board; when: side.front; restoreMode: Binding.RestoreNone; property: "windowWidth"; value: stage.windowWidth }
         onClosed: stage.closed()
+        onMiddleClosed: stage.middleClosed()
         Component.onCompleted: {
             board.opened.connect(stage.opened);
             board.picked.connect(stage.picked);
@@ -151,7 +161,7 @@ Item {
         const w = Plan.mix(a.w, b.w, v) / k, h = Plan.mix(a.h, b.h, v) / k;
         tile.artWidth = tile.artHeight * w / Math.max(1, h);
         tile.place({
-            x: (Plan.mix(a.x, b.x, v) - pose.x) / k, y: (Plan.mix(a.y, b.y, v) - pose.y) / k - paper.lid + paper.board.contentY,
+            x: (Plan.mix(a.x, b.x, v) - pose.x) / k, y: (Plan.mix(a.y, b.y, v) - pose.y) / k - paper.filesTop + paper.board.contentY,
             w: w, h: h + 28, ax: 0, ay: 0, aw: w, ah: h, nx: 1, ny: h + 6, turn: Plan.mix(a.turn || 0, b.turn || 0, v)
         });
     }
@@ -174,6 +184,7 @@ Item {
         lid.opacity = 0;
         const paper = stage.front, old = stage.back;
         paper.head = 1;
+        paper.arrival = 1;
         paper.z = 1;
         paper.settled = true;
         paper.put(paper.rest);
@@ -208,7 +219,7 @@ Item {
             const born = paper.board._lay({ fresh: true, born: seats });
             const moves = born.map(one => {
                 const cell = one.cell;
-                const to = { x: rest.x + cell.x + cell.ax, y: rest.y + paper.lid + cell.y + cell.ay - paper.board.contentY, w: cell.aw, h: cell.ah };
+                const to = { x: rest.x + cell.x + cell.ax, y: rest.y + paper.filesTop + cell.y + cell.ay - paper.board.contentY, w: cell.aw, h: cell.ah };
                 return [one.tile, seats[one.path], to, cell];
             });
             for (const one of moves) one[0].words = 0;
@@ -235,7 +246,18 @@ Item {
 
         paper.put(rest);
         const up = !turn.aside && !turn.home && turn.from && stage._under(turn.to, turn.from);
-        paper.board._lay({ fresh: true, quiet: up });
+        // A tab is already open. Pull its contents down from the stack
+        // without displacing the frame or replaying every tile's entrance.
+        const across = turn.aside && !turn.home && old.opacity > 0;
+        paper.board._lay({ fresh: true, quiet: up || across });
+        if (across) {
+            if (turn.from === turn.to) return stage._end();
+            old.put(Object.assign({}, old.pose, { o: 0 }));
+            Clock.run(stage._also, Clock.big, v => {
+                paper.arrival = Math.max(0, Math.min(1, v));
+            }, stage._end);
+            return;
+        }
         const door = up ? paper.board.indexOf(stage._door(turn.to, turn.from)) : -1;
         if (door >= 0) paper.board.positionViewAtIndex(door, GridView.Contain);
         const folder = door >= 0 ? paper.board.itemAtIndex(door) : null;
@@ -252,7 +274,7 @@ Item {
     }
     function _local(paper, r, pose) {
         const k = pose.k;
-        return { x: (r.x - pose.x) / k, y: (r.y - pose.y) / k - paper.lid + paper.board.contentY, w: r.w / k, h: r.h / k + 28,
+        return { x: (r.x - pose.x) / k, y: (r.y - pose.y) / k - paper.filesTop + paper.board.contentY, w: r.w / k, h: r.h / k + 28,
             ax: 0, ay: 0, aw: r.w / k, ah: r.h / k, nx: 1, ny: r.h / k + 6, turn: r.turn || 0 };
     }
 
