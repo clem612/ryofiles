@@ -257,6 +257,84 @@ ShellRoot {
                 tryVerify(() => !more.visible);
             }
 
+            // all four layouts are in the toolbar at every width
+            function checkTools(root) {
+                size(1908, 900);
+                at(root + "/Pictures");
+                const sheetReady = () => stage.front.settled
+                    && Math.abs(stage.front.pose.w - stage.place.width) < 1
+                    && Math.abs(stage.front.pose.h - stage.place.height) < 1;
+                tryVerify(sheetReady, 3000, "the sheet follows the wider window");
+                const tools = findChild(main, "viewTools");
+                const viewSwitch = findChild(main, "viewSwitch");
+                verify(viewSwitch && !viewSwitch.short, "the wide toolbar shows the view names");
+                const names = ["layout-grid", "layout-list", "layout-days", "layout-details"];
+                const widths = [1908, 1200, 1000, 940, 700];
+                const boxes = list => list.map(name => {
+                    const button = findChild(main, name);
+                    verify(button && button.visible && button.width > 0, name + " is in the toolbar");
+                    return box(button);
+                });
+                for (const width of widths) {
+                    size(width, 900);
+                    wait(40);
+                    tryVerify(sheetReady, 3000, "the sheet follows the window at " + width);
+                    tryVerify(() => {
+                        const r = box(tools);
+                        return r.x >= -0.5 && r.y >= -0.5 && r.x + r.width <= main.width + 0.5
+                            && r.y + r.height <= main.height + 0.5;
+                    }, 3000, "view tools fit at " + width);
+                    inside(tools, "view tools at " + width);
+                    if (width >= 1000) verify(!viewSwitch.short, "view names show at " + width);
+                    else verify(viewSwitch.short, "view glyphs show at " + width);
+                    const seats = boxes(names);
+                    for (let i = 1; i < seats.length; i++)
+                        verify(seats[i - 1].x + seats[i - 1].width <= seats[i].x + 0.5,
+                            "the layout buttons overlap at " + width);
+                    verify(strip.visible && strip.enabled, "path shown at " + width);
+                    apart(strip, tools, "way and tools at " + width);
+                    apart(stage.front.header, tools, "folder title and tools at " + width);
+                    mouseClick(findChild(main, "layout-details"));
+                    tryCompare(Config, "currentLayout", Config.detailsLayout);
+                    verify(main.detailsView, "the toolbar Details button opens the table at " + width);
+                    mouseClick(findChild(main, "layout-grid"));
+                    tryCompare(Config, "currentLayout", Config.tilesLayout);
+                }
+                at(root);
+                if (!main.overview) {
+                    mouseClick(findChild(main, "layout-overview"));
+                    tryVerify(() => main.overview, 2000, "Overview opens Home");
+                }
+                tryVerify(() => main.overview && !stage.turning && !Clock.busy(home._run)
+                    && home.visible && home.opacity === 1 && home.risen === 1,
+                    5000, "Home overview is at rest");
+                const homeNames = ["layout-overview"].concat(names);
+                for (const width of widths) {
+                    size(width, 900);
+                    wait(40);
+                    tryVerify(() => {
+                        const r = box(tools);
+                        return r.x >= -0.5 && r.y >= -0.5 && r.x + r.width <= main.width + 0.5
+                            && r.y + r.height <= main.height + 0.5;
+                    }, 3000, "Home view tools fit at " + width);
+                    inside(tools, "Home view tools at " + width);
+                    const seats = boxes(homeNames);
+                    for (let i = 1; i < seats.length; i++)
+                        verify(seats[i - 1].x + seats[i - 1].width <= seats[i].x + 0.5,
+                            "the Home buttons overlap at " + width);
+                }
+                size(1908, 900);
+                wait(40);
+                mouseClick(findChild(main, "layout-details"));
+                tryCompare(Config, "currentLayout", Config.detailsLayout);
+                tryVerify(() => !main.overview, 2000, "Details leaves the Home overview");
+                verify(main.detailsView, "the Home toolbar Details button opens the table");
+                tryVerify(() => stage.front.opacity === 1 && stage.front.settled && !stage.turning,
+                    3000, "the folder sheet is ready");
+                mouseClick(findChild(main, "layout-grid"));
+                tryCompare(Config, "currentLayout", Config.tilesLayout);
+            }
+
             // a click on a file moves nothing
             function checkStill(root) {
                 size(1500, 900);
@@ -300,6 +378,7 @@ ShellRoot {
                 checkLook(root);
                 checkFolders(root);
                 checkWay(root);
+                checkTools(root);
                 checkStill(root);
                 console.log("Layout passed");
                 Qt.quit();

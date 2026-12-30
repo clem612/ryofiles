@@ -126,8 +126,8 @@ line failed: a documented limit is not a bug.
 
 ## Views and sizing
 
-- [ ] The layout button cycles List, Grid and Details
-- [ ] Layout offers Grid, List and Details; List offers one, two and three columns
+- [ ] The toolbar shows Tiles, List, By day and Details in every window size; clicking Details opens the table layout
+- [ ] Layout offers Tiles, List, By day and Details; List offers one, two and three columns
 - [ ] Narrowing the window drops columns without clipping names
 - [ ] Details shows Name, Type, Size and Modified; clicking a heading sorts and clicking again reverses
 - [ ] Dragging a Details divider resizes two columns; the last has none

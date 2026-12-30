@@ -5781,8 +5781,10 @@ DesignScope {
             y: window.tabsHeight
             width: Math.max(0, to - from)
             height: window.lid
-            // too little room for the way leaves it out, instead of "... > ..."
-            property real roomy: width >= 96 ? 1 : 0
+            // too little room for the way leaves it out, instead of "... > ...".
+            // The narrowest way is the folded part (42) beside the open
+            // folder's least width (62), less the strip's own lead (16).
+            property real roomy: width >= 88 ? 1 : 0
             Behavior on roomy { NumberAnimation { duration: Tone.quick; easing.type: Easing.OutCubic } }
             visible: opacity > 0
             enabled: !window.overview && roomy === 1
@@ -5903,6 +5905,7 @@ DesignScope {
             }
             ViewSwitch {
                 id: viewSwitch
+                objectName: "viewSwitch"
                 visible: !tools.tight || window.currentPath === window.homePath && !window.showsResults
                 short: tools.short
                 value: window.overview ? "overview" : Config.currentLayout
@@ -5910,7 +5913,8 @@ DesignScope {
                     ? [{ value: "overview", label: I18n.tr("Overview"), glyph: "dashboard", name: "layout-overview" }] : []).concat(tools.tight ? [] : [
                         { value: Config.tilesLayout, label: I18n.tr("Tiles"), glyph: "grid_view", name: "layout-grid" },
                         { value: Config.listLayout, label: I18n.tr("List"), glyph: "view_list", name: "layout-list" },
-                        { value: Config.daysLayout, label: I18n.tr("By day"), glyph: "calendar_month", name: "layout-days" }
+                        { value: Config.daysLayout, label: I18n.tr("By day"), glyph: "calendar_month", name: "layout-days" },
+                        { value: Config.detailsLayout, label: I18n.tr("Details"), glyph: "table_rows", name: "layout-details" }
                     ])
                 onChosen: value => window.chooseView(value)
             }
