@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Details is back on the toolbar.** The view buttons beside the folder's
+  name offer Tiles, List, By day and Details at every window size, beside the
+  Overview button on Home. The Layout menu and shortcuts keep the same four.
 - **Folder tabs peek out above the open folder.** Click a tab to bring it
   forward, then click the same spot to go back. Drag to reorder tabs, use
   the stack button to search them, or press Ctrl+Shift+T to reopen one.

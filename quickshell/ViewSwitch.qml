@@ -72,7 +72,7 @@ Item {
                 required property var modelData
                 readonly property bool on: modelData.value === root.value
                 objectName: modelData.name
-                implicitWidth: root.short ? 32 : word.implicitWidth + 24
+                implicitWidth: root.short ? 26 : word.implicitWidth + 24
                 height: root.height
                 hoverEnabled: true
                 focusPolicy: Qt.TabFocus

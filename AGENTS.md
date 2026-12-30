@@ -102,12 +102,41 @@ did not follow all of them.
   changelog entry, and verify it on a running system before proposing it.
 - Do not push until the maintainer says to.
 
+## Current state, 2026-12-30 Toolbar Details choice
+
+Local branch `fix/toolbar-details` starts at committed
+`feature/layered-folder-tabs` (`cdd545c`). The maintainer asked to restore
+Details to the toolbar because the wide labels offered only Tiles, List and
+By day. The change is uncommitted and unpushed, and awaits maintainer hand
+testing. The folder-tabs work is unchanged.
+
+`MainWindow.qml` adds Details to the toolbar `ViewSwitch` after By day, with
+the same `table_rows` glyph, label and order as `ViewMenu` and `Ctrl+4`.
+`ViewSwitch.qml` narrows icon-only choices from 32 to 26 px so four icons fit,
+and `MainWindow.qml` lowers the `PathStrip.roomy` threshold from 96 to 88 px
+(42 folded + 62 open folder - 16 lead) so the deep path stays enabled in a
+700 px window. `tests/Layout.qml` adds `checkTools`: the four toolbar buttons
+stay inside the window and clear of the path and folder title from 1908 to
+700 px, clicking Details opens the table and returns to Tiles in both label
+and icon modes, and Home shows Overview beside the same four choices.
+
+`tests/layout.sh` passed at scales 1 and 1.6. `tests/style-gate.sh`,
+`tests/keyboard.sh`, `tests/home.sh`, `tests/preview-pane.sh`, `tests/tabs.sh`,
+all 55 Node tests and QML lint passed; lint reports only the pre-existing
+unqualified-access warnings in `ViewSwitch.qml`. The eight-style layout
+matrix rerun is still completing in the background (lithic dark, lithic light
+and material dark passed; material light in progress at this writing, no
+failures). `./nix/build-desktop.sh` rebuilt and linked
+`/nix/store/mgamqwxbd38ylwz7k42j44n2aw4mk6jr-ryofiles-0.36.1`; packaged QML
+matches the workspace byte for byte and both launchers point at it. The
+installed launcher loaded this package in an isolated headless Weston session
+with no QML errors and the real config and cache unchanged.
+
 ## Current state, 2026-12-30 Layered folder tabs
 
 Local branch `feature/layered-folder-tabs` starts at `unstable` (`d8db137`).
-The maintainer approved the earlier concept and asked for the horizontal tabs
-to feel like the rest of Ryofiles, including their motion. The changes are
-uncommitted and unpushed. The revised layout still needs maintainer hand testing.
+It is committed locally as `cdd545c` after maintainer approval and hand
+testing; nothing was pushed. The verification below records that work.
 
 ### Folder shape and placement
 

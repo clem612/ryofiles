@@ -419,9 +419,10 @@ formats. Choose **Show Less** or reopen the menu to return to the first list.
 Only Word and Excel write document contents. Those two choices need a
 filesystem that supports unnamed temporary files.
 
-The buttons beside the folder's name choose **Tiles**, **List** or **By day**.
-At Home there is also **Overview**. **Details**, a table with its own columns, is in the menu
-next to them under **Layout**. Ryofiles remembers your choice between launches.
+The buttons beside the folder's name choose **Tiles**, **List**, **By day** or
+**Details**. At Home there is also **Overview**. The three-dot menu under
+**Layout** offers the same choices. Ryofiles remembers your choice between
+launches.
 
 - **Tiles** fill the width in rows of one height, each picture in its own shape.
   A long name loses its middle, so you can still see the ending.
