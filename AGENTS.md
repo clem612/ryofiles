@@ -102,13 +102,43 @@ did not follow all of them.
   changelog entry, and verify it on a running system before proposing it.
 - Do not push until the maintainer says to.
 
+## Current state, 2026-12-30 Tab row scrolling
+
+Local branch `fix/tab-scroll` starts at committed `56cdfc7`
+(`fix/toolbar-details`). The wheel fix is committed locally after maintainer
+hand testing; nothing was pushed.
+
+A live Wayland probe with a real injected wheel notch showed Qt reports
+`angleDelta.y = 120`, `pixelDelta.y = 15` and `phase = NoScrollPhase` for one
+clicky wheel step. `Spine.qml` used the pixel delta first and needed four
+clicks to reach 48 pixels. `lib/tabs.js` adds `wheel()`, which recognizes a
+discrete wheel event from its angle, phase and pixel shape and turns one
+120-unit notch into one tab immediately. A touchpad keeps proportional pixel
+scrolling (48 pixels per tab), a scroll phase marks a touchpad, and the helper
+follows the stronger axis so sideways drift cannot swallow a mostly vertical
+scroll. RTL mirroring and the drag guard are unchanged. `lib/tabs.test.mjs`
+and `tests/TabRow.qml` cover sideways drift, vertical drift, the recorded
+`pixel 15 / angle 120` wheel shape and a phased touchpad event.
+
+All 46 Node test files passed, including `tabs.test.mjs`. `tests/tabs.sh`
+passed (Tabs, TabRow, TabLayers) in all eight style and light/dark
+combinations. `tests/style-gate.sh`, `bash -n tests/tabs.sh`, `git diff
+--check` and QML lint passed; lint reports only the pre-existing unqualified
+`I18n` access warnings. `./nix/build-desktop.sh` rebuilt and linked
+`/nix/store/xg1g0cs2lzjdmzp8ik54dgll7c55vp56-ryofiles-0.36.1`; packaged QML
+matches the workspace byte for byte and both launchers point at it. The
+installed launcher loaded this package in an isolated headless Weston session
+with no QML errors and the real config and cache unchanged. A live Wayland
+probe fed real wheel notches through `tabs.js`: each notch produced delta 1,
+moved 1 and left pending 0, and the reverse notch moved back one tab.
+
 ## Current state, 2026-12-30 Toolbar Details choice
 
 Local branch `fix/toolbar-details` starts at committed
 `feature/layered-folder-tabs` (`cdd545c`). The maintainer asked to restore
 Details to the toolbar because the wide labels offered only Tiles, List and
-By day. The change is uncommitted and unpushed, and awaits maintainer hand
-testing. The folder-tabs work is unchanged.
+By day. The change is committed locally as `56cdfc7`; nothing was pushed.
+The folder-tabs work is unchanged.
 
 `MainWindow.qml` adds Details to the toolbar `ViewSwitch` after By day, with
 the same `table_rows` glyph, label and order as `ViewMenu` and `Ctrl+4`.
@@ -124,11 +154,11 @@ and icon modes, and Home shows Overview beside the same four choices.
 `tests/keyboard.sh`, `tests/home.sh`, `tests/preview-pane.sh`, `tests/tabs.sh`,
 all 55 Node tests and QML lint passed; lint reports only the pre-existing
 unqualified-access warnings in `ViewSwitch.qml`. The eight-style layout
-matrix rerun is still completing in the background (lithic dark, lithic light
-and material dark passed; material light in progress at this writing, no
-failures). `./nix/build-desktop.sh` rebuilt and linked
+matrix passed in `lithic`, `material`, `adwaita` and `fluent`, light and dark
+(two scales each, logs under `/tmp/opencode/toolbar-layout-*.log`).
+`./nix/build-desktop.sh` rebuilt and linked
 `/nix/store/mgamqwxbd38ylwz7k42j44n2aw4mk6jr-ryofiles-0.36.1`; packaged QML
-matches the workspace byte for byte and both launchers point at it. The
+matches commit `56cdfc7` byte for byte and both launchers point at it. The
 installed launcher loaded this package in an isolated headless Weston session
 with no QML errors and the real config and cache unchanged.
 

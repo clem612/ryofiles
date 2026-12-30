@@ -90,7 +90,7 @@ line failed: a documented limit is not a bug.
 - [ ] Open the preview and the second folder in turn. Resize the window and the divider. Check that the view controls stay clear of the folder name, tabs and side panel
 - [ ] Close tabs down to one, then immediately reopen one with Ctrl+Shift+T. Check that the sheet, path and files move together and no empty row remains. Repeat with reduced motion and check that changes are immediate
 - [ ] Hold Alt and drag a test file onto each side of an overlap. Check the destination and cancel both drops
-- [ ] Narrow the window. Use the wheel and arrows to reach the last tab, then switch back in the same slot. Check both reading directions
+- [ ] Narrow the window. Use the wheel and arrows to reach the last tab, then switch back in the same slot. Check both reading directions. With a clicky mouse wheel, confirm one click moves the row one tab right away. A touchpad swipe still scrolls smoothly, and a mostly vertical scroll with a slight sideways drift still advances the row
 - [ ] At 480 pixels wide with five tabs, check that one background tab fits and the tab search opens beside the arrows
 - [ ] Search open tabs by folder name and by parent path. Enter opens the match and Escape leaves the current tab and files alone
 - [ ] Two folders with the same name show their parents. Two tabs on the same path have different numbers

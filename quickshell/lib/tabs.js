@@ -63,6 +63,33 @@ function labels(tabs) {
     return out;
 }
 
+// One wheel event's pull on the row, in tabs. A clicky wheel reports one
+// 120-unit angle step per notch and can also carry 15 pixels, which is not a
+// touchpad's slow swipe. A touchpad has a scroll phase and its angle is twelve
+// times its pixel travel. Follow the stronger axis so sideways drift cannot
+// swallow a mostly vertical scroll. Pixels are a touchpad's travel (48 per
+// tab), while a wheel notch counts a whole tab at once.
+function wheel(pixelsX, pixelsY, angleX, angleY, phase) {
+    const hasPixels = !!(pixelsX || pixelsY), hasAngle = !!(angleX || angleY);
+    let touchpad = phase !== undefined && phase !== 0;
+    if (!touchpad && hasPixels && hasAngle) {
+        const horizontal = Math.abs(pixelsX) > Math.abs(pixelsY);
+        const px = horizontal ? pixelsX : pixelsY;
+        const turned = horizontal ? angleX : angleY;
+        touchpad = Math.abs(turned / 12 - px) <= 1.1;
+    }
+    if (!touchpad && hasAngle) {
+        const horizontal = Math.abs(angleX) > Math.abs(angleY);
+        return { delta: (horizontal ? angleX : angleY) / 120, horizontal: horizontal };
+    }
+    if (hasPixels) {
+        const horizontal = Math.abs(pixelsX) > Math.abs(pixelsY);
+        return { delta: (horizontal ? pixelsX : pixelsY) / 48, horizontal: horizontal };
+    }
+    const horizontal = Math.abs(angleX) > Math.abs(angleY);
+    return { delta: (horizontal ? angleX : angleY) / 120, horizontal: horizontal };
+}
+
 // A cap keeps a single tab short. When the row fills, reserve both arrows
 // together at its end and show whole tabs even at the last scroll position.
 function layout(width, count, minimum, maximum, shoulder, arrows) {
@@ -82,4 +109,4 @@ function reveal(first, index, layout) {
 }
 
 if (typeof module !== "undefined" && module.exports)
-    module.exports = { row: row, reorder: reorder, labels: labels, layout: layout, reveal: reveal };
+    module.exports = { row: row, reorder: reorder, labels: labels, wheel: wheel, layout: layout, reveal: reveal };

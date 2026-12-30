@@ -7,6 +7,7 @@ import QtTest
 import Quickshell
 import Ryoku.Ui.Singletons
 import "Singletons"
+import "lib/tabs.js" as Tabs
 
 ShellRoot {
     FloatingWindow {
@@ -207,6 +208,18 @@ ShellRoot {
                 clickTab(before);
                 mouseWheel(bar, 54, 24, 0, 120);
                 tryCompare(bar, "first", 0);
+                // A little sideways drift must not swallow a vertical scroll.
+                mouseWheel(bar, 54, 24, 0, -120);
+                tryCompare(bar, "first", 1);
+                mouseWheel(bar, 54, 24, 12, 120);
+                tryCompare(bar, "first", 0);
+                mouseWheel(bar, 54, 24, -12, -120);
+                tryCompare(bar, "first", 1);
+                mouseWheel(bar, 54, 24, 120, 12);
+                tryCompare(bar, "first", 0);
+                // Qt on Wayland pairs a 120-unit wheel notch with 15 pixels.
+                compare(Tabs.wheel(0, 15, 0, 120, Qt.NoScrollPhase).delta, 1);
+                compare(Tabs.wheel(0, 24, 0, 288, Qt.ScrollUpdate).delta, 0.5);
 
                 // Escape can stop a reorder without changing the saved order.
                 const was = order(), y = bar.height / 2;
